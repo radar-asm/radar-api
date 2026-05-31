@@ -1,0 +1,48 @@
+import { Database } from "bun:sqlite"; 
+import { EventEmitter } from "node:events";
+import { SQLiteScanRepository } from "./app/scanner/repository";
+import { ScanService } from "./app/scanner/service";
+import { ScanController } from "./app/scanner/controller";
+import { Router } from "./app/scanner/router";
+
+const PORT = process.env.PORT || 8080;
+const db = new Database("/app/data/radar.db");
+const apiEvents = new EventEmitter();
+const openConnections = new Set<ReadableStreamDefaultController>();
+
+const scanRepository = new SQLiteScanRepository(db);
+const scanService = new ScanService(scanRepository);
+const scanController = new ScanController(scanService, apiEvents, openConnections);
+
+const router = new Router();
+
+router.post("/api/webhook", scanController.handleWebhook);
+router.post("/api/scan", scanController.startScan);
+router.get("/api/events", scanController.streamEvents);
+router.get("/api/scan/last", scanController.getLastScan);
+
+apiEvents.on("radar_event", async (data) => {
+  const payload = JSON.stringify(data);
+  for (const controller of openConnections) {
+    try {
+      while (controller.desiredSize !== null && controller.desiredSize <= 0) {
+        await Bun.sleep(5); 
+      }
+      controller.enqueue(`data: ${payload}\n\n`);
+      await Bun.sleep(10);
+    } catch {
+      openConnections.delete(controller);
+    }
+  }
+});
+
+Bun.serve({
+  hostname: "0.0.0.0",
+  port: PORT,
+  idleTimeout: 255,
+  async fetch(req) {
+    return await router.resolve(req);
+  }
+});
+
+console.log(`🚀 API Orquestadora corriendo de forma modular en el puerto http://localhost:${PORT}/api/scan/last`);

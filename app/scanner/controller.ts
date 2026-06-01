@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { ScanService } from "./service";
 import { calculatePriority } from "./services/calculatePriority";
-import type { AnalyzedTarget, EventPublisher, EventSubdomainAnalisys, OpenPort, RadarWebhookRequest, Technology } from "../types";
+import type { AnalyzedTarget, EventSubdomainAnalisys, OpenPort, RadarWebhookRequest, Technology } from "../types";
 import { calculateStatus, getServerInfo } from "./services/calculateStatus";
 import { isServerInfoTrustful } from "./services/isServerInfoTrustful";
 
@@ -39,10 +39,18 @@ export class ScanController {
 
 
 handleWebhook = async (req: Request): Promise<Response> => {
+
   try {
       const body = await req.json() as RadarWebhookRequest;
 
       if (body.status === "completed" || body.event?.includes("finished")) {
+        const scanId = body.payload?.scanId; 
+        if (scanId) {
+        // Se ejecuta en background de forma segura, el webhook retorna de una
+         this.scanService.enrichScanIPsInBulk(Number(scanId)).catch(err => 
+           console.error(`[CRITICAL] Error en el worker de enriquecimiento masivo:`, err)
+        );
+        }
         this.apiEvents.emit("radar_event", body);
         return new Response("OK", { status: 200 });
       }
@@ -55,7 +63,8 @@ handleWebhook = async (req: Request): Promise<Response> => {
         ip: payload.ip || "0.0.0.0",
         url: payload.http_intel?.protocol ? `http://${payload.target}` : `https://${payload.target}`, 
         status_code: payload.http_intel?.status || 0,
-        title: null,         webserver: payload.webserver || payload.http_intel?.server || null,
+        title: null,         
+        webserver: payload.webserver || payload.http_intel?.server || null,
         cdn: null,
         priority: 0,
         infra_type: 0, 
@@ -120,11 +129,16 @@ handleWebhook = async (req: Request): Promise<Response> => {
       };
 
       // 5. EMISIÓN SSE EN TIEMPO REAL
-      this.apiEvents.emit("radar_event", enrichedResponse);
-       console.log(enrichedResponse)
+       this.apiEvents.emit("radar_event", enrichedResponse);
+
+      await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
+      priority: priorityCalculated,
+      appStatus: statusCalculated,
+      isServerTrustful: !!isTrustful
+    });
       return new Response("OK", { status: 200 });
     } catch (error) {
-      console.error("Error crítico en el mapeo analítico del Webhook:", error);
+      console.error("[Webhook Error]:", error);
       return new Response("Bad Request", { status: 400 });
     } 
 };

@@ -1,9 +1,20 @@
 import { spawn } from "node:child_process";
 import type { SQLiteScanRepository } from "./repository";
-import type {  RadarReport } from "../types";
+import type {  Inteligence, RadarReport } from "../types";
 
 export class ScanService {
   constructor(private scanRepository: SQLiteScanRepository) {}
+
+
+    async saveWebhookTarget(scanId: number | bigint, target: any, analysis: { priority: number; appStatus: number; isServerTrustful: boolean }) {
+  return this.scanRepository.saveUpdateByWebhook(
+    scanId,
+    target,
+    analysis.priority,
+    analysis.appStatus,
+    analysis.isServerTrustful
+  );
+}
 
   async getLatestScanDashboard(target: string):Promise<RadarReport|null> {
     const lastScan = await this.scanRepository.findLastScanByTarget(target);
@@ -64,8 +75,54 @@ export class ScanService {
 
     const child = spawn("docker", dockerArgs, { stdio: "inherit" });
     
-    child.on("error", (err) => console.error(`❌ [SISTEMA OPERATIVO ERROR]:`, err.message));
+    child.on("error", (err) => console.error(`[SISTEMA OPERATIVO ERROR]:`, err.message));
     
     return `docker ${dockerArgs.join(" ")}`;
+  }
+
+
+async getExtendedIpInfo(ip:string):Promise<Inteligence> {
+  const api= `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,query}`;
+  const response = await fetch(api, {
+    method: "GET",
+  });
+  if (!response.ok) {
+    throw new Error(`[Error en la API]: ${response.statusText}`);
+  }
+  const data = (await response.json()) as Inteligence;
+
+  return data;
+  }
+
+async enrichScanIPsInBulk(scanId: number): Promise<void> {
+    console.log(`[INFRASTRUCTURE] Iniciando enriquecimiento en lote para Scan ID: ${scanId}`);
+
+    // 1. Buscar las IPs únicas que no tienen data asignada todavía
+    const uniqueIps = await this.scanRepository.getUnenrichedUniqueIps(scanId);
+    console.log(`[INFRASTRUCTURE] Se encontraron ${uniqueIps.length} IPs únicas a procesar.`);
+
+    for (const ip of uniqueIps) {
+      try {
+        // 2. Llamada a la API externa
+        const intelData = await this.getExtendedIpInfo(ip);
+
+        if (intelData.status === "fail") {
+          console.warn(`[INFRASTRUCTURE] API falló para IP ${ip}: ${intelData.message}`);
+          continue;
+        }
+
+        // 3. Propagación inmediata a todos los subdominios que usen esta IP en el scan
+        await this.scanRepository.propagateIpIntelligence(scanId, ip, intelData);
+        console.log(`[INFRASTRUCTURE] IP ${ip} procesada y propagada con éxito.`);
+
+        // 4. Rate-limiting preventivo para el tier free de ip-api (1.5 segundos de respiro)
+        await Bun.sleep(1400);
+
+      } catch (error) {
+        console.error(`[INFRASTRUCTURE] Error procesando la IP ${ip}:`, error);
+      }
+    }
+    
+    console.log(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
 }

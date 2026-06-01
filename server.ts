@@ -7,6 +7,10 @@ import { Router } from "./app/scanner/router";
 
 const PORT = process.env.PORT || 8080;
 const db = new Database("/app/data/radar.db");
+// AJUSTES CRÍTICOS PARA ALTA CONCURRENCIA:
+db.run("PRAGMA journal_mode = WAL;");      // Permite lectura concurrente con escritura
+db.run("PRAGMA synchronous = NORMAL;");   // Optimiza la velocidad de escritura en disco
+db.run("PRAGMA busy_timeout = 5000;");    // Si la DB está ocupada, Bun esperará hasta 5s an
 const apiEvents = new EventEmitter();
 const openConnections = new Set<ReadableStreamDefaultController>();
 

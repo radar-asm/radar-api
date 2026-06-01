@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import type { SQLiteScanRepository } from "./repository";
-import type {  Inteligence, RadarReport } from "../types";
+import type {  ASNIntel, Inteligence, RadarReport } from "../types";
+import { validateDeltaPayload, type CustomDeltaRequest } from "./deltaContract";
 
 export class ScanService {
   constructor(private scanRepository: SQLiteScanRepository) {}
@@ -81,7 +82,7 @@ export class ScanService {
   }
 
 
-async getExtendedIpInfo(ip:string):Promise<Inteligence> {
+async getExtendedIpInfo(ip:string):Promise<ASNIntel> {
   const api= `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,query}`;
   const response = await fetch(api, {
     method: "GET",
@@ -89,7 +90,7 @@ async getExtendedIpInfo(ip:string):Promise<Inteligence> {
   if (!response.ok) {
     throw new Error(`[Error en la API]: ${response.statusText}`);
   }
-  const data = (await response.json()) as Inteligence;
+  const data = (await response.json()) as ASNIntel;
 
   return data;
   }
@@ -112,7 +113,7 @@ async enrichScanIPsInBulk(scanId: number): Promise<void> {
         }
 
         // 3. Propagación inmediata a todos los subdominios que usen esta IP en el scan
-        await this.scanRepository.propagateIpIntelligence(scanId, ip, intelData);
+        await this.scanRepository.propagateIpIntelligence(ip, intelData);
         console.log(`[INFRASTRUCTURE] IP ${ip} procesada y propagada con éxito.`);
 
         // 4. Rate-limiting preventivo para el tier free de ip-api (1.5 segundos de respiro)
@@ -125,4 +126,13 @@ async enrichScanIPsInBulk(scanId: number): Promise<void> {
     
     console.log(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
+  async getHistoricalDelta(payload: any) {
+    // 1. Validar Contrato Estricto
+    const error = validateDeltaPayload(payload);
+    if (error) throw new Error(`CONTRATO_VIOLADO: ${error}`);
+
+    const dto = payload as CustomDeltaRequest;
+    return await this.scanRepository.getCustomDeltaRelational(dto);
+  }
+
 }

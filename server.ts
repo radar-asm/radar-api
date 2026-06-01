@@ -7,10 +7,11 @@ import { Router } from "./app/scanner/router";
 
 const PORT = process.env.PORT || 8080;
 const db = new Database("/app/data/radar.db");
-// AJUSTES CRÍTICOS PARA ALTA CONCURRENCIA:
+// const db = new Database(":memory");
 db.run("PRAGMA journal_mode = WAL;");      // Permite lectura concurrente con escritura
 db.run("PRAGMA synchronous = NORMAL;");   // Optimiza la velocidad de escritura en disco
 db.run("PRAGMA busy_timeout = 5000;");    // Si la DB está ocupada, Bun esperará hasta 5s an
+
 const apiEvents = new EventEmitter();
 const openConnections = new Set<ReadableStreamDefaultController>();
 
@@ -20,6 +21,8 @@ const scanController = new ScanController(scanService, apiEvents, openConnection
 
 const router = new Router();
 
+
+router.post("/api/delta",scanController.getCustomDelta)
 router.post("/api/webhook", scanController.handleWebhook);
 router.post("/api/scan", scanController.startScan);
 router.get("/api/events", scanController.streamEvents);
@@ -49,4 +52,6 @@ Bun.serve({
   }
 });
 
+
 console.log(`🚀 API Orquestadora corriendo de forma modular en el puerto http://localhost:${PORT}/api/scan/last`);
+

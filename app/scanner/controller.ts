@@ -4,6 +4,7 @@ import { calculatePriority } from "./services/calculatePriority";
 import type { AnalyzedTarget, EventSubdomainAnalisys, OpenPort, RadarWebhookRequest, Technology } from "../types";
 import { calculateStatus, getServerInfo } from "./services/calculateStatus";
 import { isServerInfoTrustful } from "./services/isServerInfoTrustful";
+import { validateDeltaPayload, type CustomDeltaRequest } from "./deltaContract";
 
 export class ScanController {
   constructor(
@@ -175,4 +176,40 @@ handleWebhook = async (req: Request): Promise<Response> => {
       }
     });
   };
+
+async getCustomDelta(req: Request): Promise<Response> {
+    try {
+        const body = await req.json(); // Importante: parsear el body si es una Request nativa
+
+        const validationError = validateDeltaPayload(body);
+        if (validationError) {
+            return new Response(JSON.stringify({ error: "CONTRATO_VIOLADO", details: validationError }), { 
+                status: 400,
+                headers: { "Content-Type": "application/json" }
+            });
+        }
+
+        const dto = body as CustomDeltaRequest;
+        const deltaResults = await this.scanService.getHistoricalDelta(dto);
+
+        // Formateo correcto de la respuesta JSON
+        return new Response(JSON.stringify({
+            success: true,
+            count: deltaResults.length,
+            scan_id: dto.currentScanId,
+            compared_with: dto.previousScanId,
+            data: deltaResults
+        }), { 
+            status: 200, 
+            headers: { "Content-Type": "application/json" } 
+        });
+
+    } catch (e) {
+        console.error("DELTA_CONTROLLER_ERROR", String(e));
+        return new Response(JSON.stringify({ error: "Internal Server Error" }), { 
+            status: 500,
+            headers: { "Content-Type": "application/json" }
+        });
+    }
+  }
 }

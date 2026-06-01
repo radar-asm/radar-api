@@ -1,45 +1,52 @@
 import { Database } from "bun:sqlite";
-import type { Inteligence } from "../types";
+import type { ASNIntel, Inteligence } from "../types";
+import type { CustomDeltaRequest } from "./deltaContract";
 
 export class SQLiteScanRepository {
-  constructor(private db: Database) {this.initSchema()}
+  constructor(private db: Database) {this.initSchema(),this.inspectAllTables()}
 
+private inspectAllTables() {
+  const tables = ["infrastructure", "whois_data", "ports", "http_stack","targets"];
+  
+  console.log("\n========================================");
+  console.log("   RADIOGRAFÍA COMPLETA DE METADATOS   ");
+  console.log("========================================");
+
+  tables.forEach(tableName => {
+    try {
+      const rows = this.db.prepare(`PRAGMA table_info(${tableName});`).all() as { name: string; type: string }[];
+      console.log(`\n📋 COLUMNAS EN '${tableName}':`);
+      if (rows.length === 0) {
+        console.log("  [!] La tabla está vacía o no existe en este contexto.");
+      }
+      rows.forEach(col => console.log(`  - ${col.name} (${col.type})`));
+    } catch (e) {
+      console.error(`Error leyendo metadatos de ${tableName}:`, e);
+    }
+  });
+  console.log("\n========================================\n");
+}
 private initSchema() {
-  const columns = [
+  const targetAnalyticsColumns = [
     { name: "priority", type: "INTEGER DEFAULT 0" },
-    { name: "infra_type",type:"INTEGER DEFAULT 0"},
     { name: "app_status", type: "INTEGER DEFAULT 0" },
-    { name: "is_server_trustful", type: "INTEGER DEFAULT 1" },
-    { name: "asname", type: "TEXT" },
-    { name: "country", type: "TEXT" },
-    { name: "hosting", type: "INTEGER DEFAULT 0" },
-    { name: "proxy", type: "INTEGER DEFAULT 0" },
-    { name: "reverse_proxy", type: "TEXT" },
-    { name: "query",type:"TEXT"},
-    { name: "as",type:"TEXT"},
-    { name: "org",type:"TEXT"},
-    { name: "regionName",type:"TEXT"},
+    { name: "is_server_trustful", type: "INTEGER DEFAULT 1" }
   ];
 
-   try {
+  try {
     const existingColumnsRows = this.db.prepare("PRAGMA table_info(targets);").all() as { name: string }[];
     const existingColumns = new Set(existingColumnsRows.map(col => col.name.toLowerCase()));
 
-    columns.forEach(col => {
+    targetAnalyticsColumns.forEach(col => {
       if (!existingColumns.has(col.name.toLowerCase())) {
-        try {
-          this.db.run(`ALTER TABLE targets ADD COLUMN "${col.name}" ${col.type};`);
-          console.log(`[DB MIGRATION] Columna añadida con éxito: ${col.name}`);
-        } catch (alterError) {
-          console.error(`[DB MIGRATION] Error al añadir columna ${col.name}:`, alterError);
-        }
+        this.db.run(`ALTER TABLE targets ADD COLUMN "${col.name}" ${col.type};`);
+        console.log(`[DB MIGRATION] Métrica analítica acoplada a targets: ${col.name}`);
       }
     });
   } catch (schemaError) {
-    console.error("[DB MIGRATION] Error crítico leyendo el PRAGMA de la tabla targets:", schemaError);
-  } 
+    console.error("[DB MIGRATION] Error crítico inicializando metadatos analíticos:", schemaError);
+  }
 }
-
 
 async saveUpdateByWebhook(
   scanId: number | bigint, 
@@ -128,45 +135,114 @@ async saveUpdateByWebhook(
 
 async getUnenrichedUniqueIps(scanId: number): Promise<string[]> {
   const query = `
-    SELECT query as ip 
+    SELECT ip 
     FROM targets 
     WHERE scan_id = ? 
-      AND query IS NOT NULL 
-      AND query != '0.0.0.0' 
-      AND query != ''
-      AND asname IS NULL
-    GROUP BY query
+      AND ip IS NOT NULL 
+      AND ip != '0.0.0.0' 
+      AND ip != ''
+    GROUP BY ip
   `;
-  
   const rows = this.db.prepare(query).all(scanId) as { ip: string }[];
   return rows.map(row => row.ip);
 }
-async propagateIpIntelligence(scanId: number, ip: string, data: Inteligence): Promise<void> {
-  const query = `
-    UPDATE targets 
-    SET 
-      hosting = ?, 
-      proxy = ?, 
-      reverse_proxy = ?, 
-      asname = ?, 
-      [as] = ?, -- Escapado entre corchetes por palabra reservada
-      org = ?, 
-      regionName = ?, 
-      infra_type = ? -- Podemos usar esto para marcar que ya fue procesado externamente
-    WHERE scan_id = ? AND query = ?
-  `;
 
-  this.db.prepare(query).run(
-    data.hosting ? 1 : 0,
-    data.proxy ? 1 : 0,
-    data.reverse || null,
-    data.asname || null,
-    data.as || null,
-    data.org || null,
-    data.regionName || null,
-    1, // infra_type = 1 significa enriquecido por ip-api
-    scanId,
-    ip
-  );
-}
+
+
+async propagateIpIntelligence(ip: string, data: ASNIntel): Promise<void> {
+  // Primero verificamos si la infraestructura para esa IP ya existe
+  const exists = this.db.prepare("SELECT 1 FROM infrastructure WHERE ip = ?").get(ip);
+
+  if (exists) {
+    // Si ya existe (porque la descubrió otro escaneo antes), actualizamos su metadata cambiante
+    const updateQuery = `
+      UPDATE infrastructure 
+      SET 
+        asn = ?, 
+        asn_owner = ?, 
+        org = ?, 
+        country = ?, 
+        asname = ?, 
+        region = ?, 
+        hosting = ?, 
+        isCloud = ?, 
+        isProxy = ?, 
+        reverse = ?,
+        last_updated = CURRENT_TIMESTAMP
+      WHERE ip = ?
+    `;
+    this.db.prepare(updateQuery).run(
+      data.as || null,
+      data.asname || null, // Dueño del ASN
+      data.org || null,
+      data.country || null,
+      data.asname || null,
+      data.regionName || null,
+      data.hosting ? 1 : 0,
+      data.isCloud ? 1 : 0,
+      data.isProxy ? 1 : 0,
+      data.reverse || null,
+      ip
+    );
+  } else {
+    // Si es una IP totalmente nueva en el mapa de red global de tu radar, hacemos un INSERT limpio
+    const insertQuery = `
+      INSERT INTO infrastructure (
+        ip, asn, asn_owner, org, country, asname, region, hosting, isCloud, isProxy, reverse
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+    this.db.prepare(insertQuery).run(
+      ip,
+      data.as || null,
+      data.asname || null,
+      data.org || null,
+      data.country || null,
+      data.asname || null,
+      data.regionName || null,
+      data.hosting ? 1 : 0,
+      data.isCloud ? 1 : 0,
+      data.isProxy ? 1 : 0,
+      data.reverse || null
+    );
+  }
+ }
+
+ async getCustomDeltaRelational(dto: CustomDeltaRequest) {
+    let sql = `
+      SELECT t.*, i.asn, i.org, i.country, i.isCloud, i.isProxy, w.registrar
+      FROM targets t
+      LEFT JOIN infrastructure i ON t.ip = i.ip
+      LEFT JOIN whois_data w ON t.root_domain = w.root_domain
+      WHERE t.scan_id = ? 
+        AND t.host NOT IN (SELECT old.host FROM targets old WHERE old.scan_id = ?)
+    `;
+
+    const params: any[] = [dto.currentScanId, dto.previousScanId];
+    const filters = dto.filters;
+
+    if (filters) {
+      if (filters.ports?.length) {
+        const marks = filters.ports.map(() => "?").join(",");
+        sql += ` AND EXISTS (SELECT 1 FROM ports p WHERE p.target_id = t.id AND p.port IN (${marks}))`;
+        params.push(...filters.ports);
+      }
+
+      if (filters.webservers?.length) {
+        const marks = filters.webservers.map(() => "?").join(",");
+        sql += ` AND t.webserver IN (${marks})`;
+        params.push(...filters.webservers);
+      }
+
+      if (filters.has_security_flaws) {
+        sql += ` AND (t.hsts = 0 OR t.csp = 0 OR t.xfo = 0 OR t.nosniff = 0 OR t.is_server_trustful = 0)`;
+      }
+
+      if (filters.infrastructure?.isCloud !== undefined) {
+        sql += ` AND i.isCloud = ?`;
+        params.push(filters.infrastructure.isCloud ? 1 : 0);
+      }
+    }
+
+    return this.db.prepare(sql).all(...params);
+  }
 }

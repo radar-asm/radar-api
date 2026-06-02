@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite"; 
 import { EventEmitter } from "node:events";
-import { SQLiteScanRepository } from "./app/scanner/repository";
-import { ScanService } from "./app/scanner/service";
-import { ScanController } from "./app/scanner/controller";
-import { Router } from "./app/scanner/router";
+import { SQLiteScanRepository } from "./src/scanner/repository";
+import { ScanService } from "./src/scanner/service";
+import { ScanController } from "./src/scanner/controller";
+import { Router } from "./src/scanner/router";
 
 const PORT = process.env.PORT || 8080;
 const db = new Database("/app/data/radar.db");

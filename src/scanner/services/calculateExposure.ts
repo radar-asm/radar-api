@@ -1,0 +1,37 @@
+import type { AnalyzedTarget } from "../../types";
+
+export function scoreExposure(item: AnalyzedTarget) {
+  let score = 0;
+  const ports = item.open_ports?.map((p) => p.port) || [];
+  if (ports.length === 0) return 0;
+
+  const categories = [
+    { name: "data", list: [3306, 5432, 27017, 1521, 6379, 11211, 9200, 9300], base: 40, extra: 10 },
+    { name: "remote", list: [21, 22, 23, 3389, 5900, 1723], base: 40, extra: 15 },
+    { name: "internal", list: [135, 137, 138, 139, 445, 389, 636, 2000], base: 30, extra: 10 },
+    { name: "devops", list: [2375, 2376, 8080, 5000, 9000, 9100], base: 25, extra: 5 },
+  ];
+
+  // 1. Procesar Categorías (Con acumulación limitada)
+  categories.forEach((cat) => {
+    const matches = ports.filter((p) => cat.list.includes(p));
+    if (matches.length > 0) {
+      // El primero suma el "base" (ej. 40), los demás suman el "extra"
+      score += cat.base + (matches.length - 1) * cat.extra;
+    }
+  });
+
+  //(No acumulativo, es binario: o está o no está)
+  if (ports.includes(80) || ports.includes(443)) score += 10;
+
+  // Sumar por puertos desconocidos (Puntaje por 'ruido')
+  const allKnown = categories.flatMap((c) => c.list).concat([80, 443]);
+  const unknownPorts = ports.filter((p) => !allKnown.includes(p));
+  score += unknownPorts.length * 2; // Cada puerto raro suma un poquito
+
+  // 4. Multiplicador de superficie
+  if (ports.length > 10) score += 15;
+  else if (ports.length > 5) score += 5;
+
+  return score;
+}

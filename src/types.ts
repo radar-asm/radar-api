@@ -180,3 +180,9 @@ export interface RadarWebhookRequest {
   status: "process" | "completed";
   payload: EventSubdomainAnalisys | EventPhaseEnd;
 }
+
+export enum ChangeType {
+  ADDED = 1,
+  REMOVED = 2,
+  MUTATION = 3
+}

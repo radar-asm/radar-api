@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { ScanService } from "./service";
+import type { DeltaEngineService, ScanService } from "./service";
 import { calculatePriority } from "./services/calculatePriority";
 import type {
   AnalyzedTarget,
@@ -14,6 +14,7 @@ import { validateDeltaPayload, type CustomDeltaRequest } from "./deltaContract";
 
 export class ScanController {
   constructor(
+    private deltaService:DeltaEngineService,
     private scanService: ScanService,
     private apiEvents: EventEmitter,
     private openConnections: Set<ReadableStreamDefaultController>,
@@ -50,13 +51,15 @@ export class ScanController {
       if (body.status === "completed" || body.event?.includes("finished")) {
         const scanId = body.payload?.scanId;
         if (scanId) {
-          // Se ejecuta en background de forma segura, el webhook retorna de una
-          this.scanService
-            .enrichScanIPsInBulk(Number(scanId))
-            .catch((err) =>
-              console.error(`[CRITICAL] Error en el worker de enriquecimiento masivo:`, err),
-            );
-        }
+        this.scanService
+          .enrichScanIPsInBulk(Number(scanId))
+          .then(async () => {
+            await this.deltaService.computeDelta(Number(scanId));
+          })
+          .catch((err) =>
+            console.error(`[CRITICAL] Fallo en cadena de background del Webhook (ScanId: ${scanId}):`, err)
+          );
+      }
         this.apiEvents.emit("radar_event", body);
         return new Response("OK", { status: 200 });
       }
@@ -192,38 +195,36 @@ export class ScanController {
       },
     });
   };
+}
 
+export class DeltaController {
+  constructor(private deltaService: DeltaEngineService) {}
   getCustomDelta = async (req: Request): Promise<Response> => {
     try {
-      const body = await req.json(); // Importante: parsear el body si es una Request nativa
+      const body: CustomDeltaRequest = await req.json();
 
+      // Tu validador de seguridad se queda intacto para proteger los tipos
       const validationError = validateDeltaPayload(body);
       if (validationError) {
         return new Response(
           JSON.stringify({ error: "CONTRATO_VIOLADO", details: validationError }),
-          {
-            status: 400,
-            headers: { "Content-Type": "application/json" },
-          },
+          { status: 400, headers: { "Content-Type": "application/json" } },
         );
       }
 
-      const dto = body as CustomDeltaRequest;
-      const deltaResults = await this.scanService.getHistoricalDelta(dto);
+      // Le pasamos el control al servicio pasándole los IDs que vos definiste en tu interfaz
+      const deltaResults = await this.deltaService.getFilteredChanges(
+        body.currentScanId,
+        body.previousScanId,
+        body.filters,
+      );
 
-      // Formateo correcto de la respuesta JSON
       return new Response(
         JSON.stringify({
           success: true,
-          count: deltaResults.length,
-          scan_id: dto.currentScanId,
-          compared_with: dto.previousScanId,
           data: deltaResults,
         }),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        },
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     } catch (e) {
       console.error("DELTA_CONTROLLER_ERROR", String(e));

@@ -228,4 +228,32 @@ export class SQLiteScanRepository {
         );
     }
   }
+  async saveChangeLog(
+    scanId: number,
+    host: string,
+    changeType: "ADDED" | "REMOVED" | "MUTATION",
+    field: string | null,
+    oldVal: string | null,
+    newVal: string | null,
+  ): Promise<void> {
+    const sql = `
+    INSERT INTO scan_changes (scan_id, host, change_type, field_changed, old_value, new_value)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `;
+    this.db.prepare(sql).run(scanId, host, changeType, field, oldVal, newVal);
+  }
+
+  // 2. Traer todos los cambios de un escaneo para alimentar al Front de forma directa
+  async getChangesByScanId(scanId: number): Promise<any[]> {
+    return this.db
+      .prepare(
+        `
+    SELECT host, change_type as changeType, field_changed as field, old_value as oldValue, new_value as newValue, created_at as createdAt
+    FROM scan_changes
+    WHERE scan_id = ?
+    ORDER BY id ASC
+  `,
+      )
+      .all(scanId) as any[];
+  }
 }

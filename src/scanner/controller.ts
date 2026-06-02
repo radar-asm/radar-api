@@ -14,7 +14,7 @@ import { validateDeltaPayload, type CustomDeltaRequest } from "./deltaContract";
 
 export class ScanController {
   constructor(
-    private deltaService:DeltaEngineService,
+    private deltaService: DeltaEngineService,
     private scanService: ScanService,
     private apiEvents: EventEmitter,
     private openConnections: Set<ReadableStreamDefaultController>,
@@ -51,15 +51,18 @@ export class ScanController {
       if (body.status === "completed" || body.event?.includes("finished")) {
         const scanId = body.payload?.scanId;
         if (scanId) {
-        this.scanService
-          .enrichScanIPsInBulk(Number(scanId))
-          .then(async () => {
-            await this.deltaService.computeDelta(Number(scanId));
-          })
-          .catch((err) =>
-            console.error(`[CRITICAL] Fallo en cadena de background del Webhook (ScanId: ${scanId}):`, err)
-          );
-      }
+          this.scanService
+            .enrichScanIPsInBulk(Number(scanId))
+            .then(async () => {
+              await this.deltaService.computeDelta(Number(scanId));
+            })
+            .catch((err) =>
+              console.error(
+                `[CRITICAL] Fallo en cadena de background del Webhook (ScanId: ${scanId}):`,
+                err,
+              ),
+            );
+        }
         this.apiEvents.emit("radar_event", body);
         return new Response("OK", { status: 200 });
       }

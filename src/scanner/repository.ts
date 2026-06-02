@@ -1,17 +1,23 @@
 import { Database } from "bun:sqlite";
+import { closedSchemaTables } from "../../infra/schema";
 import type { ASNIntel } from "../types";
 
 export class SQLiteScanRepository {
   constructor(private db: Database) {
-    (this.initSchema(), this.inspectAllTables());
+    (this.ensureClosedSchema(), this.initSchema(), this.inspectAllTables());
   }
-
+  private ensureClosedSchema() {
+    try {
+      // SQLite es seguro: si la tabla ya existe, 'IF NOT EXISTS' la ignora silenciosamente
+      this.db.run(closedSchemaTables);
+      console.log("[API DB] Tabla 'scan_changes' e índices verificados con éxito.");
+    } catch (e) {
+      console.error("[API DB ERROR] No se pudo crear la infraestructura del Delta:", e);
+    }
+  }
   private inspectAllTables() {
     const tables = ["infrastructure", "whois_data", "ports", "http_stack", "targets"];
 
-    console.log("\n========================================");
-    console.log("   RADIOGRAFÍA COMPLETA DE METADATOS   ");
-    console.log("========================================");
 
     tables.forEach((tableName) => {
       try {

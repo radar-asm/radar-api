@@ -153,20 +153,28 @@ export class DeltaEngineService {
       .get(currentScanId) as { target_root: string } | null;
 
     if (!scanInfo || !scanInfo.target_root) {
-      console.error(`[DELTA ENGINE ERROR] No se pudo encontrar el target_root para el Scan ID: ${currentScanId}`);
+      console.error(
+        `[DELTA ENGINE ERROR] No se pudo encontrar el target_root para el Scan ID: ${currentScanId}`,
+      );
       return;
     }
 
     const targetRoot = scanInfo.target_root;
-    console.log(`[DELTA ENGINE] Calculando diferencias para ${targetRoot} (Scan: ${currentScanId})`);
+    console.log(
+      `[DELTA ENGINE] Calculando diferencias para ${targetRoot} (Scan: ${currentScanId})`,
+    );
 
     const prevScan = this.scanRepository["db"]
-      .query(`SELECT id FROM scans WHERE target_root = $target AND id < $currentId ORDER BY created_at DESC LIMIT 1`)
+      .query(
+        `SELECT id FROM scans WHERE target_root = $target AND id < $currentId ORDER BY created_at DESC LIMIT 1`,
+      )
       .get({ $target: targetRoot, $currentId: currentScanId }) as { id: number } | null;
 
     if (!prevScan) {
-      console.log(`[DELTA ENGINE] Primer escaneo histórico para ${targetRoot}. Indexando estado inicial como 'ADDED'.`);
-      
+      console.log(
+        `[DELTA ENGINE] Primer escaneo histórico para ${targetRoot}. Indexando estado inicial como 'ADDED'.`,
+      );
+
       const currentTargets = this.scanRepository["db"]
         .query("SELECT host FROM targets WHERE scan_id = ?")
         .all(currentScanId) as { host: string }[];
@@ -187,11 +195,17 @@ export class DeltaEngineService {
     const currentMap = new Map<string, any>();
     const prevMap = new Map<string, any>();
 
-    (this.scanRepository["db"].query("SELECT * FROM targets WHERE scan_id = ?").all(currentScanId) as any[])
-      .forEach((t) => currentMap.set(t.host, t));
+    (
+      this.scanRepository["db"]
+        .query("SELECT * FROM targets WHERE scan_id = ?")
+        .all(currentScanId) as any[]
+    ).forEach((t) => currentMap.set(t.host, t));
 
-    (this.scanRepository["db"].query("SELECT * FROM targets WHERE scan_id = ?").all(prevScanId) as any[])
-      .forEach((t) => prevMap.set(t.host, t));
+    (
+      this.scanRepository["db"]
+        .query("SELECT * FROM targets WHERE scan_id = ?")
+        .all(prevScanId) as any[]
+    ).forEach((t) => prevMap.set(t.host, t));
 
     const criticalFields = ["ip", "status_code", "webserver", "app_status", "title"];
 
@@ -212,10 +226,12 @@ export class DeltaEngineService {
 
           if (oldVal !== newVal) {
             this.scanRepository["db"]
-              .prepare(`
+              .prepare(
+                `
                 INSERT INTO scan_changes (scan_id, host, change_type, field_changed, old_value, new_value)
                 VALUES (?, ?, 3, ?, ?, ?)
-              `)
+              `,
+              )
               .run(currentScanId, host, field, oldVal, newVal);
           }
         }
@@ -232,7 +248,9 @@ export class DeltaEngineService {
     });
 
     tx();
-    console.log(`[DELTA ENGINE] Sincronización de deltas completada con éxito para el Scan ID: ${currentScanId}`);
+    console.log(
+      `[DELTA ENGINE] Sincronización de deltas completada con éxito para el Scan ID: ${currentScanId}`,
+    );
   }
 
   async getFilteredChanges(currentId: number, previousId: number, filters?: DeltaFilters) {

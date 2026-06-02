@@ -184,5 +184,5 @@ export interface RadarWebhookRequest {
 export enum ChangeType {
   ADDED = 1,
   REMOVED = 2,
-  MUTATION = 3
+  MUTATION = 3,
 }

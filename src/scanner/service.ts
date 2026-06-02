@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import type { SQLiteScanRepository } from "./repository";
 import type { ASNIntel, RadarReport } from "../types";
-import { validateDeltaPayload, type CustomDeltaRequest } from "./deltaContract";
 
 export class ScanService {
   constructor(private scanRepository: SQLiteScanRepository) {}
@@ -131,7 +130,7 @@ export class ScanService {
         }
 
         // 3. Propagación inmediata a todos los subdominios que usen esta IP en el scan
-        await this.scanRepository.propagateIpIntelligence(ip, intelData);
+        await this.scanRepository.propagateIpIntelligence(scanId, ip, intelData);
         console.log(`[INFRASTRUCTURE] IP ${ip} procesada y propagada con éxito.`);
 
         // 4. Rate-limiting preventivo para el tier free de ip-api (1.5 segundos de respiro)
@@ -140,15 +139,6 @@ export class ScanService {
         console.error(`[INFRASTRUCTURE] Error procesando la IP ${ip}:`, error);
       }
     }
-
     console.log(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
-  }
-  async getHistoricalDelta(payload: any) {
-    // 1. Validar Contrato Estricto
-    const error = validateDeltaPayload(payload);
-    if (error) throw new Error(`CONTRATO_VIOLADO: ${error}`);
-
-    const dto = payload as CustomDeltaRequest;
-    return await this.scanRepository.getCustomDeltaRelational(dto);
   }
 }

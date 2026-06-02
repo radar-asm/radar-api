@@ -1,6 +1,5 @@
 import { Database } from "bun:sqlite";
-import type { ASNIntel, Inteligence } from "../types";
-import type { CustomDeltaRequest } from "./deltaContract";
+import type { ASNIntel } from "../types";
 
 export class SQLiteScanRepository {
   constructor(private db: Database) {
@@ -153,20 +152,26 @@ export class SQLiteScanRepository {
 
   async getUnenrichedUniqueIps(scanId: number): Promise<string[]> {
     const query = `
-    SELECT ip 
-    FROM targets 
-    WHERE scan_id = ? 
-      AND ip IS NOT NULL 
-      AND ip != '0.0.0.0' 
-      AND ip != ''
-    GROUP BY ip
-  `;
+      SELECT t.ip 
+      FROM targets t
+      LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
+      WHERE t.scan_id = ? 
+        AND t.ip IS NOT NULL 
+        AND t.ip != '0.0.0.0' 
+        AND t.ip != ''
+        AND i.ip IS NULL
+      GROUP BY t.ip
+    `;
     const rows = this.db.prepare(query).all(scanId) as { ip: string }[];
     return rows.map((row) => row.ip);
   }
 
-  async propagateIpIntelligence(ip: string, data: ASNIntel): Promise<void> {
-    const exists = this.db.prepare("SELECT 1 FROM infrastructure WHERE ip = ?").get(ip);
+  async propagateIpIntelligence(scanId: number, ip: string, data: ASNIntel): Promise<void> {
+    // Comprobamos si ya procesamos esta IP EN ESTE ESCANEO ESPECÍFICO
+    const exists = this.db
+      .prepare("SELECT 1 FROM infrastructure WHERE scan_id = ? AND ip = ?")
+      .get(scanId, ip);
+
     const asn = data.as || null;
     const asn_owner = data.asname || null;
     const org = data.org || null;
@@ -181,8 +186,8 @@ export class SQLiteScanRepository {
       const updateQuery = `
       UPDATE infrastructure 
       SET asn = ?, asn_owner = ?, org = ?, country = ?, asname = ?, region = ?, hosting = ?, isCloud = ?, isProxy = ?, reverse = ?, last_updated = CURRENT_TIMESTAMP
-      WHERE ip = ?
-  `;
+      WHERE scan_id = ? AND ip = ?
+    `;
       this.db
         .prepare(updateQuery)
         .run(
@@ -196,17 +201,19 @@ export class SQLiteScanRepository {
           isCloud,
           isProxy,
           reverse,
+          scanId,
           ip,
         );
     } else {
       const insertQuery = `
       INSERT INTO infrastructure (
-        ip, asn, asn_owner, org, country, asname, region, hosting, isCloud, isProxy, reverse
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `;
+        scan_id, ip, asn, asn_owner, org, country, asname, region, hosting, isCloud, isProxy, reverse
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
       this.db
         .prepare(insertQuery)
         .run(
+          scanId,
           ip,
           asn,
           asn_owner,
@@ -220,74 +227,5 @@ export class SQLiteScanRepository {
           reverse,
         );
     }
-  }
-
-  async getCustomDeltaRelational(dto: CustomDeltaRequest) {
-    let sql = `
-    SELECT 
-      t.id, 
-      t.host, 
-      t.ip, 
-      t.status_code, 
-      t.scan_id, 
-      t.url, 
-      t.title, 
-      t.webserver,
-      t.hsts, 
-      t.csp, 
-      t.xfo, 
-      t.nosniff, 
-      t.is_server_trustful, 
-      t.app_status,
-      i.asn, 
-      i.org, 
-      i.country, 
-      i.isCloud, 
-      i.isProxy
-    FROM targets t
-    LEFT JOIN infrastructure i ON t.ip = i.ip
-    WHERE t.scan_id = ?
-  `;
-
-    const params: any[] = [dto.currentScanId];
-    const f = dto.filters;
-
-    if (f) {
-      if (f.ports && f.ports.length > 0) {
-        const marks = f.ports.map(() => "?").join(",");
-        sql += ` AND EXISTS (SELECT 1 FROM ports p WHERE p.target_id = t.id AND p.port IN (${marks}))`;
-        params.push(...f.ports);
-      }
-
-      if (f.webservers && f.webservers.length > 0) {
-        const marks = f.webservers.map(() => "?").join(",");
-        sql += ` AND t.webserver IN (${marks})`;
-        params.push(...f.webservers); // Push de los nombres de los servidores
-      }
-
-      if (f.app_status && f.app_status.length > 0) {
-        const marks = f.app_status.map(() => "?").join(",");
-        sql += ` AND t.app_status IN (${marks})`;
-        params.push(...f.app_status);
-      }
-
-      if (f.missing_headers && f.missing_headers.length > 0) {
-        f.missing_headers.forEach((header) => {
-          sql += ` AND t.${header} = 0`;
-        });
-      }
-
-      if (f.infrastructure) {
-        if (f.infrastructure.isCloud !== undefined) {
-          sql += ` AND i.isCloud = ?`;
-          params.push(f.infrastructure.isCloud ? 1 : 0);
-        }
-        if (f.infrastructure.isProxy !== undefined) {
-          sql += ` AND i.isProxy = ?`;
-          params.push(f.infrastructure.isProxy ? 1 : 0);
-        }
-      }
-    }
-    return this.db.prepare(sql).all(...params);
   }
 }

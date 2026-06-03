@@ -30,6 +30,7 @@ router.post("/api/scan", scanController.startScan);
 router.get("/api/events", scanController.streamEvents);
 router.get("/api/scan/last", scanController.getLastScan);
 router.get("/api/scan/host",scanController.getHostDetailById)
+router.get("/api/scan", scanController.getScanById)
 
 apiEvents.on("radar_event", async (data) => {
   const payload = JSON.stringify(data);

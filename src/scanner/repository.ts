@@ -102,14 +102,11 @@ export class SQLiteScanRepository {
     appStatus: number,
     isServerTrustful: boolean,
   ): Promise<void> {
-    // 1. Buscamos la fila exacta usando la clave compuesta del escaneo (scan_id + host)
     const existing = this.db
       .prepare("SELECT id FROM targets WHERE scan_id = ? AND host = ?")
       .get(Number(scanId), target.host) as { id: number } | undefined;
 
     if (existing) {
-      // 2. UPDATE QUIRÚRGICO: Solo inyectamos la inteligencia que calcula el backend.
-      // Quitamos 'created_at', 'http_intel' y 'open_ports' para no pisar el trabajo del CLI.
       const updateQuery = `
       UPDATE targets 
       SET 
@@ -121,9 +118,6 @@ export class SQLiteScanRepository {
 
       this.db.prepare(updateQuery).run(priority, appStatus, isServerTrustful ? 1 : 0, existing.id);
     } else {
-      // 3. FALLBACK DEFENSIVO: Si por una cuestión de condiciones de carrera del stream
-      // el backend procesa el webhook antes de que el CLI termine de hacer su INSERT local,
-      // creamos la fila base con los slots mínimos indexables.
       const insertQuery = `
       INSERT INTO targets (
         scan_id, host, query, priority, app_status, is_server_trustful, infra_type
@@ -152,16 +146,42 @@ export class SQLiteScanRepository {
       )
       .get({ $target: target }) as { scanId: number; targetRoot: string; createdAt: string } | null;
   }
-  async findScanById(scanId: number) {
-    return this.db
-      .query(
-        `
-   SELECT id as scanId, target_root as targetRoot, created_at as createdAt
-   FROM scans
-   WHERE id = $scanId
-  `,
-      )
-      .get({ $scanId: scanId }) as { scanId: number; targetRoot: string; createdAt: string } | null;
+  async findTargetsByScanId(scanId: number) {
+    const sql = `
+    SELECT 
+      id as targetId,
+      scan_id as scanId,
+      scan_status as status,
+      host,
+      ip,
+      priority,
+      webserver,
+      status_code as statusCode,
+      cdn,
+      hsts,
+      csp,
+      xfo,
+      nosniff
+    FROM targets
+    WHERE scan_id = $scanId
+    ORDER BY priority DESC, host ASC;
+  `;
+
+    return this.db.query(sql).all({ $scanId: scanId }) as Array<{
+      targetId: number;
+      scanId: number;
+      status: string;
+      host: string;
+      ip: string;
+      priority: number;
+      webserver: string | null;
+      statusCode: number | null;
+      cdn: number;
+      hsts: number;
+      csp: number;
+      xfo: number;
+      nosniff: number;
+    }>;
   }
 
   async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {

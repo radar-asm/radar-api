@@ -207,7 +207,7 @@ export class ScanController {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
     if (!targetId) {
-      return new Response("Not Found", { status: 404 });
+      return new Response("Bad Request", { status: 400 });
     }
     try {
       const data = await this.scanService.getHostDetailById(Number(targetId));
@@ -221,6 +221,29 @@ export class ScanController {
     } catch (e) {
       console.error("[HOST-DETAIL-BY-ID-ERROR]", e);
       return new Response("SERVER ERROR", { status: 500 });
+    }
+  };
+
+  getScanById = async (req: Request): Promise<Response> => {
+    const url = new URL(req.url);
+    const scanId = url.searchParams.get("scanId");
+    if (!scanId) {
+      return new Response("Bad Request", { status: 400 });
+    }
+    try {
+      const data = await this.scanService.getScanHostsForDelta(Number(scanId));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    } catch (e) {
+      /* handle error */
+
+      console.error("[GET-SCAN-BY-ID]", e);
+      return new Response("Something went wrong", { status: 500 });
     }
   };
 }

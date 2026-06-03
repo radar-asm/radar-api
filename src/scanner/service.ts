@@ -165,6 +165,54 @@ export class ScanService {
       sharedInfra,
     };
   }
+  async getScanHostsForDelta(scanId: number) {
+    // 1. Traemos la lista de targets plana sin sub-queries pesadas
+    const rawHosts = await this.scanRepository.findTargetsByScanId(scanId);
+
+    // 2. Mapeamos rápido para estructurar los flags de seguridad
+    const hosts = rawHosts.map((row) => {
+      const missingHeaders: string[] = [];
+      if (row.csp === 0) missingHeaders.push("CSP");
+      if (row.xfo === 0) missingHeaders.push("X-Frame-Options");
+      if (row.nosniff === 0) missingHeaders.push("X-Content-Type-Options");
+
+      return {
+        scanId: row.scanId,
+        status: row.status ? row.status.toLowerCase() : "idle",
+        target: row.host, // 🟢 Volvemos a llamarlo 'target'
+        ip: row.ip,
+        priority: row.priority,
+        webserver: row.webserver || "Unknown",
+        open_ports: [],
+        http_intel: [
+          {
+            protocol: 1,
+            status: row.statusCode || 200,
+            security: {
+              hsts: row.hsts === 1,
+              csp: row.csp === 1,
+              xfo: row.xfo === 1,
+              nosniff: row.nosniff === 1,
+              "strict-transport-security": row.hsts === 1,
+              "content-security-policy": row.csp === 1,
+              "x-frame-options": row.xfo === 1,
+              "x-content-type-options": row.nosniff === 1,
+            },
+            server: row.webserver || "Unknown",
+            poweredBy: null,
+            attempts: [],
+            error: null,
+          },
+        ],
+      };
+    });
+
+    return {
+      scanId,
+      totalHosts: hosts.length,
+      hosts,
+    };
+  }
 }
 
 export class DeltaEngineService {

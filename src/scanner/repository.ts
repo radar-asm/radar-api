@@ -43,22 +43,48 @@ export class SQLiteScanRepository {
     console.log("\n========================================\n");
   }
   private initSchema() {
+    // 1. Columnas analíticas para targets
     const targetAnalyticsColumns = [
       { name: "priority", type: "INTEGER DEFAULT 0" },
       { name: "app_status", type: "INTEGER DEFAULT 0" },
       { name: "is_server_trustful", type: "INTEGER DEFAULT 1" },
     ];
 
+    // 2. 🟢 FIX: Columnas faltantes de OSINT para infrastructure
+    const infraOsintColumns = [
+      { name: "org", type: "TEXT" },
+      { name: "asname", type: "TEXT" },
+      { name: "region", type: "TEXT" },
+      { name: "hosting", type: "INTEGER DEFAULT 0" },
+      { name: "isCloud", type: "INTEGER DEFAULT 0" },
+      { name: "isProxy", type: "INTEGER DEFAULT 0" },
+      { name: "reverse", type: "TEXT" },
+    ];
+
     try {
-      const existingColumnsRows = this.db.prepare("PRAGMA table_info(targets);").all() as {
+      // --- MIGRACIÓN DE TARGETS ---
+      const existingTargets = this.db.prepare("PRAGMA table_info(targets);").all() as {
         name: string;
       }[];
-      const existingColumns = new Set(existingColumnsRows.map((col) => col.name.toLowerCase()));
+      const targetsSet = new Set(existingTargets.map((col) => col.name.toLowerCase()));
 
       targetAnalyticsColumns.forEach((col) => {
-        if (!existingColumns.has(col.name.toLowerCase())) {
+        if (!targetsSet.has(col.name.toLowerCase())) {
           this.db.run(`ALTER TABLE targets ADD COLUMN "${col.name}" ${col.type};`);
           console.log(`[DB MIGRATION] Métrica analítica acoplada a targets: ${col.name}`);
+        }
+      });
+
+      // --- 🟢 MIGRACIÓN DE INFRASTRUCTURE ---
+      const existingInfra = this.db.prepare("PRAGMA table_info(infrastructure);").all() as {
+        name: string;
+      }[];
+      const infraSet = new Set(existingInfra.map((col) => col.name.toLowerCase()));
+
+      infraOsintColumns.forEach((col) => {
+        if (!infraSet.has(col.name.toLowerCase())) {
+          this.db.run(`ALTER TABLE infrastructure ADD COLUMN "${col.name}" ${col.type};`);
+          console.log(`[DB MIGRATION] Campo OSINT acoplado a infrastructure: ${col.name}`);
         }
       });
     } catch (schemaError) {
@@ -125,6 +151,17 @@ export class SQLiteScanRepository {
     `,
       )
       .get({ $target: target }) as { scanId: number; targetRoot: string; createdAt: string } | null;
+  }
+  async findScanById(scanId: number) {
+    return this.db
+      .query(
+        `
+   SELECT id as scanId, target_root as targetRoot, created_at as createdAt
+   FROM scans
+   WHERE id = $scanId
+  `,
+      )
+      .get({ $scanId: scanId }) as { scanId: number; targetRoot: string; createdAt: string } | null;
   }
 
   async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
@@ -284,5 +321,137 @@ export class SQLiteScanRepository {
   `;
 
     return this.db.query(query).all(limit);
+  }
+
+  async getTargetBaseInfo(targetId: number) {
+    const sql = `
+    SELECT 
+      id,
+      host,
+      ip,
+      title,
+      status_code as statusCode,
+      webserver,          -- 🟢 FIX 1: Agregado webserver directo
+      app_status as appStatus, -- 🟢 FIX 2: Agregado appStatus del scoring
+      priority,
+      cdn,
+      root_domain as rootDomain,
+      hsts,
+      csp,
+      xfo,
+      nosniff
+    FROM targets
+    WHERE id = $targetId;
+  `;
+    return this.db.query(sql).get({ $targetId: targetId }) as any;
+  }
+  async getPortsByTarget(targetId: number) {
+    const sql = `
+    SELECT 
+      port,
+      service,
+      version,
+      protocol,
+      transport
+    FROM ports
+    WHERE target_id = $targetId
+    ORDER BY port ASC;
+  `;
+    return this.db.query(sql).all({ $targetId: targetId }) as Array<{
+      port: number;
+      service: string | null;
+      version: string | null;
+      protocol: number | null;
+      transport: number | null;
+    }>;
+  }
+  async getHttpStackByTarget(targetId: number) {
+    const sql = `
+    SELECT 
+      name,
+      version
+    FROM http_stack
+    WHERE target_id = $targetId
+    ORDER BY name ASC;
+  `;
+    return this.db.query(sql).all({ $targetId: targetId }) as Array<{
+      name: string;
+      version: string | null;
+    }>;
+  }
+  async getInfraByIp(ip: string) {
+    const sql = `
+    SELECT 
+      asn,
+      asn_owner as asnOwner,
+      org,
+      country,
+      asname,
+      region,
+      isCloud,
+      isProxy,   -- 🟢 Ahora sí existe en el disco física y legalmente
+      reverse,   -- 🟢 Tu proxy reverso / reverse DNS
+      last_updated as lastUpdated
+    FROM infrastructure
+    WHERE ip = $ip
+    ORDER BY last_updated DESC LIMIT 1;
+  `;
+    return this.db.query(sql).get({ $ip: ip }) as any;
+  }
+  async getWhoisByRootDomain(rootDomain: string) {
+    const sql = `
+    SELECT 
+      registrar,
+      creationDate,
+      expirationDate,
+      nameServers,
+      emails
+    FROM whois_data
+    WHERE root_domain = $rootDomain LIMIT 1;
+  `;
+    return this.db.query(sql).get({ $rootDomain: rootDomain }) as {
+      registrar: string | null;
+      creationDate: string | null;
+      expirationDate: string | null;
+      nameServers: string | null;
+      emails: string | null;
+    } | null;
+  }
+  async getRecentChangesByHost(host: string, limit: number = 5) {
+    const sql = `
+    SELECT 
+      change_type as changeType,
+      field_changed as fieldChanged,
+      old_value as oldValue,
+      new_value as newValue,
+      created_at as createdAt
+    FROM scan_changes
+    WHERE host = $host
+    ORDER BY created_at DESC 
+    LIMIT $limit;
+  `;
+    return this.db.query(sql).all({ $host: host, $limit: limit }) as Array<{
+      changeType: number;
+      fieldChanged: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }>;
+  }
+  async getRelatedHostsByIp(ip: string, currentTargetId: number, limit: number = 10) {
+    const sql = `
+    SELECT 
+      host
+    FROM targets
+    WHERE ip = $ip 
+      AND id != $currentTargetId
+    GROUP BY host
+    LIMIT $limit;
+  `;
+    return this.db
+      .query(sql)
+      .all({ $ip: ip, $currentTargetId: currentTargetId, $limit: limit }) as Array<{
+      host: string;
+    }>;
   }
 }

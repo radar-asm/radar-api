@@ -10,7 +10,7 @@ import type {
 } from "../types";
 import { calculateStatus, getServerInfo } from "./services/calculateStatus";
 import { isServerInfoTrustful } from "./services/isServerInfoTrustful";
-import { validateDeltaPayload, type CustomDeltaRequest } from "./deltaContract";
+import { validateDeltaPayload } from "./deltaContract";
 
 export class ScanController {
   constructor(
@@ -202,6 +202,27 @@ export class ScanController {
       },
     });
   };
+
+  getHostDetailById = async (req: Request): Promise<Response> => {
+    const url = new URL(req.url);
+    const targetId = url.searchParams.get("scanId");
+    if (!targetId) {
+      return new Response("Not Found", { status: 404 });
+    }
+    try {
+      const data = await this.scanService.getHostDetailById(Number(targetId));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    } catch (e) {
+      console.error("[HOST-DETAIL-BY-ID-ERROR]", e);
+      return new Response("SERVER ERROR", { status: 500 });
+    }
+  };
 }
 
 export class DeltaController {
@@ -241,10 +262,15 @@ export class DeltaController {
 
   getHistoricDelta = async (req: Request): Promise<Response> => {
     try {
-      const params:unknown = await req.json()
-     if (params !==null && typeof params === "object" && "scanId" in params && (typeof params.scanId === "number" || typeof params.scanId ==="string")) {
-      const scanId = Number(params.scanId);
-      console.log({ scanId });
+      const params: unknown = await req.json();
+      if (
+        params !== null &&
+        typeof params === "object" &&
+        "scanId" in params &&
+        (typeof params.scanId === "number" || typeof params.scanId === "string")
+      ) {
+        const scanId = Number(params.scanId);
+        console.log({ scanId });
         const historic = await this.deltaService.getLastsChanges(scanId);
         return new Response(JSON.stringify({ success: true, data: historic }), {
           status: 200,

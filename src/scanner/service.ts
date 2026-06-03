@@ -142,6 +142,29 @@ export class ScanService {
     }
     console.log(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
+  async getHostDetailById(targetId: number) {
+    const target = await this.scanRepository.getTargetBaseInfo(targetId);
+
+    if (!target) return null;
+    const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
+      this.scanRepository.getPortsByTarget(targetId),
+      this.scanRepository.getHttpStackByTarget(targetId),
+      this.scanRepository.getInfraByIp(target.ip),
+      this.scanRepository.getWhoisByRootDomain(target.rootDomain),
+      this.scanRepository.getRecentChangesByHost(target.host),
+      this.scanRepository.getRelatedHostsByIp(target.ip, targetId),
+    ]);
+
+    return {
+      target,
+      ports,
+      httpStack,
+      infra,
+      whois,
+      recentChanges,
+      sharedInfra,
+    };
+  }
 }
 
 export class DeltaEngineService {

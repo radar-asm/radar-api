@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite"; 
 import { EventEmitter } from "node:events";
 import { SQLiteScanRepository } from "./src/scanner/repository";
-import { ScanService } from "./src/scanner/service";
-import { ScanController } from "./src/scanner/controller";
+import { DeltaEngineService, ScanService } from "./src/scanner/service";
+import { DeltaController, ScanController } from "./src/scanner/controller";
 import { Router } from "./src/scanner/router";
 
 const PORT = process.env.PORT || 8080;
@@ -17,12 +17,14 @@ const openConnections = new Set<ReadableStreamDefaultController>();
 
 const scanRepository = new SQLiteScanRepository(db);
 const scanService = new ScanService(scanRepository);
-const scanController = new ScanController(scanService, apiEvents, openConnections);
+const deltaService = new DeltaEngineService(scanRepository)
+const scanController = new ScanController(deltaService,scanService, apiEvents, openConnections);
+const deltaController= new DeltaController(deltaService)
 
 const router = new Router();
 
-
-router.post("/api/delta",scanController.getCustomDelta)
+router.post("/api/delta/historic",deltaController.getHistoricDelta)
+router.post("/api/delta",deltaController.getCustomDelta)
 router.post("/api/webhook", scanController.handleWebhook);
 router.post("/api/scan", scanController.startScan);
 router.get("/api/events", scanController.streamEvents);

@@ -16,8 +16,14 @@ export class SQLiteScanRepository {
     }
   }
   private inspectAllTables() {
-    const tables = ["infrastructure", "whois_data", "ports", "http_stack", "targets","scan_changes"];
-
+    const tables = [
+      "infrastructure",
+      "whois_data",
+      "ports",
+      "http_stack",
+      "targets",
+      "scan_changes",
+    ];
 
     tables.forEach((tableName) => {
       try {
@@ -261,5 +267,22 @@ export class SQLiteScanRepository {
   `,
       )
       .all(scanId) as any[];
+  }
+  async getRecentScansHistory(limit: number = 5): Promise<any[]> {
+    const query = `
+    SELECT 
+      s.id,
+      s.created_at as createdAt,
+      COUNT(CASE WHEN sc.change_type = 1 THEN 1 END) as added,
+      COUNT(CASE WHEN sc.change_type = 2 THEN 1 END) as removed,
+      COUNT(CASE WHEN sc.change_type = 3 THEN 1 END) as mutated
+    FROM scans s
+    LEFT JOIN scan_changes sc ON s.id = sc.scan_id
+    GROUP BY s.id
+    ORDER BY s.created_at DESC
+    LIMIT ?;
+  `;
+
+    return this.db.query(query).all(limit);
   }
 }

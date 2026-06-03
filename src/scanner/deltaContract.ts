@@ -29,8 +29,8 @@ const ALLOWED_FILTER_KEYS = new Set([
   "app_status",
 ]);
 
-export function validateDeltaPayload(payload: any): payload is CustomDeltaRequest{
-return (
+export function validateDeltaPayload(payload: any): payload is CustomDeltaRequest {
+  return (
     payload !== null &&
     typeof payload === "object" &&
     "currentScanId" in payload &&

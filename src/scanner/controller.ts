@@ -56,7 +56,9 @@ export class ScanController {
             .then(async () => {
               await this.deltaService.computeDelta(Number(scanId));
               this.apiEvents.emit("radar_event", { ...body, status: "completed" });
-              console.log(`[WEBHOOK SUCCESS] Pipeline cerrado por completo para Scan ID: ${scanId}`);
+              console.log(
+                `[WEBHOOK SUCCESS] Pipeline cerrado por completo para Scan ID: ${scanId}`,
+              );
             })
             .catch((err) =>
               console.error(
@@ -206,15 +208,14 @@ export class DeltaController {
   constructor(private deltaService: DeltaEngineService) {}
   getCustomDelta = async (req: Request): Promise<Response> => {
     try {
-      const body:unknown = await req.json();
+      const body: unknown = await req.json();
 
       // Tu validador de seguridad se queda intacto para proteger los tipos
       const validationError = validateDeltaPayload(body);
       if (!validationError) {
-        return new Response("Bad Request",{ status: 400});
+        return new Response("Bad Request", { status: 400 });
       }
 
-      
       // Le pasamos el control al servicio pasándole los IDs que vos definiste en tu interfaz
       const deltaResults = await this.deltaService.getFilteredChanges(
         body.currentScanId,
@@ -235,6 +236,27 @@ export class DeltaController {
         status: 500,
         headers: { "Content-Type": "application/json" },
       });
+    }
+  };
+
+  getHistoricDelta = async (req: Request): Promise<Response> => {
+    try {
+      const params:unknown = await req.json()
+     if (params !==null && typeof params === "object" && "scanId" in params && (typeof params.scanId === "number" || typeof params.scanId ==="string")) {
+      const scanId = Number(params.scanId);
+      console.log({ scanId });
+        const historic = await this.deltaService.getLastsChanges(scanId);
+        return new Response(JSON.stringify({ success: true, data: historic }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      } else {
+        return new Response(JSON.stringify({ error: 400 }));
+      }
+    } catch (e) {
+      /* handle error */
+      console.error("[HISTORIC_DELTA_ERROR]:", e);
+      return new Response(JSON.stringify({ error: e }));
     }
   };
 }

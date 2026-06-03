@@ -55,6 +55,8 @@ export class ScanController {
             .enrichScanIPsInBulk(Number(scanId))
             .then(async () => {
               await this.deltaService.computeDelta(Number(scanId));
+              this.apiEvents.emit("radar_event", { ...body, status: "completed" });
+              console.log(`[WEBHOOK SUCCESS] Pipeline cerrado por completo para Scan ID: ${scanId}`);
             })
             .catch((err) =>
               console.error(
@@ -204,22 +206,20 @@ export class DeltaController {
   constructor(private deltaService: DeltaEngineService) {}
   getCustomDelta = async (req: Request): Promise<Response> => {
     try {
-      const body: CustomDeltaRequest = await req.json();
+      const body:unknown = await req.json();
 
       // Tu validador de seguridad se queda intacto para proteger los tipos
       const validationError = validateDeltaPayload(body);
-      if (validationError) {
-        return new Response(
-          JSON.stringify({ error: "CONTRATO_VIOLADO", details: validationError }),
-          { status: 400, headers: { "Content-Type": "application/json" } },
-        );
+      if (!validationError) {
+        return new Response("Bad Request",{ status: 400});
       }
 
+      
       // Le pasamos el control al servicio pasándole los IDs que vos definiste en tu interfaz
       const deltaResults = await this.deltaService.getFilteredChanges(
         body.currentScanId,
-        body.previousScanId,
-        body.filters,
+        body?.previousScanId,
+        body?.filters,
       );
 
       return new Response(

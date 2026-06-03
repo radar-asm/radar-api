@@ -16,7 +16,7 @@ export class SQLiteScanRepository {
     }
   }
   private inspectAllTables() {
-    const tables = ["infrastructure", "whois_data", "ports", "http_stack", "targets"];
+    const tables = ["infrastructure", "whois_data", "ports", "http_stack", "targets","scan_changes"];
 
 
     tables.forEach((tableName) => {

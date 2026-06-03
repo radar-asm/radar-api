@@ -15,7 +15,7 @@ export interface DeltaFilters {
 
 export interface CustomDeltaRequest {
   currentScanId: number;
-  previousScanId: number;
+  previousScanId?: number;
   filters?: DeltaFilters;
 }
 
@@ -29,17 +29,11 @@ const ALLOWED_FILTER_KEYS = new Set([
   "app_status",
 ]);
 
-export function validateDeltaPayload(payload: any): string | null {
-  if (!payload || typeof payload !== "object") return "Payload inválido.";
-
-  for (const key of Object.keys(payload)) {
-    if (!ALLOWED_ROOT_KEYS.has(key)) return `Parámetro raíz no permitido: '${key}'`;
-  }
-
-  if (payload.filters) {
-    for (const key of Object.keys(payload.filters)) {
-      if (!ALLOWED_FILTER_KEYS.has(key)) return `Filtro no reconocido: 'filters.${key}'`;
-    }
-  }
-  return null;
+export function validateDeltaPayload(payload: any): payload is CustomDeltaRequest{
+return (
+    payload !== null &&
+    typeof payload === "object" &&
+    "currentScanId" in payload &&
+    (typeof payload.currentScanId === "number" || typeof payload.currentScanId === "string")
+  );
 }

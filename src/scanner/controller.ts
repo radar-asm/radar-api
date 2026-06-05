@@ -72,9 +72,10 @@ export class ScanController {
       }
 
       const payload = body.payload as EventSubdomainAnalisys;
-
+      console.warn("[PAYLOAD Id:]",payload.id)
       const scoringTarget: AnalyzedTarget = {
         scanId: payload.scanId,
+        id:payload.id,
         host: payload.target,
         ip: payload.ip || "0.0.0.0",
         url: payload.http_intel?.protocol

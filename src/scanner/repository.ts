@@ -184,11 +184,12 @@ export class SQLiteScanRepository {
     }>;
   }
 
-  async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
+async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
     return this.db
       .query(
         `
       SELECT 
+        t.id as id,
         t.scan_id as scanId, t.host as target, t.ip, t.scan_status as status,
         t.priority, t.webserver, t.hsts, t.csp, t.xfo, t.nosniff,
         COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as open_ports_raw,

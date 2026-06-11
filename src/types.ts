@@ -101,7 +101,7 @@ export interface AnalyzedTarget
   extends Classifier, ASNinAnalyzedTarget, WebMetadata, ResolvedDomain {
   // Datos de Red e Infraestructura
   scanId: number | bigint;
-  id:number | bigint;
+  id: number | bigint;
   asn_owner: string | null;
 
   // Datos de Fase 3 (Opcionales hasta que pase por la fase)
@@ -127,12 +127,13 @@ export interface ReconSource {
 export interface RadarReport {
   scanId: number | bigint;
   createdAt: string;
-  totalHosts:number;
+  totalHosts: number;
   previousAssetsCount?: any;
   hosts: any;
 }
 
 export interface Inteligence {
+  country: string | null;
   query: string | null;
   hosting: boolean;
   proxy: boolean;
@@ -163,7 +164,7 @@ export interface EventPhaseEnd {
 
 export interface EventSubdomainAnalisys {
   scanId: number | bigint;
-  id:number|bigint;
+  id: number | bigint;
   target: string;
   status: "process";
   ip: string;

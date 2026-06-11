@@ -22,11 +22,21 @@ export class ScanController {
 
   // POST /api/scan
   startScan = async (req: Request): Promise<Response> => {
-    const body = (await req.json()) as { target?: string };
-    if (!body.target) return new Response("no target", { status: 400 });
+    const body = (await req.json()) as {
+      target?: string;
+      organizationId: number;
+      tenantId: number;
+    };
+    if (!body.target || !body.organizationId || !body.tenantId)
+      return new Response("Missing requiered field", { status: 400 });
 
     const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
-    const cmd = this.scanService.executeDockerScan(body.target, dockerNetwork);
+    const cmd = this.scanService.executeDockerScan(
+      body.target,
+      body.tenantId,
+      body.organizationId,
+      dockerNetwork,
+    );
 
     return Response.json({ status: "processing", target: body.target, comandoGenerado: cmd });
   };
@@ -46,10 +56,43 @@ export class ScanController {
 
   handleWebhook = async (req: Request): Promise<Response> => {
     try {
+      const url = new URL(req.url);
+      const tenantId = url.searchParams.get("tenant_id");
+      const orgId = url.searchParams.get("org_id");
+      const numericTenantId = Number(tenantId);
+      const numericOrgId = Number(orgId);
+
       const body = (await req.json()) as RadarWebhookRequest;
 
+      // 🟢 1. Extraer el scanId sin importar el tipo de evento que envíe el Docker
+      const scanId = body.payload?.scanId;
+      const numericScanId = Number(scanId);
+
+      if (isNaN(numericTenantId) || isNaN(numericOrgId) || isNaN(numericScanId)) {
+        console.warn("[WEBHOOK SECURITY ALERT] Se recibieron IDs no numéricos.");
+        return new Response("Bad Request: Invalid ID format", { status: 400 });
+      }
+
+      // 🟢 2. ASOCIACIÓN EN CALIENTE (Inmediata y al inicio)
+      // Se ejecuta en el primer evento que llegue. Gracias al WHERE de la query que armamos,
+      // los siguientes eventos ignorarán el UPDATE porque los campos ya no van a ser NULL.
+      if (scanId && tenantId && orgId) {
+        try {
+          await this.scanService.associateScanToCorporate(
+            Number(scanId),
+            Number(tenantId),
+            Number(orgId),
+          );
+        } catch (dbErr) {
+          console.error(
+            `[WEBHOOK ERROR] No se pudo asociar el Scan ${scanId} al Tenant ${tenantId}:`,
+            dbErr,
+          );
+        }
+      }
+
+      // 🟢 3. FLUJO DE CIERRE DE PIPELINE (Solo cuando el Docker termina por completo)
       if (body.status === "completed" || body.event?.includes("finished")) {
-        const scanId = body.payload?.scanId;
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
@@ -71,11 +114,13 @@ export class ScanController {
         return new Response("OK", { status: 200 });
       }
 
+      // 🟢 4. FLUJO DE PROCESAMIENTO DE SUBDOMINIOS INDIVIDUALES (En tiempo real)
       const payload = body.payload as EventSubdomainAnalisys;
-      console.warn("[PAYLOAD Id:]",payload.id)
+      console.warn("[PAYLOAD Id:]", payload.id);
+
       const scoringTarget: AnalyzedTarget = {
         scanId: payload.scanId,
-        id:payload.id,
+        id: payload.id,
         host: payload.target,
         ip: payload.ip || "0.0.0.0",
         url: payload.http_intel?.protocol
@@ -148,15 +193,11 @@ export class ScanController {
           ...payload,
           priority: priorityCalculated,
           app_status: statusCalculated,
-          analysis: {
-            serverInfo,
-            techSummary,
-            isServerTrustful: isTrustful,
-          },
+          analysis: { serverInfo, techSummary, isServerTrustful: isTrustful },
         },
       };
 
-      // 5. EMISIÓN SSE EN TIEMPO REAL
+      // EMISIÓN SSE EN TIEMPO REAL
       this.apiEvents.emit("radar_event", enrichedResponse);
 
       await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
@@ -164,13 +205,13 @@ export class ScanController {
         appStatus: statusCalculated,
         isServerTrustful: !!isTrustful,
       });
+
       return new Response("OK", { status: 200 });
     } catch (error) {
       console.error("[Webhook Error]:", error);
       return new Response("Bad Request", { status: 400 });
     }
   };
-
   // GET /api/events (SSE Stream)
   streamEvents = (req: Request): Response => {
     let heartbeatTimer: Timer;

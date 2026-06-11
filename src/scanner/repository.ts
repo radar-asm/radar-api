@@ -8,11 +8,23 @@ export class SQLiteScanRepository {
   }
   private ensureClosedSchema() {
     try {
-      // SQLite es seguro: si la tabla ya existe, 'IF NOT EXISTS' la ignora silenciosamente
-      this.db.run(closedSchemaTables);
-      console.log("[API DB] Tabla 'scan_changes' e índices verificados con éxito.");
+      // 1. Separar el megastring en sentencias individuales usando el punto y coma
+      const statements = closedSchemaTables
+        .split(";")
+        .map((q) => q.trim())
+        .filter((q) => q.length > 0); // Descartar strings vacíos
+
+      // 2. Ejecutar cada query de forma secuencial en la DB
+      for (const statement of statements) {
+        this.db.run(statement);
+      }
+
+      console.log("[API DB] Infraestructura corporativa multitenant verificada con éxito.");
     } catch (e) {
-      console.error("[API DB ERROR] No se pudo crear la infraestructura del Delta:", e);
+      console.error(
+        "[API DB ERROR] No se pudo crear la infraestructura del Delta o Multitenant:",
+        e,
+      );
     }
   }
   private inspectAllTables() {
@@ -23,6 +35,10 @@ export class SQLiteScanRepository {
       "http_stack",
       "targets",
       "scan_changes",
+      "tenants",
+      "organizations",
+      "users",
+      "tenant_organizations",
     ];
 
     tables.forEach((tableName) => {
@@ -184,7 +200,7 @@ export class SQLiteScanRepository {
     }>;
   }
 
-async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
+  async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
     return this.db
       .query(
         `
@@ -245,13 +261,14 @@ async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
     const asn = data.as || null;
     const asn_owner = data.asname || null;
     const org = data.org || null;
-    const country = data.country || data.regionName || null;
+    const country = data.country || null;
     const asname = data.asname || null;
     const region = data.regionName || null;
     const isCloud = data.hosting === true || (data as any).isCloud === true ? 1 : 0;
     const isProxy = (data as any).proxy === true ? 1 : 0;
     const reverse = data.reverse || null;
 
+    console.log({ asn, asname, org, country, region, reverse, isProxy, isCloud, asn_owner });
     if (exists) {
       const updateQuery = `
       UPDATE infrastructure 
@@ -474,5 +491,13 @@ async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
       .all({ $ip: ip, $currentTargetId: currentTargetId, $limit: limit }) as Array<{
       host: string;
     }>;
+  }
+  async associateScanToCorporate(scanId: number, tenantId: number, orgId: number): Promise<void> {
+    const sql = `
+    UPDATE scans 
+    SET tenant_id = ?, organization_id = ? 
+    WHERE id = ? AND (tenant_id IS NULL OR organization_id IS NULL)
+  `;
+    this.db.prepare(sql).run(tenantId, orgId, scanId);
   }
 }

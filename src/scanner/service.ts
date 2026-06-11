@@ -32,7 +32,7 @@ export class ScanService {
 
     const hosts = rawTargets.map((row) => {
       return {
-        id:row.id|row.target_id,
+        id: row.id | row.target_id,
         scanId: row.scanId,
         status: row.status ? row.status.toLowerCase() : "idle",
         target: row.target,
@@ -67,14 +67,19 @@ export class ScanService {
       scanId: lastScan.scanId,
       createdAt: lastScan.createdAt,
       previousAssetsCount,
-      totalHosts:hosts.length,
+      totalHosts: hosts.length,
       hosts,
     };
   }
 
-  executeDockerScan(target: string, network: string): string {
+  executeDockerScan(
+    target: string,
+    tenantId: number,
+    organizationId: number,
+    network: string,
+  ): string {
     const cleanTarget = target.trim().toLowerCase();
-    const webhookUrl = "http://radar-api:8080/api/webhook";
+    const webhookUrl = `http://radar-api:8080/api/webhook?tenant_id=${tenantId}&org_id=${organizationId}`;
 
     const dockerArgs = [
       "run",
@@ -103,7 +108,7 @@ export class ScanService {
   }
 
   async getExtendedIpInfo(ip: string): Promise<ASNIntel> {
-    const api = `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,query}`;
+    const api = `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,country,query}`;
     const response = await fetch(api, {
       method: "GET",
     });
@@ -112,6 +117,7 @@ export class ScanService {
     }
     const data = (await response.json()) as ASNIntel;
 
+    console.log("EXTENDED IP INFO:", data);
     return data;
   }
 
@@ -127,14 +133,14 @@ export class ScanService {
         // 2. Llamada a la API externa
         const intelData = await this.getExtendedIpInfo(ip);
 
-        if (intelData.status === "fail") {
-          console.warn(`[INFRASTRUCTURE] API falló para IP ${ip}: ${intelData.message}`);
+        if (intelData.status !== "success") {
+          console.error(`[INFRASTRUCTURE] API falló para IP ${ip}: ${intelData.message}`);
           continue;
         }
 
         // 3. Propagación inmediata a todos los subdominios que usen esta IP en el scan
         await this.scanRepository.propagateIpIntelligence(scanId, ip, intelData);
-        console.log(`[INFRASTRUCTURE] IP ${ip} procesada y propagada con éxito.`);
+        console.info(`[INFRASTRUCTURE] IP ${ip} procesada y propagada con éxito.`);
 
         // 4. Rate-limiting preventivo para el tier free de ip-api (1.5 segundos de respiro)
         await Bun.sleep(1400);
@@ -144,6 +150,7 @@ export class ScanService {
     }
     console.log(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
+
   async getHostDetailById(targetId: number) {
     const target = await this.scanRepository.getTargetBaseInfo(targetId);
 
@@ -167,58 +174,71 @@ export class ScanService {
       sharedInfra,
     };
   }
- async getScanHostsForDelta(scanId: number):Promise<RadarReport> {
-  const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId);
-  
-  const hosts = rawTargets.map((row) => {
-    console.log(row.open_ports_raw)
-  const open_ports = row.open_ports_raw 
-      ? (typeof row.open_ports_raw === "string" ? JSON.parse(row.open_ports_raw) : row.open_ports_raw)
-      : [];
+  async getScanHostsForDelta(scanId: number): Promise<RadarReport> {
+    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId);
 
-    const httpStack = row.http_stack_raw 
-      ? (typeof row.http_stack_raw === "string" ? JSON.parse(row.http_stack_raw) : row.http_stack_raw)
-      : [];
+    const hosts = rawTargets.map((row) => {
+      const open_ports = row.open_ports_raw
+        ? typeof row.open_ports_raw === "string"
+          ? JSON.parse(row.open_ports_raw)
+          : row.open_ports_raw
+        : [];
+
+      const httpStack = row.http_stack_raw
+        ? typeof row.http_stack_raw === "string"
+          ? JSON.parse(row.http_stack_raw)
+          : row.http_stack_raw
+        : [];
+
+      return {
+        id: row.id || row.target_id,
+        scanId: row.scanId,
+        status: row.status ? row.status.toLowerCase() : "idle",
+        target: row.target,
+        ip: row.ip,
+        priority: row.priority,
+        webserver: row.webserver || "Desconocido",
+        open_ports: JSON.parse(row.open_ports_raw) || open_ports,
+        http_intel: [
+          {
+            protocol: 1,
+            status: 200,
+            security: {
+              hsts: Boolean(row.hsts),
+              csp: Boolean(row.csp),
+              xfo: Boolean(row.xfo),
+              nosniff: Boolean(row.nosniff),
+              "strict-transport-security": Boolean(row.hsts),
+              "content-security-policy": Boolean(row.csp),
+              "x-frame-options": Boolean(row.xfo),
+              "x-content-type-options": Boolean(row.nosniff),
+            },
+            server: row.webserver || "Unknown",
+            poweredBy: httpStack[0]?.name || null,
+            attempts: [],
+            error: null,
+          },
+        ],
+      };
+    });
 
     return {
-      id: row.id || row.target_id, 
-      scanId: row.scanId,
-      status: row.status ? row.status.toLowerCase() : "idle",
-      target: row.target, 
-      ip: row.ip,
-      priority: row.priority,
-      webserver: row.webserver || "Desconocido",
-      open_ports: JSON.parse(row.open_ports_raw)||open_ports, 
-      http_intel: [
-        {
-          protocol: 1,
-          status: 200,
-          security: {
-            hsts: Boolean(row.hsts),
-            csp: Boolean(row.csp),
-            xfo: Boolean(row.xfo),
-            nosniff: Boolean(row.nosniff),
-            "strict-transport-security": Boolean(row.hsts),
-            "content-security-policy": Boolean(row.csp),
-            "x-frame-options": Boolean(row.xfo),
-            "x-content-type-options": Boolean(row.nosniff),
-          },
-          server: row.webserver || "Unknown",
-          poweredBy: httpStack[0]?.name || null,
-          attempts: [],
-          error: null,
-        },
-      ],
+      scanId,
+      createdAt: "",
+      totalHosts: hosts.length,
+      hosts,
     };
-  });
-
-  return {
-    scanId,
-    createdAt:"",
-    totalHosts: hosts.length,
-    hosts,
-  };
-}
+  }
+  async associateScanToCorporate(scanId: number, tenantId: number, orgId: number) {
+    try {
+      const res = await this.scanRepository.associateScanToCorporate(scanId, tenantId, orgId);
+      return res;
+    } catch (e) {
+      /* handle error */
+      console.error(e);
+      throw new Error(e);
+    }
+  }
 }
 
 export class DeltaEngineService {

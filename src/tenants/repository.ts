@@ -4,23 +4,69 @@ export class SQLiteTenantRepository {
   constructor(private db: Database) {}
   async createTenant({
     name,
-    plan_tier,
-    stripe_customer_id,
+    tenantType,
   }: {
     name: string;
-    plan_tier: "free" | "pro";
-    stripe_customer_id: number;
+    tenantType: string;
   }): Promise<number | bigint> {
     try {
-      const sql = `INSERT INTO tenants(name,plan_tier,stripe_customer_id) VALUES (?,?,?)`;
+      // 🟢 Corregido: Dos columnas, dos signos de pregunta
+      const sql = `INSERT INTO tenants (name, tenant_type) VALUES (?, ?)`;
 
-      const tenant_id = this.db.prepare(sql).run(name, plan_tier, stripe_customer_id);
+      // 🟢 Argumentos sueltos, sin llaves de objeto ni arrays para que Bun no chille
+      const result = this.db.prepare(sql).run(name, tenantType);
 
-      return tenant_id.lastInsertRowid;
+      return result.lastInsertRowid;
     } catch (e) {
-      /* handle error */
-      console.error(e);
+      console.error("[REPOSITORY ERROR] Falló al crear el tenant:", e);
       throw e;
     }
   }
+  // Adentro de tu SQLiteTenantRepository o un repositorio dedicado
+  async linkOrganization(
+    tenantId: number,
+    organizationId: number,
+    grantedRole: string = "external_auditor",
+  ): Promise<void> {
+    const sql = `
+    INSERT INTO tenant_organizations (tenant_id, organization_id, granted_role)
+    VALUES (?, ?, ?)
+  `;
+
+    // Pasamos los argumentos sueltos como le gusta a Bun para que no chille TS
+    this.db.prepare(sql).run(tenantId, organizationId, grantedRole);
+  }
+
+  async getTenantById(tenantId: number): Promise<any | undefined> {
+    try {
+      // 🟢 Traemos todas las columnas (incluyendo plan_tier, name, tenant_type)
+      const sql = `SELECT * FROM tenants WHERE id = ?`; // O 'tenant_id', según cómo se llame tu PK en la tabla tenants
+
+      const tenant = this.db.prepare(sql).get(tenantId);
+
+      return tenant; // Te devuelve el objeto completo { id, name, tenant_type, plan_tier } o undefined si no existe
+    } catch (e) {
+      console.error("[REPOSITORY ERROR] Falló al buscar tenant por ID:", e);
+      throw e;
+    }
+ }
+getMonthlyScanCount(tenantId: number): number {
+  try {
+    // 1. 🟢 Le metemos el alias 'AS total' para nombrar la columna resultante
+    const sql = `
+      SELECT COUNT(*) AS total 
+      FROM scans 
+      WHERE tenant_id = ? 
+        AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')
+    `;
+
+    const result = this.db.prepare(sql).get(tenantId) as { total: number } | undefined;
+
+    // 2. 🟢 Retornamos solo el número limpio. Si por alguna razón da undefined, devolvemos 0
+    return result ? result.total : 0;
+  } catch (e) {
+    console.error("[REPOSITORY ERROR] Falló al contar escaneos mensuales:", e);
+    throw e;
+  }
+ }
 }

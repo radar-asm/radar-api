@@ -24,7 +24,7 @@ export async function requireAuth(req: Request): Promise<{ context?: any; errorR
 }
 
 
-export async function planValidation(req:Request) {
+export async function isPremium(req:Request) {
 
  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;

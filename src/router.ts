@@ -40,21 +40,21 @@ const userController = new UserController(userService);
 // ==========================================
 
 router.get("/api/delta/historic", async (req) => {
-  const errorResponse = await isPremium(req);  
+  const errorResponse = await isPremium(req);
   if (errorResponse) return errorResponse;
   return deltaController.getHistoricDelta(req);
 });
 
-router.post("/api/delta", async(req)=>{
-  const errorResponse = await isPremium(req);  
+router.post("/api/delta", async (req) => {
+  const errorResponse = await isPremium(req);
   if (errorResponse) return errorResponse;
-  return deltaController.getCustomDelta(req)
+  return deltaController.getCustomDelta(req);
 });
 
-router.get("/api/events",async  (req)=>{
- const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse; 
-  return scanController.streamEvents(req)
+router.get("/api/events", async (req) => {
+  const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  return scanController.streamEvents(req);
 });
 
 // ==========================================
@@ -63,33 +63,33 @@ router.get("/api/events",async  (req)=>{
 
 router.post("/api/scan", async (req) => {
   const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse; 
+  if (auth.errorResponse) return auth.errorResponse;
   return scanController.startScan(req);
 });
 
-router.get("/api/scan/last", async(req)=>{
- const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse; 
- return scanController.getLastScan(req)
-});
-
-router.get("/api/scan/host",async(req)=>{ 
- const auth = await requireAuth(req);
+router.get("/api/scan/last", async (req) => {
+  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
-  return scanController.getHostDetailById(req)
+  return scanController.getLastScan(req);
 });
 
-router.get("/api/scan",async(req)=>{ 
- const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse; 
- return scanController.getScanById(req)
+router.get("/api/scan/host", async (req) => {
+  const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  return scanController.getHostDetailById(req);
+});
+
+router.get("/api/scan", async (req) => {
+  const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  return scanController.getScanById(req);
 });
 
 // ==========================================
 // PUBLICAS
 // ==========================================
-router.post("/api/webhook", async(req)=>{ 
-  return scanController.handleWebhook(req)
+router.post("/api/webhook", async (req) => {
+  return scanController.handleWebhook(req);
 });
 router.post("/api/user/signup", (req) => userController.register(req));
 router.post("/api/user/login", (req) => userController.login(req));

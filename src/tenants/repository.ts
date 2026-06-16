@@ -49,24 +49,24 @@ export class SQLiteTenantRepository {
       console.error("[REPOSITORY ERROR] Falló al buscar tenant por ID:", e);
       throw e;
     }
- }
-getMonthlyScanCount(tenantId: number): number {
-  try {
-    // 1. 🟢 Le metemos el alias 'AS total' para nombrar la columna resultante
-    const sql = `
+  }
+  getMonthlyScanCount(tenantId: number): number {
+    try {
+      // 1. 🟢 Le metemos el alias 'AS total' para nombrar la columna resultante
+      const sql = `
       SELECT COUNT(*) AS total 
       FROM scans 
       WHERE tenant_id = ? 
         AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')
     `;
 
-    const result = this.db.prepare(sql).get(tenantId) as { total: number } | undefined;
+      const result = this.db.prepare(sql).get(tenantId) as { total: number } | undefined;
 
-    // 2. 🟢 Retornamos solo el número limpio. Si por alguna razón da undefined, devolvemos 0
-    return result ? result.total : 0;
-  } catch (e) {
-    console.error("[REPOSITORY ERROR] Falló al contar escaneos mensuales:", e);
-    throw e;
+      // 2. 🟢 Retornamos solo el número limpio. Si por alguna razón da undefined, devolvemos 0
+      return result ? result.total : 0;
+    } catch (e) {
+      console.error("[REPOSITORY ERROR] Falló al contar escaneos mensuales:", e);
+      throw e;
+    }
   }
- }
 }

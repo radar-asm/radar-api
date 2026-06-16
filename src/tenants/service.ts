@@ -20,14 +20,16 @@ export class TenantService {
   }
 
   // 🟢 LA LÓGICA DE NEGOCIO: ¿Tiene permitido escanear este mes?
-  async hasScanQuota(tenantId: number): Promise<{ allowed: boolean; current: number; max: number }> {
+  async hasScanQuota(
+    tenantId: number,
+  ): Promise<{ allowed: boolean; current: number; max: number }> {
     const tenant = this.tenantRepository.getTenantById(tenantId);
     if (!tenant) {
       throw new Error("Tenant no encontrado");
     }
 
     const currentScans = this.tenantRepository.getMonthlyScanCount(tenantId);
-    
+
     // Si es premium, barra libre, no hay límite
     if (tenant.plan_tier === "premium") {
       return { allowed: true, current: currentScans, max: Infinity };

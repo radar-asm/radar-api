@@ -1,5 +1,5 @@
 import type { UserService } from "./service";
-import { SignJWT, jwtVerify } from "jose"; // Librería estándar, rápida y limpia para Bun
+import { SignJWT,} from "jose"; // Librería estándar, rápida y limpia para Bun
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || "super-secret-key-radar-12345",
 );
@@ -68,22 +68,18 @@ export class UserController {
         return Response.json({ error: "Missing fields" }, { status: 400 });
       }
 
-      // 1. Buscamos el usuario completo en la DB
       const user = await this.userService.findUserByEmail(body.email.trim().toLowerCase());
       if (!user) {
         return Response.json({ error: "Credenciales inválidas" }, { status: 401 });
       }
 
-      // 2. Verificamos la contraseña nativamente con Bun
       const isPasswordValid = await Bun.password.verify(body.password, user.password_hash);
       if (!isPasswordValid) {
         return Response.json({ error: "Credenciales inválidas" }, { status: 401 });
       }
 
-      // 3. Traemos el plan de su Tenant (para saber si es 'free' o 'premium')
       const tenant = await this.userService.getTenantById(user.tenant_id);
 
-      // 4. Firmamos el JWT con la info que el middleware va a necesitar para los candados
       const jwt = await new SignJWT({
         userId: user.id,
         tenantId: user.tenant_id,
@@ -95,7 +91,6 @@ export class UserController {
         .setExpirationTime("2h") // El token vence en 2 horas
         .sign(JWT_SECRET);
 
-      // 5. Devolvemos la respuesta metiendo el JWT adentro de una Cookie HttpOnly
       return new Response(
         JSON.stringify({
           status: "success",
@@ -106,7 +101,6 @@ export class UserController {
           status: 200,
           headers: {
             "Content-Type": "application/json",
-            // 🟢 Set-Cookie nativa segura: el Front no la puede tocar con JS, previene XSS
             "Set-Cookie": `auth_token=${jwt}; HttpOnly; Path=/; Max-Age=7200; SameSite=Lax; ${process.env.NODE_ENV === "production" ? "Secure;" : ""}`,
           },
         },

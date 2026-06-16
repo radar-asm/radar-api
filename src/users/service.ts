@@ -25,9 +25,9 @@ export class UserService {
     domainRoot: string;
   }) {
     const hashedPassword = await Bun.password.hash(password, {
-        algorithm: "bcrypt",
-        cost: 10,
-      });
+      algorithm: "bcrypt",
+      cost: 10,
+    });
 
     const transaction = this.db.transaction(async () => {
       const tenantId = await this.tenantRepo.createTenant({
@@ -60,5 +60,9 @@ export class UserService {
       return isUser;
     }
     return isUser;
+  }
+  async getTenantById(tenantId: number) {
+    const tenant = await this.tenantRepo.getTenantById(tenantId);
+    return tenant;
   }
 }

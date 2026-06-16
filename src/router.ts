@@ -9,6 +9,7 @@ import { UserService } from "./users/service";
 import { DeltaController, ScanController } from "./scanner/controller";
 import { UserController } from "./users/controller";
 import { apiEvents, openConnections, router } from "../server";
+import { isPremium, planValidation, requireAuth } from "../middlewares/permision";
 
 // ==========================================
 // REPOSITORIOS
@@ -38,23 +39,57 @@ const userController = new UserController(userService);
 // delta
 // ==========================================
 
-router.post("/api/delta/historic", deltaController.getHistoricDelta);
-router.post("/api/delta", deltaController.getCustomDelta);
-router.post("/api/webhook", scanController.handleWebhook);
-router.get("/api/events", scanController.streamEvents);
+router.get("/api/delta/historic", async (req) => {
+  const errorResponse = await isPremium(req);  
+  if (errorResponse) return errorResponse;
+  return deltaController.getHistoricDelta(req);
+});
+
+router.post("/api/delta", async(req)=>{
+  const errorResponse = await isPremium(req);  
+  if (errorResponse) return errorResponse;
+  return deltaController.getCustomDelta(req)
+});
+
+router.get("/api/events",async  (req)=>{
+ const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse; 
+  return scanController.streamEvents(req)
+});
 
 // ==========================================
 // scanner
 // ==========================================
 
-router.post("/api/scan", scanController.startScan);
-router.get("/api/scan/last", scanController.getLastScan);
-router.get("/api/scan/host", scanController.getHostDetailById);
-router.get("/api/scan", scanController.getScanById);
+router.post("/api/scan", async (req) => {
+  const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse; 
+  return scanController.startScan(req);
+});
+
+router.get("/api/scan/last", async(req)=>{
+ const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse; 
+ return scanController.getLastScan(req)
+});
+
+router.get("/api/scan/host",async(req)=>{ 
+ const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse;
+  return scanController.getHostDetailById(req)
+});
+
+router.get("/api/scan",async(req)=>{ 
+ const auth = await requireAuth(req);
+  if (auth.errorResponse) return auth.errorResponse; 
+ return scanController.getScanById(req)
+});
 
 // ==========================================
-// usuarios
+// PUBLICAS
 // ==========================================
-
+router.post("/api/webhook", async(req)=>{ 
+  return scanController.handleWebhook(req)
+});
 router.post("/api/user/signup", (req) => userController.register(req));
 router.post("/api/user/login", (req) => userController.login(req));

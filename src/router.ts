@@ -9,7 +9,7 @@ import { UserService } from "./users/service";
 import { DeltaController, ScanController } from "./scanner/controller";
 import { UserController } from "./users/controller";
 import { apiEvents, openConnections, router } from "../server";
-import { isPremium, planValidation, requireAuth } from "../middlewares/permision";
+import { isPremium, requireAuth } from "../middlewares/permision";
 
 // ==========================================
 // REPOSITORIOS

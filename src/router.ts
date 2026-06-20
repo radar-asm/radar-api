@@ -1,5 +1,4 @@
 import { Database } from "bun:sqlite";
-const db = new Database("/app/data/radar.db");
 import { SQLiteScanRepository } from "./scanner/repository";
 import { SQLiteTenantRepository } from "./tenants/repository";
 import { SQLiteOrganizationRepository } from "./organizations/repository";
@@ -8,88 +7,89 @@ import { DeltaEngineService, ScanService } from "./scanner/service";
 import { UserService } from "./users/service";
 import { DeltaController, ScanController } from "./scanner/controller";
 import { UserController } from "./users/controller";
-import { apiEvents, openConnections, router } from "../server";
 import { isPremium, requireAuth } from "../middlewares/permision";
+import { Router } from "./scanner/router";
+import { EventEmitter } from "node:events";
 
-// ==========================================
-// REPOSITORIOS
-// ==========================================
-const scanRepository = new SQLiteScanRepository(db);
-const tenantRepository = new SQLiteTenantRepository(db);
-const orgRepository = new SQLiteOrganizationRepository(db);
-const userRepository = new SQLiteUserRepository(db);
+export function createApplicationRouter(
+  db: Database,
+  apiEvents: EventEmitter,
+  openConnections: Set<ReadableStreamDefaultController>,
+): Router {
+  const router = new Router();
 
-// ==========================================
-// SERVICIOS
-// ==========================================
+  // ==========================================
+  // INYECCIÓN DE DEPENDENCIAS ÚNICA
+  // ==========================================
+  const scanRepository = new SQLiteScanRepository(db);
+  const tenantRepository = new SQLiteTenantRepository(db);
+  const orgRepository = new SQLiteOrganizationRepository(db);
+  const userRepository = new SQLiteUserRepository(db);
 
-const scanService = new ScanService(scanRepository);
-const deltaService = new DeltaEngineService(scanRepository);
-const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
+  const scanService = new ScanService(scanRepository);
+  const deltaService = new DeltaEngineService(scanRepository);
+  const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
 
-// ==========================================
-// CONTROLLERS
-// ==========================================
+  const scanController = new ScanController(deltaService, scanService, apiEvents, openConnections);
+  const deltaController = new DeltaController(deltaService);
+  const userController = new UserController(userService);
 
-const scanController = new ScanController(deltaService, scanService, apiEvents, openConnections);
-const deltaController = new DeltaController(deltaService);
-const userController = new UserController(userService);
+  // ==========================================
+  // 🔒 RUTAS DELTAS (Premium)
+  // ==========================================
+  router.get("/api/delta/historic", async (req) => {
+    const errorResponse = await isPremium(req);
+    if (errorResponse) return errorResponse;
+    return deltaController.getHistoricDelta(req);
+  });
 
-// ==========================================
-// delta
-// ==========================================
+  router.post("/api/delta", async (req) => {
+    const errorResponse = await isPremium(req);
+    if (errorResponse) return errorResponse;
+    return deltaController.getCustomDelta(req);
+  });
 
-router.get("/api/delta/historic", async (req) => {
-  const errorResponse = await isPremium(req);
-  if (errorResponse) return errorResponse;
-  return deltaController.getHistoricDelta(req);
-});
+  router.get("/api/events", async (req) => {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    return scanController.streamEvents(req);
+  });
 
-router.post("/api/delta", async (req) => {
-  const errorResponse = await isPremium(req);
-  if (errorResponse) return errorResponse;
-  return deltaController.getCustomDelta(req);
-});
+  // ==========================================
+  // 🔒 RUTAS SCANNER (Autenticado)
+  // ==========================================
+  router.post("/api/scan", async (req) => {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    return scanController.startScan(req);
+  });
 
-router.get("/api/events", async (req) => {
-  const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse;
-  return scanController.streamEvents(req);
-});
+  router.get("/api/scan/last", async (req) => {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    return scanController.getLastScan(req);
+  });
 
-// ==========================================
-// scanner
-// ==========================================
+  router.get("/api/scan/host", async (req) => {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    return scanController.getHostDetailById(req);
+  });
 
-router.post("/api/scan", async (req) => {
-  const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse;
-  return scanController.startScan(req);
-});
+  router.get("/api/scan", async (req) => {
+    const auth = await requireAuth(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    return scanController.getScanById(req);
+  });
 
-router.get("/api/scan/last", async (req) => {
-  const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse;
-  return scanController.getLastScan(req);
-});
+  // ==========================================
+  // 🔓 RUTAS PÚBLICAS
+  // ==========================================
+  router.post("/api/webhook", async (req) => {
+    return scanController.handleWebhook(req);
+  });
+  router.post("/api/user/signup", (req) => userController.register(req));
+  router.post("/api/user/login", (req) => userController.login(req));
 
-router.get("/api/scan/host", async (req) => {
-  const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse;
-  return scanController.getHostDetailById(req);
-});
-
-router.get("/api/scan", async (req) => {
-  const auth = await requireAuth(req);
-  if (auth.errorResponse) return auth.errorResponse;
-  return scanController.getScanById(req);
-});
-
-// ==========================================
-// PUBLICAS
-// ==========================================
-router.post("/api/webhook", async (req) => {
-  return scanController.handleWebhook(req);
-});
-router.post("/api/user/signup", (req) => userController.register(req));
-router.post("/api/user/login", (req) => userController.login(req));
+  return router;
+}

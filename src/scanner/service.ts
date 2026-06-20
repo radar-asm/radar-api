@@ -20,14 +20,18 @@ export class ScanService {
     );
   }
 
-  async getLatestScanDashboard(target: string): Promise<RadarReport | null> {
-    const lastScan = await this.scanRepository.findLastScanByTarget(target);
+  async getLatestScanDashboard(target: string, tenantId: number): Promise<RadarReport | null> {
+    const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId);
     if (!lastScan) return null;
 
-    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(lastScan.scanId);
+    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(
+      lastScan.scanId,
+      tenantId,
+    );
     const previousAssetsCount = await this.scanRepository.countAssetsInPreviousScan(
       target,
       lastScan.scanId,
+      tenantId,
     );
 
     const hosts = rawTargets.map((row) => {
@@ -117,16 +121,16 @@ export class ScanService {
     }
     const data = (await response.json()) as ASNIntel;
 
-    console.log("EXTENDED IP INFO:", data);
+    console.info("EXTENDED IP INFO:", data);
     return data;
   }
 
   async enrichScanIPsInBulk(scanId: number): Promise<void> {
-    console.log(`[INFRASTRUCTURE] Iniciando enriquecimiento en lote para Scan ID: ${scanId}`);
+    console.info(`[INFRASTRUCTURE] Iniciando enriquecimiento en lote para Scan ID: ${scanId}`);
 
     // 1. Buscar las IPs únicas que no tienen data asignada todavía
     const uniqueIps = await this.scanRepository.getUnenrichedUniqueIps(scanId);
-    console.log(`[INFRASTRUCTURE] Se encontraron ${uniqueIps.length} IPs únicas a procesar.`);
+    console.info(`[INFRASTRUCTURE] Se encontraron ${uniqueIps.length} IPs únicas a procesar.`);
 
     for (const ip of uniqueIps) {
       try {
@@ -148,11 +152,11 @@ export class ScanService {
         console.error(`[INFRASTRUCTURE] Error procesando la IP ${ip}:`, error);
       }
     }
-    console.log(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
+    console.info(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
 
-  async getHostDetailById(targetId: number) {
-    const target = await this.scanRepository.getTargetBaseInfo(targetId);
+  async getHostDetailById(targetId: number, tenantId: number) {
+    const target = await this.scanRepository.getTargetBaseInfo(targetId, tenantId);
 
     if (!target) return null;
     const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
@@ -174,8 +178,8 @@ export class ScanService {
       sharedInfra,
     };
   }
-  async getScanHostsForDelta(scanId: number): Promise<RadarReport> {
-    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId);
+  async getScanHostsForDelta(scanId: number, tenantId: number): Promise<RadarReport> {
+    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId, tenantId);
 
     const hosts = rawTargets.map((row) => {
       const open_ports = row.open_ports_raw
@@ -257,7 +261,7 @@ export class DeltaEngineService {
     }
 
     const targetRoot = scanInfo.target_root;
-    console.log(
+    console.warn(
       `[DELTA ENGINE] Calculando diferencias para ${targetRoot} (Scan: ${currentScanId})`,
     );
 
@@ -274,7 +278,7 @@ export class DeltaEngineService {
 
     // Si no hay escaneo anterior, todo el universo actual es ADDED (1)
     if (!prevScan) {
-      console.log(
+      console.warn(
         `[DELTA ENGINE] Primer escaneo histórico para ${targetRoot}. Indexando estado inicial.`,
       );
       const currentTargets = this.scanRepository["db"]
@@ -365,7 +369,7 @@ export class DeltaEngineService {
     });
 
     tx();
-    console.log(
+    console.info(
       `[DELTA ENGINE] Sincronización de deltas completada con éxito para el Scan ID: ${currentScanId}`,
     );
   }

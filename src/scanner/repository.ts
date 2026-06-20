@@ -2,8 +2,7 @@ import { Database } from "bun:sqlite";
 import type { ASNIntel } from "../types";
 
 export class SQLiteScanRepository {
-  constructor(private db: Database) {
-  }
+  constructor(private db: Database) {}
   async saveUpdateByWebhook(
     scanId: number | bigint,
     target: any,
@@ -43,42 +42,37 @@ export class SQLiteScanRepository {
       );
     }
   }
-  async findLastScanByTarget(target: string) {
-    return this.db
-      .query(
-        `
+  async findLastScanByTarget(target: string, tenantId: number) {
+    const query = `
       SELECT id as scanId, target_root as targetRoot, created_at as createdAt
       FROM scans 
-      WHERE target_root = $target
+      WHERE target_root = $target AND tenant_id= $tenantId
       ORDER BY created_at DESC LIMIT 1
-    `,
-      )
-      .get({ $target: target }) as { scanId: number; targetRoot: string; createdAt: string } | null;
+    `;
+    return this.db.query(query).get({ $target: target, $tenantId: tenantId }) as {
+      scanId: number;
+      targetRoot: string;
+      createdAt: string;
+    } | null;
   }
-  async findTargetsByScanId(scanId: number) {
+  async findTargetsByScanId(scanId: number, tenantId: number) {
     const sql = `
-    SELECT 
-      id as targetId,
-      scan_id as scanId,
-      scan_status as status,
-      host,
-      ip,
-      priority,
-      webserver,
-      status_code as statusCode,
-      cdn,
-      hsts,
-      csp,
-      xfo,
-      nosniff
-    FROM targets
-    WHERE scan_id = $scanId
-    ORDER BY priority DESC, host ASC;
+      SELECT 
+        t.id as targetId,
+        t.scan_id as scanId,
+        t.scan_status as status,
+        t.host, t.ip, t.priority, t.webserver,
+        t.status_code as statusCode, t.cdn, t.hsts, t.csp, t.xfo, t.nosniff
+      FROM targets t
+      INNER JOIN scans s ON t.scan_id = s.id
+      WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
+      ORDER BY t.priority DESC, t.host ASC;
   `;
 
-    return this.db.query(sql).all({ $scanId: scanId }) as Array<{
+    return this.db.query(sql).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
       targetId: number;
       scanId: number;
+      tenantId: number;
       status: string;
       host: string;
       ip: string;
@@ -93,32 +87,37 @@ export class SQLiteScanRepository {
     }>;
   }
 
-  async findTargetsMetadataByScanId(scanId: number): Promise<any[]> {
-    return this.db
-      .query(
-        `
-      SELECT 
-        t.id as id,
-        t.scan_id as scanId, t.host as target, t.ip, t.scan_status as status,
-        t.priority, t.webserver, t.hsts, t.csp, t.xfo, t.nosniff,
-        COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as open_ports_raw,
-        COALESCE((SELECT json_group_array(json_object('name', h.name, 'version', h.version)) FROM http_stack h WHERE h.target_id = t.id), '[]') as http_stack_raw
-      FROM targets t
-      WHERE t.scan_id = $scanId
-    `,
-      )
-      .all({ $scanId: scanId }) as any[];
+  async findTargetsMetadataByScanId(scanId: number, tenantId: number): Promise<any[]> {
+    const query = `
+        SELECT 
+          t.id as id,
+          t.scan_id as scanId, t.host as target, t.ip, t.scan_status as status,
+          t.priority, t.webserver, t.hsts, t.csp, t.xfo, t.nosniff,
+          COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as open_ports_raw,
+          COALESCE((SELECT json_group_array(json_object('name', h.name, 'version', h.version)) FROM http_stack h WHERE h.target_id = t.id), '[]') as http_stack_raw
+        FROM targets t
+        INNER JOIN scans s ON t.scan_id = s.id
+        WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
+    `;
+
+    return this.db.query(query).all({ $scanId: scanId, $tenantId: tenantId }) as any[];
   }
 
-  async countAssetsInPreviousScan(target: string, currentScanId: number): Promise<number> {
+  async countAssetsInPreviousScan(
+    target: string,
+    currentScanId: number,
+    tenantId: number,
+  ): Promise<number> {
+    const query = `
+        SELECT id FROM scans 
+        WHERE target_root = $target AND id < $currentScanId AND tenant_id = $tenantId
+        ORDER BY created_at DESC LIMIT 1
+      `;
     const previousScan = this.db
-      .query(
-        `
-      SELECT id FROM scans WHERE target_root = $target AND id < $currentScanId
-      ORDER BY created_at DESC LIMIT 1
-    `,
-      )
-      .get({ $target: target, $currentScanId: currentScanId }) as { id: number } | null;
+      .query(query)
+      .get({ $target: target, $currentScanId: currentScanId, $tenantId: tenantId }) as {
+      id: number;
+    } | null;
 
     if (!previousScan) return 0;
 
@@ -224,20 +223,18 @@ export class SQLiteScanRepository {
   }
 
   // 2. Traer todos los cambios de un escaneo para alimentar al Front de forma directa
-  async getChangesByScanId(scanId: number): Promise<any[]> {
-    return this.db
-      .prepare(
-        `
-    SELECT host, change_type as changeType, field_changed as field, old_value as oldValue, new_value as newValue, created_at as createdAt
-    FROM scan_changes
-    WHERE scan_id = ?
-    ORDER BY id ASC
-  `,
-      )
-      .all(scanId) as any[];
-  }
-  async getRecentScansHistory(limit: number = 5): Promise<any[]> {
+  async getChangesByScanId(scanId: number, tenantId: number): Promise<any[]> {
     const query = `
+        SELECT sc.host, sc.change_type as changeType, sc.field_changed as field, sc.old_value as oldValue, sc.new_value as newValue, sc.created_at as createdAt
+        FROM scan_changes sc
+        INNER JOIN scans s ON sc.scan_id = s.id
+        WHERE sc.scan_id = ? AND s.tenant_id = ?
+        ORDER BY sc.id ASC
+  `;
+    return this.db.prepare(query).all(scanId, tenantId) as any[];
+  }
+async getRecentScansHistory(tenantId: number, limit: number = 5): Promise<any[]> {
+  const query = `
     SELECT 
       s.id,
       s.created_at as createdAt,
@@ -246,35 +243,26 @@ export class SQLiteScanRepository {
       COUNT(CASE WHEN sc.change_type = 3 THEN 1 END) as mutated
     FROM scans s
     LEFT JOIN scan_changes sc ON s.id = sc.scan_id
-    GROUP BY s.id
+    WHERE s.tenant_id = $tenantId
+    GROUP BY s.id, s.created_at
     ORDER BY s.created_at DESC
-    LIMIT ?;
+    LIMIT $limit;
   `;
 
-    return this.db.query(query).all(limit);
-  }
+  return this.db.query(query).all({ $tenantId: tenantId, $limit: limit }) as any[];
+}
 
-  async getTargetBaseInfo(targetId: number) {
+  async getTargetBaseInfo(targetId: number, tenantId: number) {
     const sql = `
-    SELECT 
-      id,
-      host,
-      ip,
-      title,
-      status_code as statusCode,
-      webserver,          -- 🟢 FIX 1: Agregado webserver directo
-      app_status as appStatus, -- 🟢 FIX 2: Agregado appStatus del scoring
-      priority,
-      cdn,
-      root_domain as rootDomain,
-      hsts,
-      csp,
-      xfo,
-      nosniff
-    FROM targets
-    WHERE id = $targetId;
-  `;
-    return this.db.query(sql).get({ $targetId: targetId }) as any;
+      SELECT 
+        t.id, t.host, t.ip, t.title, t.status_code as statusCode, t.webserver,
+        t.app_status as appStatus, t.priority, t.cdn, t.root_domain as rootDomain,
+        t.hsts, t.csp, t.xfo, t.nosniff
+      FROM targets t
+      INNER JOIN scans s ON t.scan_id = s.id
+      WHERE t.id = $targetId AND s.tenant_id = $tenantId;
+    `;
+    return this.db.query(sql).get({ $targetId: targetId, $tenantId: tenantId }) as any;
   }
   async getPortsByTarget(targetId: number) {
     const sql = `

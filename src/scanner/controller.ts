@@ -45,8 +45,9 @@ export class ScanController {
   getLastScan = async (req: Request): Promise<Response> => {
     const urlObj = new URL(req.url);
     const target = urlObj.searchParams.get("target") || "nmap.org";
+    const tenantId=urlObj.searchParams.get("tenantId")
 
-    const dashboardData = await this.scanService.getLatestScanDashboard(target);
+    const dashboardData = await this.scanService.getLatestScanDashboard(target,Number(tenantId));
     if (!dashboardData) {
       return Response.json({ message: "No historical traces found." }, { status: 404 });
     }
@@ -64,7 +65,6 @@ export class ScanController {
 
       const body = (await req.json()) as RadarWebhookRequest;
 
-      // 🟢 1. Extraer el scanId sin importar el tipo de evento que envíe el Docker
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
@@ -72,10 +72,6 @@ export class ScanController {
         console.warn("[WEBHOOK SECURITY ALERT] Se recibieron IDs no numéricos.");
         return new Response("Bad Request: Invalid ID format", { status: 400 });
       }
-
-      // 🟢 2. ASOCIACIÓN EN CALIENTE (Inmediata y al inicio)
-      // Se ejecuta en el primer evento que llegue. Gracias al WHERE de la query que armamos,
-      // los siguientes eventos ignorarán el UPDATE porque los campos ya no van a ser NULL.
       if (scanId && tenantId && orgId) {
         try {
           await this.scanService.associateScanToCorporate(
@@ -91,7 +87,6 @@ export class ScanController {
         }
       }
 
-      // 🟢 3. FLUJO DE CIERRE DE PIPELINE (Solo cuando el Docker termina por completo)
       if (body.status === "completed" || body.event?.includes("finished")) {
         if (scanId) {
           this.scanService
@@ -114,7 +109,6 @@ export class ScanController {
         return new Response("OK", { status: 200 });
       }
 
-      // 🟢 4. FLUJO DE PROCESAMIENTO DE SUBDOMINIOS INDIVIDUALES (En tiempo real)
       const payload = body.payload as EventSubdomainAnalisys;
       console.warn("[PAYLOAD Id:]", payload.id);
 
@@ -248,11 +242,12 @@ export class ScanController {
   getHostDetailById = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
+    const tenantId=url.searchParams.get("tenantId")
     if (!targetId) {
       return new Response("Bad Request", { status: 400 });
     }
     try {
-      const data = await this.scanService.getHostDetailById(Number(targetId));
+      const data = await this.scanService.getHostDetailById(Number(targetId),Number(tenantId));
       return new Response(
         JSON.stringify({
           success: true,
@@ -268,12 +263,13 @@ export class ScanController {
 
   getScanById = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
+ const tenantId=url.searchParams.get("tenantId")
     const scanId = url.searchParams.get("scanId");
     if (!scanId) {
       return new Response("Bad Request", { status: 400 });
     }
     try {
-      const data = await this.scanService.getScanHostsForDelta(Number(scanId));
+      const data = await this.scanService.getScanHostsForDelta(Number(scanId),Number(tenantId));
       return new Response(
         JSON.stringify({
           success: true,

@@ -19,15 +19,15 @@ export interface CustomDeltaRequest {
   filters?: DeltaFilters;
 }
 
-const ALLOWED_ROOT_KEYS = new Set(["currentScanId", "previousScanId", "filters"]);
-const ALLOWED_FILTER_KEYS = new Set([
-  "ports",
-  "webservers",
-  "has_security_flaws",
-  "missing_headers",
-  "infrastructure",
-  "app_status",
-]);
+/* const ALLOWED_ROOT_KEYS = new Set(["currentScanId", "previousScanId", "filters"]); */
+/* const ALLOWED_FILTER_KEYS = new Set([ */
+/*   "ports", */
+/*   "webservers", */
+/*   "has_security_flaws", */
+/*   "missing_headers", */
+/*   "infrastructure", */
+/*   "app_status", */
+/* ]); */
 
 export function validateDeltaPayload(payload: any): payload is CustomDeltaRequest {
   return (

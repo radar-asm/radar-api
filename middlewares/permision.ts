@@ -15,7 +15,14 @@ export async function requireAuth(req: Request): Promise<{ context?: any; errorR
 
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
-    return { context: payload };
+    return { 
+      context: {
+        userId: payload.userId as number,
+        tenantId: payload.tenantId as number,
+        role: payload.role as string,
+        planTier: payload.planTier as "free" | "premium"
+      } 
+    };
   } catch (e) {
     return { 
       errorResponse: Response.json({ error: "Sesión inválida", message: "Token expirado o alterado" }, { status: 401 }) 

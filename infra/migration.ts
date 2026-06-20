@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { closedSchemaTables } from "./schema"; 
+
 export class DatabaseMigrator {
   constructor(private db: Database) {}
 
@@ -27,24 +28,41 @@ export class DatabaseMigrator {
   }
 
   private initSchema() {
-    const targetAnalyticsColumns = [
-      { name: "priority", type: "INTEGER DEFAULT 0" },
-      { name: "app_status", type: "INTEGER DEFAULT 0" },
-      { name: "is_server_trustful", type: "INTEGER DEFAULT 1" },
-    ];
-
-    const infraOsintColumns = [
-      { name: "org", type: "TEXT" },
-      { name: "asname", type: "TEXT" },
-      { name: "region", type: "TEXT" },
-      { name: "hosting", type: "INTEGER DEFAULT 0" },
-      { name: "isCloud", type: "INTEGER DEFAULT 0" },
-      { name: "isProxy", type: "INTEGER DEFAULT 0" },
-      { name: "reverse", type: "TEXT" },
-    ];
-
     try {
-      // Migración TARGETS
+      // 🟢 1. Asegurar consistencia en la tabla madre 'scans' (Modelo Multi-Tenant)
+      // Primero nos aseguramos de que la tabla 'scans' exista si el orquestador no la creó aún
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS scans (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          target_root TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+
+      const existingScans = this.db.prepare("PRAGMA table_info(scans);").all() as { name: string }[];
+      const scansSet = new Set(existingScans.map((col) => col.name.toLowerCase()));
+
+      if (!scansSet.has("tenant_id")) {
+        this.db.run(`ALTER TABLE scans ADD COLUMN tenant_id INTEGER;`);
+        console.log("[DB MIGRATION] Columna de aislamiento 'tenant_id' inyectada en scans de forma segura.");
+      }
+
+      // 🟢 2. Asegurar consistencia en 'tenants' para bases viejas en desarrollo
+      const existingTenants = this.db.prepare("PRAGMA table_info(tenants);").all() as { name: string }[];
+      const tenantsSet = new Set(existingTenants.map((col) => col.name.toLowerCase()));
+
+      if (!tenantsSet.has("tenant_type")) {
+        this.db.run(`ALTER TABLE tenants ADD COLUMN tenant_type TEXT DEFAULT 'company_internal';`);
+        console.log("[DB MIGRATION] Columna 'tenant_type' inyectada en tenants.");
+      }
+
+      // 🟢 3. Migración dinámica de TARGETS
+      const targetAnalyticsColumns = [
+        { name: "priority", type: "INTEGER DEFAULT 0" },
+        { name: "app_status", type: "INTEGER DEFAULT 0" },
+        { name: "is_server_trustful", type: "INTEGER DEFAULT 1" },
+      ];
+
       const existingTargets = this.db.prepare("PRAGMA table_info(targets);").all() as { name: string }[];
       const targetsSet = new Set(existingTargets.map((col) => col.name.toLowerCase()));
 
@@ -55,7 +73,17 @@ export class DatabaseMigrator {
         }
       });
 
-      // Migración INFRASTRUCTURE
+      // 🟢 4. Migración dinámica de INFRASTRUCTURE
+      const infraOsintColumns = [
+        { name: "org", type: "TEXT" },
+        { name: "asname", type: "TEXT" },
+        { name: "region", type: "TEXT" },
+        { name: "hosting", type: "INTEGER DEFAULT 0" },
+        { name: "isCloud", type: "INTEGER DEFAULT 0" },
+        { name: "isProxy", type: "INTEGER DEFAULT 0" },
+        { name: "reverse", type: "TEXT" },
+      ];
+
       const existingInfra = this.db.prepare("PRAGMA table_info(infrastructure);").all() as { name: string }[];
       const infraSet = new Set(existingInfra.map((col) => col.name.toLowerCase()));
 
@@ -65,6 +93,7 @@ export class DatabaseMigrator {
           console.log(`[DB MIGRATION] Campo OSINT acoplado a infrastructure: ${col.name}`);
         }
       });
+
     } catch (schemaError) {
       console.error("[DB MIGRATION] Error crítico inicializando metadatos analíticos:", schemaError);
     }
@@ -72,7 +101,7 @@ export class DatabaseMigrator {
 
   private inspectAllTables() {
     const tables = [
-      "infrastructure", "whois_data", "ports", "http_stack", "targets",
+      "scans", "infrastructure", "whois_data", "ports", "http_stack", "targets",
       "scan_changes", "tenants", "organizations", "users", "tenant_organizations"
     ];
 

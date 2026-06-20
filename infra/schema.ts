@@ -18,6 +18,7 @@ export const closedSchemaTables = `
     name TEXT NOT NULL,
     plan_tier TEXT DEFAULT 'free',
     stripe_customer_id TEXT,
+    tenant_type TEXT DEFAULT 'company_internal', -- 🟢 Definido nativamente desde el inicio
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -47,5 +48,4 @@ export const closedSchemaTables = `
     FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE
   );
-ALTER TABLE tenants ADD COLUMN tenant_type TEXT DEFAULT 'company_internal';
 `;

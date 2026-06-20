@@ -11,6 +11,7 @@ import type {
 import { calculateStatus, getServerInfo } from "./services/calculateStatus";
 import { isServerInfoTrustful } from "./services/isServerInfoTrustful";
 import { validateDeltaPayload } from "./deltaContract";
+import { requireAuth } from "../../middlewares/permision";
 
 export class ScanController {
   constructor(
@@ -22,18 +23,22 @@ export class ScanController {
 
   // POST /api/scan
   startScan = async (req: Request): Promise<Response> => {
+    const {context,errorResponse}=await requireAuth(req)
     const body = (await req.json()) as {
       target?: string;
       organizationId: number;
       tenantId: number;
     };
-    if (!body.target || !body.organizationId || !body.tenantId)
+    if (body.tenantId && body.tenantId!==context.tenantId) {
+      return Response.json(errorResponse)
+    }
+    if (!body.target || !body.organizationId || !context.tenantId)
       return new Response("Missing requiered field", { status: 400 });
 
     const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
     const cmd = this.scanService.executeDockerScan(
       body.target,
-      body.tenantId,
+      context.tenantId,
       body.organizationId,
       dockerNetwork,
     );
@@ -43,11 +48,11 @@ export class ScanController {
 
   // GET /api/scan/last
   getLastScan = async (req: Request): Promise<Response> => {
-    const urlObj = new URL(req.url);
+  const {context}=await requireAuth(req)
+  const urlObj = new URL(req.url);
     const target = urlObj.searchParams.get("target") || "nmap.org";
-    const tenantId=urlObj.searchParams.get("tenantId")
 
-    const dashboardData = await this.scanService.getLatestScanDashboard(target,Number(tenantId));
+    const dashboardData = await this.scanService.getLatestScanDashboard(target,context.tenantId);
     if (!dashboardData) {
       return Response.json({ message: "No historical traces found." }, { status: 404 });
     }
@@ -242,12 +247,12 @@ export class ScanController {
   getHostDetailById = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
-    const tenantId=url.searchParams.get("tenantId")
+      const {context}=await requireAuth(req)
     if (!targetId) {
       return new Response("Bad Request", { status: 400 });
     }
     try {
-      const data = await this.scanService.getHostDetailById(Number(targetId),Number(tenantId));
+      const data = await this.scanService.getHostDetailById(Number(targetId),context.tenantId);
       return new Response(
         JSON.stringify({
           success: true,
@@ -263,13 +268,13 @@ export class ScanController {
 
   getScanById = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
- const tenantId=url.searchParams.get("tenantId")
+    const {context}=await requireAuth(req)
     const scanId = url.searchParams.get("scanId");
     if (!scanId) {
       return new Response("Bad Request", { status: 400 });
     }
     try {
-      const data = await this.scanService.getScanHostsForDelta(Number(scanId),Number(tenantId));
+      const data = await this.scanService.getScanHostsForDelta(Number(scanId),context.tenantId);
       return new Response(
         JSON.stringify({
           success: true,

@@ -162,10 +162,10 @@ export class ScanService {
     const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
       this.scanRepository.getPortsByTarget(targetId),
       this.scanRepository.getHttpStackByTarget(targetId),
-      this.scanRepository.getInfraByIp(target.ip),
-      this.scanRepository.getWhoisByRootDomain(target.rootDomain),
-      this.scanRepository.getRecentChangesByHost(target.host),
-      this.scanRepository.getRelatedHostsByIp(target.ip, targetId),
+      this.scanRepository.getInfraByIp(target.ip, tenantId),
+      this.scanRepository.getWhoisByRootDomain(target.rootDomain,tenantId),
+      this.scanRepository.getRecentChangesByHost(target.host,tenantId),
+      this.scanRepository.getRelatedHostsByIp(target.ip, targetId,tenantId),
     ]);
 
     return {

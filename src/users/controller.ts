@@ -1,5 +1,5 @@
 import type { UserService } from "./service";
-import { SignJWT,} from "jose"; // Librería estándar, rápida y limpia para Bun
+import { SignJWT } from "jose"; // Librería estándar, rápida y limpia para Bun
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || "super-secret-key-radar-12345",
 );

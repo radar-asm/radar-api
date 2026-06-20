@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite"; 
 import { EventEmitter } from "node:events";
-import { Router } from "./src/scanner/router";
+import { DatabaseMigrator } from "./infra/migration";
+import { createApplicationRouter } from "./src/router";
 
 const PORT = process.env.PORT || 8080;
 const db = new Database("/app/data/radar.db");
@@ -8,10 +9,14 @@ const db = new Database("/app/data/radar.db");
 db.run("PRAGMA journal_mode = WAL;");      // Permite lectura concurrente con escritura
 db.run("PRAGMA synchronous = NORMAL;");   // Optimiza la velocidad de escritura en disco
 db.run("PRAGMA busy_timeout = 5000;");    // Si la DB está ocupada, Bun esperará hasta 5s an
+const migrator = new DatabaseMigrator(db);
+migrator.runAll();
 
-export const router = new Router();
+
 export const apiEvents = new EventEmitter();
 export const openConnections = new Set<ReadableStreamDefaultController>();
+const router = createApplicationRouter(db, apiEvents, openConnections);
+
 
 
 apiEvents.on("radar_event", async (data) => {

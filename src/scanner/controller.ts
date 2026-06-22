@@ -23,15 +23,12 @@ export class ScanController {
 
   // POST /api/scan
   startScan = async (req: Request): Promise<Response> => {
-    const {context,errorResponse}=await requireAuth(req)
+    const {context}=await requireAuth(req)
     const body = (await req.json()) as {
       target?: string;
       organizationId: number;
-      tenantId: number;
     };
-    if (body.tenantId && body.tenantId!==context.tenantId) {
-      return Response.json(errorResponse)
-    }
+  
     if (!body.target || !body.organizationId || !context.tenantId)
       return new Response("Missing requiered field", { status: 400 });
 
@@ -63,9 +60,9 @@ export class ScanController {
   handleWebhook = async (req: Request): Promise<Response> => {
     try {
       const url = new URL(req.url);
-      const tenantId = url.searchParams.get("tenant_id");
       const orgId = url.searchParams.get("org_id");
-      const numericTenantId = Number(tenantId);
+      const {context}=await requireAuth(req)
+      const numericTenantId = Number(context.tenantId);
       const numericOrgId = Number(orgId);
 
       const body = (await req.json()) as RadarWebhookRequest;
@@ -77,16 +74,16 @@ export class ScanController {
         console.warn("[WEBHOOK SECURITY ALERT] Se recibieron IDs no numéricos.");
         return new Response("Bad Request: Invalid ID format", { status: 400 });
       }
-      if (scanId && tenantId && orgId) {
+      if (scanId && context.tenantId && orgId) {
         try {
           await this.scanService.associateScanToCorporate(
             Number(scanId),
-            Number(tenantId),
+            Number(context.tenantId),
             Number(orgId),
           );
         } catch (dbErr) {
           console.error(
-            `[WEBHOOK ERROR] No se pudo asociar el Scan ${scanId} al Tenant ${tenantId}:`,
+            `[WEBHOOK ERROR] No se pudo asociar el Scan ${scanId} al Tenant ${context.tenantId}:`,
             dbErr,
           );
         }

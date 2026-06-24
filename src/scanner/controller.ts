@@ -1,4 +1,4 @@
-import type { DeltaEngineService, ScanService } from "./service";
+import type {ScanService } from "./service";
 import type {
   RadarWebhookRequest,
 } from "../types";
@@ -6,6 +6,7 @@ import { validateDeltaPayload } from "./deltaContract";
 import { requireAuth } from "../../middlewares/permision";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
+import type { DeltaEngineService } from "./deltaService";
 
 export class ScanController {
   constructor(
@@ -20,10 +21,9 @@ export class ScanController {
     const {context}=await requireAuth(req)
     const body = (await req.json()) as {
       target?: string;
-      organizationId: number;
     };
   
-    if (!body.target || !body.organizationId || !context.tenantId)
+    if (!body.target || !context.tenantId)
       return new Response("Missing requiered field", { status: 400 });
 
     const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
@@ -55,7 +55,6 @@ export class ScanController {
       const numericOrgId = Number(orgId);
 
       const body = (await req.json()) as RadarWebhookRequest;
-
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
@@ -65,6 +64,7 @@ export class ScanController {
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
+
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
@@ -188,13 +188,11 @@ export class DeltaController {
     try {
       const body: unknown = await req.json();
 
-      // Tu validador de seguridad se queda intacto para proteger los tipos
       const validationError = validateDeltaPayload(body);
       if (!validationError) {
         return new Response("Bad Request", { status: 400 });
       }
 
-      // Le pasamos el control al servicio pasándole los IDs que vos definiste en tu interfaz
       const deltaResults = await this.deltaService.getFilteredChanges(
         body.currentScanId,
         body?.previousScanId,

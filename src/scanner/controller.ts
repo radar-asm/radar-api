@@ -1,18 +1,11 @@
-import { EventEmitter } from "node:events";
 import type { DeltaEngineService, ScanService } from "./service";
-import { calculatePriority } from "./services/calculatePriority";
 import type {
-  AnalyzedTarget,
-  EventSubdomainAnalisys,
-  OpenPort,
   RadarWebhookRequest,
-  Technology,
 } from "../types";
-import { calculateStatus, getServerInfo } from "./services/calculateStatus";
-import { isServerInfoTrustful } from "./services/isServerInfoTrustful";
 import { validateDeltaPayload } from "./deltaContract";
 import { requireAuth } from "../../middlewares/permision";
-import { webhooknormalizer } from "../../helpers/webhooknormalizer";
+import { sendToApiProccessedData } from "../../helpers/webhookapievent";
+import { EventEmitter } from "node:events";
 
 export class ScanController {
   constructor(
@@ -59,8 +52,6 @@ export class ScanController {
     try {
       const url = new URL(req.url);
       const orgId = url.searchParams.get("org_id");
-      const {context}=await requireAuth(req)
-      const numericTenantId = Number(context.tenantId);
       const numericOrgId = Number(orgId);
 
       const body = (await req.json()) as RadarWebhookRequest;
@@ -68,23 +59,9 @@ export class ScanController {
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
-      if (isNaN(numericTenantId) || isNaN(numericOrgId) || isNaN(numericScanId)) {
+      if (isNaN(numericOrgId) || isNaN(numericScanId)) {
         console.warn("[WEBHOOK SECURITY ALERT] Se recibieron IDs no numéricos.");
         return new Response("Bad Request: Invalid ID format", { status: 400 });
-      }
-      if (scanId && context.tenantId && orgId) {
-        try {
-          await this.scanService.associateScanToCorporate(
-            Number(scanId),
-            Number(context.tenantId),
-            Number(orgId),
-          );
-        } catch (dbErr) {
-          console.error(
-            `[WEBHOOK ERROR] No se pudo asociar el Scan ${scanId} al Tenant ${context.tenantId}:`,
-            dbErr,
-          );
-        }
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
@@ -109,33 +86,7 @@ export class ScanController {
         return new Response("OK", { status: 200 });
       }
 
-      const payload = body.payload as EventSubdomainAnalisys;
-      console.warn("[PAYLOAD Id:]", payload.id);
-
-      const scoringTarget: AnalyzedTarget =  webhooknormalizer(payload)
-      const priorityCalculated = calculatePriority(scoringTarget);
-      const statusCalculated = calculateStatus(scoringTarget);
-
-      const { serverInfo, techSummary } = getServerInfo(
-        scoringTarget,
-        scoringTarget.http_intel,
-        scoringTarget.http_stack,
-      );
-
-      const nmapServerVersion =
-        scoringTarget.open_ports.find((p) => p.port === 80 || p.port === 443)?.version || null;
-      const isTrustful = isServerInfoTrustful(scoringTarget.webserver, nmapServerVersion);
-
-      const enrichedResponse = {
-        ...body,
-        payload: {
-          ...payload,
-          priority: priorityCalculated,
-          app_status: statusCalculated,
-          analysis: { serverInfo, techSummary, isServerTrustful: isTrustful },
-        },
-      };
-
+      const {enrichedResponse,payload,priorityCalculated,statusCalculated,isTrustful,scoringTarget}=sendToApiProccessedData(body)
       // EMISIÓN SSE EN TIEMPO REAL
       this.apiEvents.emit("radar_event", enrichedResponse);
 

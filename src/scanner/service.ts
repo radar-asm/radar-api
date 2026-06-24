@@ -233,16 +233,6 @@ export class ScanService {
       hosts,
     };
   }
-  async associateScanToCorporate(scanId: number, tenantId: number, orgId: number) {
-    try {
-      const res = await this.scanRepository.associateScanToCorporate(scanId, tenantId, orgId);
-      return res;
-    } catch (e) {
-      /* handle error */
-      console.error(e);
-      throw new Error(e);
-    }
-  }
 }
 
 export class DeltaEngineService {

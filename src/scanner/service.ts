@@ -80,6 +80,7 @@ export class ScanService {
     tenantId: number,
     organizationId: number,
     network: string,
+    scanId:number,
   ): string {
     const cleanTarget = target.trim().toLowerCase();
     const webhookUrl = `http://radar-api:8080/api/webhook?tenant_id=${tenantId}&org_id=${organizationId}`;
@@ -92,9 +93,13 @@ export class ScanService {
       "-e",
       `WEBHOOK_URL=${webhookUrl}`,
       "-e",
-      "IS_DOCKER=true",
-      "-v",
-      "radar-api_radar_data:/app/data",
+      `NODE_ENV=dev`,
+      "-e",
+      `SCAN_ID=${scanId}`,
+      "-e",
+      "IS_DOCKER=false",
+      // "-v",
+      // "radar-api_radar_data:/app/data",
       "--entrypoint",
       "bun",
       "chmod351/radar:latest",
@@ -231,5 +236,9 @@ export class ScanService {
       totalHosts: hosts.length,
       hosts,
     };
+  }
+  async startScan(tenantId:number,orgId:number,target:string):Promise<number>{
+   const scanId = await this.scanRepository.createScan(tenantId, orgId, target)
+   return scanId
   }
 }

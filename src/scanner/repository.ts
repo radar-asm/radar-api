@@ -319,12 +319,12 @@ async getRecentChangesByHost(host: string, tenantId: number, limit: number = 5) 
     return this.db.query(sql).all({ $ip: ip, $currentTargetId: currentTargetId, $tenantId: tenantId, $limit: limit }) as any[];
   }
 
-  async createScan(params: { tenantId: number; organizationId: number; targetRoot: string }): Promise<number> {
+  async createScan(tenantId: number, organizationId: number, targetRoot: string ): Promise<number> {
     const sql = `
       INSERT INTO scans (tenant_id, organization_id, target_root, created_at, status)
       VALUES (?, ?, ?, CURRENT_TIMESTAMP, 'running')
     `;
-    const result = this.db.prepare(sql).run(params.tenantId, params.organizationId, params.targetRoot);
+    const result = this.db.prepare(sql).run(tenantId, organizationId, targetRoot);
     
     // Retornamos el id que Bun y SQLite acaban de generar
     return Number(result.lastInsertRowid);

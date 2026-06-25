@@ -7,6 +7,7 @@ import { requireAuth } from "../../middlewares/permision";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
 import type { DeltaEngineService } from "./deltaService";
+import type { OrganizationController } from "../organizations/controller";
 
 export class ScanController {
   constructor(
@@ -14,10 +15,13 @@ export class ScanController {
     private scanService: ScanService,
     private apiEvents: EventEmitter,
     private openConnections: Set<ReadableStreamDefaultController>,
+    private orgController:OrganizationController,
   ) {}
 
   // POST /api/scan
   startScan = async (req: Request): Promise<Response> => {
+    try {
+     console.info("EMPEZANDO ESCANEO")
     const {context}=await requireAuth(req)
     const body = (await req.json()) as {
       target?: string;
@@ -25,16 +29,31 @@ export class ScanController {
   
     if (!body.target || !context.tenantId)
       return new Response("Missing requiered field", { status: 400 });
-
+    
     const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
+    const orgId= await this.orgController.findOrgByDomainOrCreate(body.target)
+    if (!orgId) {
+      return new Response("Invalid Or Missing URL",{status:400})
+    }
+
+    const scanId= await this.scanService.startScan(context.tenantId, orgId, body.target)
+    console.log("IDS CREADOS: ",{orgId,scanId})
+
     const cmd = this.scanService.executeDockerScan(
       body.target,
       context.tenantId,
-      body.organizationId,
+      orgId,
       dockerNetwork,
+      scanId
     );
 
     return Response.json({ status: "processing", target: body.target,cmd})
+ 
+    } catch (e) {
+      /* handle error */
+      console.log(e)
+      throw new Error()
+    }    
   };
 
   // GET /api/scan/last
@@ -49,6 +68,7 @@ export class ScanController {
   };
 
   handleWebhook = async (req: Request): Promise<Response> => {
+
     try {
       const url = new URL(req.url);
       const orgId = url.searchParams.get("org_id");
@@ -64,7 +84,7 @@ export class ScanController {
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
-
+         console.info("WEBHOOK COMPLETED")
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))

@@ -29,6 +29,7 @@ apiEvents.on("radar_event", async (data) => {
       controller.enqueue(`data: ${payload}\n\n`);
       await Bun.sleep(10);
     } catch {
+      console.error("[EVENTS BRIDGE: CERRANDOSE]")
       openConnections.delete(controller);
     }
   }

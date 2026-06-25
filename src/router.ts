@@ -3,13 +3,16 @@ import { SQLiteScanRepository } from "./scanner/repository";
 import { SQLiteTenantRepository } from "./tenants/repository";
 import { SQLiteOrganizationRepository } from "./organizations/repository";
 import { SQLiteUserRepository } from "./users/repository";
-import { DeltaEngineService, ScanService } from "./scanner/service";
 import { UserService } from "./users/service";
 import { DeltaController, ScanController } from "./scanner/controller";
 import { UserController } from "./users/controller";
 import { isPremium, requireAuth } from "../middlewares/permision";
 import { Router } from "./scanner/router";
 import { EventEmitter } from "node:events";
+import { ScanService } from "./scanner/service";
+import { DeltaEngineService } from "./scanner/deltaService";
+import { OrganizationService } from "./organizations/service";
+import { OrganizationController } from "./organizations/controller";
 
 export function createApplicationRouter(
   db: Database,
@@ -26,11 +29,16 @@ export function createApplicationRouter(
   const orgRepository = new SQLiteOrganizationRepository(db);
   const userRepository = new SQLiteUserRepository(db);
 
+  // SERVICIOS
   const scanService = new ScanService(scanRepository);
   const deltaService = new DeltaEngineService(scanRepository);
   const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
+const orgService= new OrganizationService(orgRepository)
 
-  const scanController = new ScanController(deltaService, scanService, apiEvents, openConnections);
+
+// CONTROLLERS
+const orgController = new OrganizationController(orgService)
+  const scanController = new ScanController(deltaService, scanService, apiEvents, openConnections,orgController);
   const deltaController = new DeltaController(deltaService);
   const userController = new UserController(userService);
 

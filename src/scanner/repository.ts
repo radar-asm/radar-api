@@ -4,45 +4,132 @@ import type { ASNIntel } from "../types";
 export class SQLiteScanRepository {
   constructor(private db: Database) {}
 
-  async saveUpdateByWebhook(
-    scanId: number | bigint,
-    target: any,
-    priority: number,
-    appStatus: number,
-    isServerTrustful: boolean,
-  ): Promise<void> {
-    const existing = this.db
+async saveUpdateByWebhook(
+  scanId: number | bigint,
+  target: any, // Aquí pasas el 'scoringTarget' ya normalizado (garantiza target.host)
+  priority: number,
+  appStatus: number,
+  isServerTrustful: boolean,
+): Promise<void> {
+  const numericScanId = Number(scanId);
+  const host = target.host;
+  const trustfulValue = isServerTrustful ? 1 : 0;
+
+  // 1. Verificar existencia del target base
+  let existing = this.db
+    .prepare("SELECT id FROM targets WHERE scan_id = ? AND host = ?")
+    .get(numericScanId, host) as { id: number } | undefined;
+
+  // Si no existe (raro si usás registerHost antes, pero fallback seguro), lo creamos plano
+  if (!existing) {
+    const insertQuery = `
+      INSERT INTO targets (scan_id, host, ip, priority, scan_status) 
+      VALUES (?, ?, ?, ?, 'DISCOVERED')
+    `;
+    this.db.prepare(insertQuery).run(numericScanId, host, target.ip || "0.0.0.0", priority);
+    
+    existing = this.db
       .prepare("SELECT id FROM targets WHERE scan_id = ? AND host = ?")
-      .get(Number(scanId), target.host) as { id: number } | undefined;
+      .get(numericScanId, host) as { id: number };
+  }
 
-    const trustfulValue = isServerTrustful ? 1 : 0;
+  const targetId = existing.id;
 
-    if (existing) {
-      const updateQuery = `
+  // 2. EJECUTAR TRANSACCIÓN DE PERSISTENCIA MULTICAPA (Inmune a bloqueos con WAL)
+  try {
+    const transaction = this.db.transaction(() => {
+      
+      // A. Actualizar datos base del Target (Fase 2 y 3 fusionadas)
+      const updateTargetQuery = `
         UPDATE targets 
         SET 
+          ip = COALESCE(?, ip),
+          url = COALESCE(?, url),
+          status_code = ?,
+          title = COALESCE(?, title),
+          webserver = COALESCE(?, webserver),
+          cdn = COALESCE(?, cdn),
           priority = ?, 
           app_status = ?, 
-          is_server_trustful = ?
+          is_server_trustful = ?,
+          hsts = ?, csp = ?, xfo = ?, nosniff = ?,
+          scan_status = 'COMPLETED'
         WHERE id = ?
       `;
-      this.db.prepare(updateQuery).run(priority, appStatus, trustfulValue, existing.id);
-    } else {
-      const insertQuery = `
-        INSERT INTO targets (
-          scan_id, host, query, priority, app_status, is_server_trustful, infra_type
-        ) VALUES (?, ?, ?, ?, ?, ?, 0)
-      `;
-      this.db.prepare(insertQuery).run(
-        Number(scanId),
-        target.host,
+      
+      this.db.prepare(updateTargetQuery).run(
         target.ip || "0.0.0.0",
+        target.url || null,
+        target.status_code || null,
+        target.title || null,
+        target.webserver || null,
+        target.cdn ?? 0,
         priority,
         appStatus,
         trustfulValue,
+        target.http_intel?.security?.hsts ? 1 : 0,
+        target.http_intel?.security?.csp ? 1 : 0,
+        target.http_intel?.security?.xfo ? 1 : 0,
+        target.http_intel?.security?.nosniff ? 1 : 0,
+        targetId
       );
-    }
+
+      // B. Actualizar Capa de Infraestructura (ASN, País) si vienen en el payload (Fase 2)
+      if (target.asn || target.country) {
+        const infraSql = `
+          INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated) 
+          VALUES ($scan_id, $ip, $asn, $asn_owner, $country, CURRENT_TIMESTAMP)
+          ON CONFLICT(scan_id, ip) DO UPDATE SET  
+            asn = COALESCE(excluded.asn, infrastructure.asn),
+            asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
+            country = COALESCE(excluded.country, infrastructure.country),
+            last_updated = CURRENT_TIMESTAMP
+        `;
+        this.db.prepare(infraSql).run({
+          $scan_id: numericScanId,
+          $ip: target.ip || "0.0.0.0",
+          $asn: target.asn || null,
+          $asn_owner: target.asn_owner || null,
+          $country: target.country || null,
+        });
+      }
+
+      // C. Sincronizar Puertos (Fase 3) - Solo si el array contiene datos mapeados
+      if (Array.isArray(target.open_ports) && target.open_ports.length > 0) {
+        this.db.prepare("DELETE FROM ports WHERE target_id = ?").run(targetId);
+        const portStmt = this.db.prepare(`
+          INSERT INTO ports (target_id, port, protocol, transport, service, version)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `);
+        for (const p of target.open_ports) {
+          portStmt.run(
+            targetId,
+            p.port,
+            p.protocol || 1, // Tu ID interno de protocolo
+            p.transport || 20, 
+            p.service || "unknown",
+            p.version || null
+          );
+        }
+      }
+
+      // D. Sincronizar Stack de Tecnologías (Fase 3)
+      if (Array.isArray(target.http_stack) && target.http_stack.length > 0) {
+        this.db.prepare("DELETE FROM http_stack WHERE target_id = ?").run(targetId);
+        const stackStmt = this.db.prepare("INSERT INTO http_stack (target_id, name, version) VALUES (?, ?, ?)");
+        for (const tech of target.http_stack) {
+          stackStmt.run(targetId, tech.name, tech.version || null);
+        }
+      }
+    });
+
+    // Ejecuta de forma atómica todo el bloque en un único flush de disco
+    transaction();
+
+  } catch (error) {
+    throw new Error(`[SQLITE REPO ERROR] Falló la persistencia multicapa para ${host}: ${error}`);
   }
+}
 
   async findLastScanByTarget(target: string, tenantId: number) {
     const query = `

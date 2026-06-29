@@ -26,10 +26,10 @@ export class ScanController {
     const body = (await req.json()) as {
       target?: string;
     };
-  
+
     if (!body.target || !context.tenantId)
       return new Response("Missing requiered field", { status: 400 });
-    
+
     const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
     const orgId= await this.orgController.findOrgByDomainOrCreate(body.target)
     if (!orgId) {
@@ -53,7 +53,7 @@ export class ScanController {
       /* handle error */
       console.log(e)
       throw new Error()
-    }    
+    }
   };
 
   // GET /api/scan/last
@@ -75,6 +75,7 @@ export class ScanController {
       const numericOrgId = Number(orgId);
 
       const body = (await req.json()) as RadarWebhookRequest;
+      console.log("[DATO RECIBIDO VIA DOCKER:]",body)
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
@@ -84,7 +85,7 @@ export class ScanController {
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
-         console.info("WEBHOOK COMPLETED")
+         console.info("WEBHOOK COMPLETED",body)
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
@@ -109,6 +110,7 @@ export class ScanController {
       const {enrichedResponse,payload,priorityCalculated,statusCalculated,isTrustful,scoringTarget}=sendToApiProccessedData(body)
       // EMISIÓN SSE EN TIEMPO REAL
       this.apiEvents.emit("radar_event", enrichedResponse);
+      console.log("[EMISION DE DATO VIA STREAMING:]",enrichedResponse)
 
       await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
@@ -145,12 +147,13 @@ export class ScanController {
         openConnectionsRef.delete(controller);
       },
     });
-
     return new Response(stream, {
       headers: {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",
         Connection: "keep-alive",
+        "Access-Control-Allow-Origin": "http://localhost:3000", 
+        "Access-Control-Allow-Credentials": "true",
       },
     });
   };
@@ -235,29 +238,42 @@ export class DeltaController {
     }
   };
 
-  getHistoricDelta = async (req: Request): Promise<Response> => {
-    try {
-      const params: unknown = await req.json();
-      if (
-        params !== null &&
-        typeof params === "object" &&
-        "scanId" in params &&
-        (typeof params.scanId === "number" || typeof params.scanId === "string")
-      ) {
-        const scanId = Number(params.scanId);
-        console.log({ scanId });
-        const historic = await this.deltaService.getLastsChanges(scanId);
-        return new Response(JSON.stringify({ success: true, data: historic }), {
-          status: 200,
+getHistoricDelta = async (req: Request): Promise<Response> => {
+  try {
+    // 🟢 Extraemos los parámetros de la URL de Bun/Fetch nativo
+    const url = new URL(req.url);
+    const scanIdParam = url.searchParams.get("scanId");
+
+    // Validamos que exista el parámetro
+    if (scanIdParam) {
+      const scanId = Number(scanIdParam);
+      
+      if (isNaN(scanId)) {
+        return new Response(JSON.stringify({ error: "scanId debe ser un número válido" }), {
+          status: 400,
           headers: { "Content-Type": "application/json" },
         });
-      } else {
-        return new Response(JSON.stringify({ error: 400 }));
       }
-    } catch (e) {
-      /* handle error */
-      console.error("[HISTORIC_DELTA_ERROR]:", e);
-      return new Response(JSON.stringify({ error: e }));
+
+      console.log({ scanId });
+      const historic = await this.deltaService.getLastsChanges(scanId);
+      
+      return new Response(JSON.stringify({ success: true, data: historic }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    } else {
+      return new Response(JSON.stringify({ error: "Falta el parámetro scanId" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
     }
-  };
-}
+  } catch (e: any) {
+    console.error("[HISTORIC_DELTA_ERROR]:", e);
+    // 🟢 Tip: e.message asegura que el error no viaje como un objeto vacío '{}'
+    return new Response(JSON.stringify({ error: e.message || "Internal Error" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  }}
+};

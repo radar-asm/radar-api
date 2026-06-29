@@ -162,17 +162,8 @@ export interface EventPhaseEnd {
   total_subdomains_found: number;
 }
 
-export interface EventSubdomainAnalisys {
-  scanId: number | bigint;
-  id: number | bigint;
-  target: string;
-  status: "process";
-  ip: string;
-  open_ports: OpenPort[] | null;
-  http_intel: HttpIntel | null;
-  webserver: string | null;
-  priority: number | null;
-  total_stages_executed: number;
+export interface EventSubdomainAnalisys extends AnalyzedTarget{  
+  total_stages_executed?:number
 }
 // src/application/ports/EventPublisher.ts
 export interface EventPublisher {

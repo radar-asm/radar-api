@@ -15,6 +15,7 @@ export async function requireAuth(req: Request): Promise<{ context?: any; errorR
 
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
+    console.log(payload.planTier)
     return { 
       context: {
         userId: payload.userId as number,
@@ -35,7 +36,9 @@ export async function isPremium(req:Request) {
 
  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
+   console.log({context:auth.context})
   if (auth.context.planTier === "free") {
+
     return Response.json({ 
       error: "Forbidden", 
       message: "Los históricos pertenecen al plan Premium." 

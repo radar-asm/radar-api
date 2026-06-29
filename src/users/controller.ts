@@ -80,6 +80,7 @@ export class UserController {
 
       const tenant = await this.userService.getTenantById(user.tenant_id);
 
+      console.log("TENANT:",tenant)
       const jwt = await new SignJWT({
         userId: user.id,
         tenantId: user.tenant_id,

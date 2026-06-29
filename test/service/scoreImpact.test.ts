@@ -1,7 +1,7 @@
 import { expect, test, describe } from "bun:test";
-import { scoreImpact } from "../../src/core/services/calculateImpact";
-import { SENSORS } from "../../src/shared/utils/const";
-import type { AnalyzedTarget } from "../../src/core/entities/types";
+import { scoreImpact } from "../../src/scanner/services/calculateImpact";
+import type { AnalyzedTarget } from "../../src/types";
+import { SENSORS } from "../../src/const";
 
 describe("Stress Test: scoreImpact", () => {
 

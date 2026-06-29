@@ -1,7 +1,7 @@
 import { expect, test, describe } from "bun:test";
-import { fingerprintServer, scoreWeakness } from "../../src/core/services/calculateWeakness";
-import { CDN_PROVIDERS } from "../../src/shared/utils/const";
-import type { AnalyzedTarget } from "../../src/core/entities/types";
+import { CDN_PROVIDERS } from "../../src/const";
+import { fingerprintServer, scoreWeakness } from "../../src/scanner/services/calculateWeakness";
+import type { AnalyzedTarget } from "../../src/types";
 
 describe("Stress Test: scoreWeakness & Fingerprint", () => {
 

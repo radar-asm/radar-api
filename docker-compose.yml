@@ -4,9 +4,6 @@ networks:
   radar-network:
     driver: bridge
 
-volumes:
-  radar_data: # Espacio en disco compartido para la DB SQLite
-
 services:
   radar-api:
     build:
@@ -17,14 +14,13 @@ services:
       - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - radar_data:/app/data
+      - ./data:/app/data 
     environment:
       - PORT=8080
       - API_INTERNAL_URL=http://radar-api:8080/api/webhook
     networks:
       - radar-network
 
-  # El servicio del radar no se deja corriendo, lo dejamos mapeado para que la API conozca la imagen
   radar-cli:
     image: chmod351/radar:latest
-    profiles: ["tools"] 
+    profiles: ["tools"]

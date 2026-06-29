@@ -5,18 +5,18 @@ export function webhooknormalizer(payload:EventSubdomainAnalisys):AnalyzedTarget
   return {
         scanId: payload.scanId,
         id: payload.id,
-        host: payload.target,
+        host: payload.host,
         ip: payload.ip || "0.0.0.0",
         url: payload.http_intel?.protocol
-          ? `http://${payload.target}`
-          : `https://${payload.target}`,
+          ? `http://${payload.host}`
+          : `https://${payload.host}`,
         status_code: payload.http_intel?.status || 0,
         title: null,
         webserver: payload.webserver || payload.http_intel?.server || null,
         cdn: null,
         priority: 0,
         infra_type: 0,
-        action: payload.total_stages_executed,
+        action: payload?.total_stages_executed||0,
         asn: null,
         asn_owner: null,
         country: null,
@@ -56,7 +56,5 @@ export function webhooknormalizer(payload:EventSubdomainAnalisys):AnalyzedTarget
         isProxy: false,
         isCloud: false,
         whois_raw: null,
-      };
-
-  
+  };
 }

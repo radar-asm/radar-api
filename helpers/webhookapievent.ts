@@ -25,7 +25,7 @@ export function sendToApiProccessedData(body:RadarWebhookRequest) {
       const enrichedResponse = {
         ...body,
         payload: {
-          ...payload,
+          ...scoringTarget,
           priority: priorityCalculated,
           app_status: statusCalculated,
           analysis: { serverInfo, techSummary, isServerTrustful: isTrustful },

@@ -1,6 +1,5 @@
 import type { ScanService } from "./service";
 import type { RadarWebhookRequest } from "../types";
-import { validateDeltaPayload } from "./deltaContract";
 import { requireAuth } from "../../middlewares/permision";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
@@ -208,72 +207,6 @@ export class ScanController {
 
       console.error("[GET-SCAN-BY-ID]", e);
       return new Response("Something went wrong", { status: 500 });
-    }
-  };
-}
-
-export class DeltaController {
-  constructor(private deltaService: DeltaEngineService) {}
-  getCustomDelta = async (req: Request): Promise<Response> => {
-    try {
-      const body: unknown = await req.json();
-
-      const validationError = validateDeltaPayload(body);
-      if (!validationError) {
-        return new Response("Bad Request", { status: 400 });
-      }
-
-      const deltaResults = await this.deltaService.getFilteredChanges(
-        body.currentScanId,
-        body?.previousScanId,
-        body?.filters,
-      );
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          data: deltaResults,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    } catch (e) {
-      console.error("DELTA_CONTROLLER_ERROR", String(e));
-      return new Response(JSON.stringify({ error: "Internal Server Error" }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-  };
-
-  getHistoricDelta = async (req: Request): Promise<Response> => {
-    try {
-      // 🟢 Extraemos los parámetros de la URL de Bun/Fetch nativo
-      const context = await requireAuth(req);
-
-      // Validamos que exista el parámetro
-      const tenantId = Number(context.context?.tenantId);
-
-      if (isNaN(tenantId)) {
-        return new Response(JSON.stringify({ error: "tenantId debe ser un número válido" }), {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-
-      console.log({ tenantId });
-      const historic = await this.deltaService.getLastsChanges(tenantId);
-
-      return new Response(JSON.stringify({ success: true, data: historic }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    } catch (e: any) {
-      console.error("[HISTORIC_DELTA_ERROR]:", e);
-      // 🟢 Tip: e.message asegura que el error no viaje como un objeto vacío '{}'
-      return new Response(JSON.stringify({ error: e.message || "Internal Error" }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      });
     }
   };
 }

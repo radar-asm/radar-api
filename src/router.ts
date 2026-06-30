@@ -33,12 +33,17 @@ export function createApplicationRouter(
   const scanService = new ScanService(scanRepository);
   const deltaService = new DeltaEngineService(scanRepository);
   const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
-const orgService= new OrganizationService(orgRepository)
+  const orgService = new OrganizationService(orgRepository);
 
-
-// CONTROLLERS
-const orgController = new OrganizationController(orgService)
-  const scanController = new ScanController(deltaService, scanService, apiEvents, openConnections,orgController);
+  // CONTROLLERS
+  const orgController = new OrganizationController(orgService);
+  const scanController = new ScanController(
+    deltaService,
+    scanService,
+    apiEvents,
+    openConnections,
+    orgController,
+  );
   const deltaController = new DeltaController(deltaService);
   const userController = new UserController(userService);
 

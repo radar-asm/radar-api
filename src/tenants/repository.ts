@@ -23,13 +23,13 @@ export class SQLiteTenantRepository {
     }
   }
   // Adentro de tu SQLiteTenantRepository o un repositorio dedicado
-async linkOrganization(
+  async linkOrganization(
     tenantId: number,
     organizationId: number,
     grantedRole: string = "external_auditor",
   ): Promise<void> {
     try {
-      // 🟢 Mejorado con OR IGNORE: Si Pepe ya estaba vinculado a esa organización, 
+      // 🟢 Mejorado con OR IGNORE: Si Pepe ya estaba vinculado a esa organización,
       // SQLite lo ignora silenciosamente en vez de lanzar un error que rompa la transacción de registro.
       const sql = `
         INSERT OR IGNORE INTO tenant_organizations (tenant_id, organization_id, granted_role)

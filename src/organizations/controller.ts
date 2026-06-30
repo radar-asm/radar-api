@@ -9,7 +9,7 @@ export class OrganizationController {
 
     let targetClean = inputTarget.trim().toLowerCase();
 
-    // 1. Curamos el string: Si no tiene protocolo, se lo agregamos temporalmente 
+    // 1. Curamos el string: Si no tiene protocolo, se lo agregamos temporalmente
     // para que el parser nativo de URL pueda procesarlo sin fallar.
     if (!targetClean.startsWith("http://") && !targetClean.startsWith("https://")) {
       targetClean = "https://" + targetClean;
@@ -39,8 +39,13 @@ export class OrganizationController {
         // Si termina en extensiones de dos letras típicas de países regionales (ej: .com.ar, .co.uk, .edu.br)
         const lastPart = parts[parts.length - 1];
         const secondToLastPart = parts[parts.length - 2];
-        
-        if (lastPart && lastPart.length === 2 && secondToLastPart && secondToLastPart.length === 3) {
+
+        if (
+          lastPart &&
+          lastPart.length === 2 &&
+          secondToLastPart &&
+          secondToLastPart.length === 3
+        ) {
           // Tomamos las últimas 3 partes: "empresa.com.ar"
           rootDomain = parts.slice(-3).join(".");
         } else {
@@ -52,7 +57,6 @@ export class OrganizationController {
       // 5. Llamamos al servicio con el dominio raíz limpio y estandarizado
       const orgId = await this.service.fingOrCreateOrganization(rootDomain);
       return Number(orgId);
-
     } catch (e) {
       console.error("[OrganizationController Error]:", e);
       return null;

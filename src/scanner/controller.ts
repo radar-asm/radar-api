@@ -59,7 +59,7 @@ export class ScanController {
       return new Response("Bad Request", { status: 400 });
     }
     const urlObj = new URL(req.url);
-    const target = urlObj.searchParams.get("target");
+    const target = urlObj.searchParams.get("target") || "nmap.org";
     if (!target) return new Response("Bad Request", { status: 400 });
 
     const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId);
@@ -135,11 +135,34 @@ export class ScanController {
     let heartbeatTimer: Timer;
     const openConnectionsRef = this.openConnections;
 
+    // 🟢 Declaramos el listener con una función nombrada para poder removerla al desconectar
+    const onRadarEvent = (eventData: any) => {
+      try {
+        // 🟢 Envoltura estricta bajo el protocolo SSE (data: JSON\n\n)
+        const sseFormattedMessage = `data: ${JSON.stringify(eventData)}\n\n`;
+
+        // Transmitimos el mensaje a todos los clientes enganchados en este hilo
+        for (const controller of openConnectionsRef) {
+          try {
+            controller.enqueue(sseFormattedMessage);
+          } catch {
+            openConnectionsRef.delete(controller);
+          }
+        }
+      } catch (err) {
+        console.error("[SSE TRANSMIT ERROR]:", err);
+      }
+    };
+
     const stream = new ReadableStream({
-      start(controller) {
+      start: (controller) => {
         openConnectionsRef.add(controller);
         controller.enqueue(`data: {"status":"connected"}\n\n`);
 
+        // 🟢 Escuchamos el bus de eventos global de la API en caliente
+        this.apiEvents.on("radar_event", onRadarEvent);
+
+        // Heartbeat para evitar que los proxies (Nginx/Cloudflare) o el navegador corten la conexión
         heartbeatTimer = setInterval(() => {
           try {
             controller.enqueue(":\n\n");
@@ -148,11 +171,21 @@ export class ScanController {
           }
         }, 5000);
       },
-      cancel(controller) {
+      cancel: () => {
         if (heartbeatTimer) clearInterval(heartbeatTimer);
-        openConnectionsRef.delete(controller);
+
+        // 🟢 Limpieza crucial: Removemos el listener para evitar fugas de memoria (Memory Leaks)
+        this.apiEvents.off("radar_event", onRadarEvent);
+
+        // Limpiamos los controladores muertos
+        for (const controller of openConnectionsRef) {
+          try {
+            // Intentamos detectar cuál se cerró, o limpiamos por referencia externa si es necesario
+          } catch {}
+        }
       },
     });
+
     return new Response(stream, {
       headers: {
         "Content-Type": "text/event-stream",

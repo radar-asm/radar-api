@@ -436,14 +436,12 @@ export class SQLiteScanRepository {
       GROUP BY t.host
       LIMIT $limit;
     `;
-    return this.db
-      .query(sql)
-      .all({
-        $ip: ip,
-        $currentTargetId: currentTargetId,
-        $tenantId: tenantId,
-        $limit: limit,
-      }) as any[];
+    return this.db.query(sql).all({
+      $ip: ip,
+      $currentTargetId: currentTargetId,
+      $tenantId: tenantId,
+      $limit: limit,
+    }) as any[];
   }
 
   async createScan(tenantId: number, organizationId: number, targetRoot: string): Promise<number> {

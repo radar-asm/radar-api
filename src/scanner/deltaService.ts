@@ -158,8 +158,8 @@ export class DeltaEngineService {
 
     return this.scanRepository["db"].prepare(query).all(...params);
   }
-  async getLastsChanges(scanId: number) {
-    const res = await this.scanRepository.getRecentScansHistory(scanId);
+  async getLastsChanges(tenantId: number) {
+    const res = await this.scanRepository.getRecentScansHistory(tenantId);
     return res;
   }
 }

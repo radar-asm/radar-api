@@ -27,7 +27,7 @@ export class ScanController {
       target?: string;
     };
 
-    if (!body.target || !context.tenantId)
+    if (!body.target || !context)
       return new Response("Missing requiered field", { status: 400 });
 
     const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
@@ -59,8 +59,14 @@ export class ScanController {
   // GET /api/scan/last
   getLastScan = async (req: Request): Promise<Response> => {
   const {context}=await requireAuth(req)
+
+  if (!context) {
+      return new Response("Bad Request", { status: 400 });
+  }
   const urlObj = new URL(req.url);
-    const target = urlObj.searchParams.get("target") || "nmap.org";
+    const target = urlObj.searchParams.get("target")
+    if (!target)  return new Response("Bad Request", { status: 400 });
+
 
     const dashboardData = await this.scanService.getLatestScanDashboard(target,context.tenantId);
     
@@ -162,7 +168,7 @@ export class ScanController {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
       const {context}=await requireAuth(req)
-    if (!targetId) {
+    if (!targetId ||!context) {
       return new Response("Bad Request", { status: 400 });
     }
     try {
@@ -184,7 +190,7 @@ export class ScanController {
     const url = new URL(req.url);
     const {context}=await requireAuth(req)
     const scanId = url.searchParams.get("scanId");
-    if (!scanId) {
+    if (!scanId || !context?.tenantId) {
       return new Response("Bad Request", { status: 400 });
     }
     try {
@@ -241,33 +247,26 @@ export class DeltaController {
 getHistoricDelta = async (req: Request): Promise<Response> => {
   try {
     // 🟢 Extraemos los parámetros de la URL de Bun/Fetch nativo
-    const url = new URL(req.url);
-    const scanIdParam = url.searchParams.get("scanId");
+  const context=await requireAuth(req)
 
     // Validamos que exista el parámetro
-    if (scanIdParam) {
-      const scanId = Number(scanIdParam);
+      const tenantId = Number(context.context?.tenantId);
       
-      if (isNaN(scanId)) {
-        return new Response(JSON.stringify({ error: "scanId debe ser un número válido" }), {
+      if (isNaN(tenantId)) {
+        return new Response(JSON.stringify({ error: "tenantId debe ser un número válido" }), {
           status: 400,
           headers: { "Content-Type": "application/json" },
         });
       }
 
-      console.log({ scanId });
-      const historic = await this.deltaService.getLastsChanges(scanId);
+      console.log({ tenantId });
+      const historic = await this.deltaService.getLastsChanges(tenantId);
       
       return new Response(JSON.stringify({ success: true, data: historic }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
-    } else {
-      return new Response(JSON.stringify({ error: "Falta el parámetro scanId" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
+   
   } catch (e: any) {
     console.error("[HISTORIC_DELTA_ERROR]:", e);
     // 🟢 Tip: e.message asegura que el error no viaje como un objeto vacío '{}'
@@ -275,5 +274,6 @@ getHistoricDelta = async (req: Request): Promise<Response> => {
       status: 500,
       headers: { "Content-Type": "application/json" },
     });
-  }}
+  }
+}
 };

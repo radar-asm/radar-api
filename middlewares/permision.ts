@@ -2,7 +2,7 @@ import { jwtVerify } from "jose"; // O la lógica nativa que uses para verificar
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET || "super-secret-key-radar-12345");
 
-export async function requireAuth(req: Request): Promise<{ context?: any; errorResponse?: Response }> {
+export async function requireAuth(req: Request): Promise<{ context?:{userId:number,tenantId:number,role:string,planTier:"free"|"premium"}; errorResponse?: Response }> {
   const cookieHeader = req.headers.get("Cookie") || "";
   const match = cookieHeader.match(/auth_token=([^;]+)/);
   const token = match ? match[1] : null;
@@ -37,7 +37,7 @@ export async function isPremium(req:Request) {
  const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
    console.log({context:auth.context})
-  if (auth.context.planTier === "free") {
+  if (auth && auth.context && auth.context.planTier === "free") {
 
     return Response.json({ 
       error: "Forbidden", 

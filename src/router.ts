@@ -4,7 +4,7 @@ import { SQLiteTenantRepository } from "./tenants/repository";
 import { SQLiteOrganizationRepository } from "./organizations/repository";
 import { SQLiteUserRepository } from "./users/repository";
 import { UserService } from "./users/service";
-import { DeltaController, ScanController } from "./scanner/controller";
+import { ScanController } from "./scanner/controller";
 import { UserController } from "./users/controller";
 import { isPremium, requireAuth } from "../middlewares/permision";
 import { Router } from "./scanner/router";
@@ -13,6 +13,7 @@ import { ScanService } from "./scanner/service";
 import { DeltaEngineService } from "./scanner/deltaService";
 import { OrganizationService } from "./organizations/service";
 import { OrganizationController } from "./organizations/controller";
+import { DeltaController } from "./scanner/deltaController";
 
 export function createApplicationRouter(
   db: Database,

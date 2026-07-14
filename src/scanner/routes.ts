@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { EventEmitter } from "node:events";
-import { Router } from "./router";
+import { Router } from "../composition/router";
 import { createContainer } from "../composition/container";
 import { requireAuth } from "../../middlewares/permision";
 

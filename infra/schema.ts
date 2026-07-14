@@ -35,7 +35,7 @@ export const closedSchemaTables = `
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT DEFAULT 'viewer',
-    status TEXT DEFAULT 'active',
+    status TEXT DEFAULT 'unverified',
     FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
   );
 

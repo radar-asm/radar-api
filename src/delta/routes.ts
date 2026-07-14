@@ -1,4 +1,4 @@
-import { Router } from "../scanner/router";
+import { Router } from "../composition/router";
 import { EventEmitter } from "node:events";
 import { Database } from "bun:sqlite";
 import { createContainer } from "../composition/container";

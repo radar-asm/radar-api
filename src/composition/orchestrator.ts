@@ -1,10 +1,10 @@
 // src/delta/routes.ts
 import { Database } from "bun:sqlite";
 import { EventEmitter } from "node:events";
-import { createUserRouter } from "./users/routes";
-import { createScannerRouter } from "./scanner/routes";
-import { Router } from "./scanner/router";
-import { createDeltaRouter } from "./delta/routes";
+import { Router } from "./router";
+import { createUserRouter } from "../users/routes";
+import { createScannerRouter } from "../scanner/routes";
+import { createDeltaRouter } from "../delta/routes";
 
 export function orchestratorRouter(
   db: Database,
@@ -16,8 +16,8 @@ export function orchestratorRouter(
 
   // 2. Generamos los routers secundarios de cada módulo
   const userRouter = createUserRouter(db, apiEvents, openConnections);
-  const scannerRouter = createScannerRouter(db, apiEvents, openConnections);
-  const deltaRouter = createDeltaRouter(db, apiEvents, openConnections);
+  const scannerRouter = createScannerRouter(db, apiEvents, openConnections)
+  const deltaRouter = createDeltaRouter(db, apiEvents, openConnections)
 
   // 3. FUSIONAMOS: El router principal absorbe todas las rutas
   mainRouter.use(userRouter);

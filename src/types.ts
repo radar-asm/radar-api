@@ -184,6 +184,7 @@ export enum ChangeType {
 export type TenantType = "company_internal" | "mssp_auditor";
 export type GrantedRole = "internal_owner" | "external_auditor" | "osint_viewer";
 export type PlanTier = "free" | "premium";
+export type UserStatus= "active"|"unverfied"|"suspended";
 
 export interface TenantRow {
   id: number;
@@ -198,17 +199,17 @@ export interface UserSessionPayload {
   userId: number;
   email: string;
   userRole: string;
-  userStatus: string;
+  userStatus: UserStatus;
   tenantId: number;
   tenantName: string;
-  tenantType: string;
-  planTier: string;
+  tenantType: TenantType;
+  planTier: PlanTier;
   associatedDomains: Array<{
     organization_id: number;
     organization_name: string;
     root_domain: string;
     verified: number; // SQLite maneja BOOLEAN como 0 o 1
-    granted_role: string;
+    granted_role: GrantedRole;
   }>;
 }
 
@@ -218,6 +219,6 @@ export interface UserRow {
   tenant_id: number;
   email: string;
   password_hash: string;
-  role: string;
-  status: string;
+  role: GrantedRole;
+  status: UserStatus
 }

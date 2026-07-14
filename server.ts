@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"; 
 import { EventEmitter } from "node:events";
 import { DatabaseMigrator } from "./infra/migration";
-import { createApplicationRouter } from "./src/router";
+import { orchestratorRouter } from "./src/orchestrator";
 
 const PORT = process.env.PORT || 8080;
 const db = new Database("/app/data/radar.db");
@@ -15,7 +15,7 @@ migrator.runAll();
 
 export const apiEvents = new EventEmitter();
 export const openConnections = new Set<ReadableStreamDefaultController>();
-const router = createApplicationRouter(db, apiEvents, openConnections);
+const router = orchestratorRouter(db, apiEvents, openConnections)
 
 
 

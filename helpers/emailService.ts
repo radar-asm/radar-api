@@ -1,0 +1,46 @@
+import nodemailer from "nodemailer";
+
+export class EmailService {
+  private transporter;
+
+  constructor() {
+    // Configurá tus variables de entorno (.env) para SMTP (ej: Mailtrap, Sendgrid, etc.)
+    this.transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || "sandbox.smtp.mailtrap.io",
+      port: parseInt(process.env.SMTP_PORT || "2525"),
+      auth: {
+        user: process.env.SMTP_USER || "",
+        pass: process.env.SMTP_PASS || "",
+      },
+    });
+  }
+
+  async sendVerificationEmail(email: string, token: string): Promise<void> {
+    const verificationUrl = `${process.env.APP_URL || "http://localhost:3000"}/verify-email?token=${token}`;
+
+    const mailOptions = {
+      from: `"Radar Security" <no-reply@radar.security>`,
+      to: email,
+      subject: "Verifica tu cuenta de Radar",
+      html: `
+        <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee;">
+          <h2 style="color: #333;">Bienvenido al Radar</h2>
+          <p>Para activar tu cuenta y poder utilizar la suite de reconocimiento, confirma tu dirección de correo electrónico haciendo clic en el siguiente botón:</p>
+          <div style="margin: 30px 0; text-align: center;">
+            <a href="${verificationUrl}" style="background-color: #000; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 4px; font-weight: bold;">
+              Confirmar Cuenta
+            </a>
+          </div>
+          <p style="font-size: 12px; color: #666;">Si no creaste esta cuenta, puedes ignorar este correo.</p>
+        </div>
+      `,
+    };
+
+    try {
+      await this.transporter.sendMail(mailOptions);
+    } catch (error) {
+      console.error("[EMAIL ERROR] Error al enviar correo de verificación:", error);
+      throw new Error("Failed to send verification email");
+    }
+  }
+}

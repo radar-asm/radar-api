@@ -3,7 +3,7 @@ import type { RadarWebhookRequest } from "../types";
 import { requireAuth } from "../../middlewares/permision";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
-import type { DeltaEngineService } from "./deltaService";
+import type { DeltaEngineService } from "../delta/deltaService";
 import type { OrganizationController } from "../organizations/controller";
 
 export class ScanController {
@@ -59,8 +59,7 @@ export class ScanController {
       return new Response("Bad Request", { status: 400 });
     }
     const urlObj = new URL(req.url);
-    const target = urlObj.searchParams.get("target") || "nmap.org";
-    if (!target) return new Response("Bad Request", { status: 400 });
+    const target = urlObj.searchParams.get("target");
 
     const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId);
 

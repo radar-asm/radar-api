@@ -19,7 +19,10 @@ export class ScanService {
     );
   }
 
-  async getLatestScanDashboard(target: string, tenantId: number): Promise<RadarReport | null> {
+  async getLatestScanDashboard(
+    target: string | null,
+    tenantId: number,
+  ): Promise<RadarReport | null> {
     const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId);
     if (!lastScan) return null;
 
@@ -28,7 +31,7 @@ export class ScanService {
       tenantId,
     );
     const previousAssetsCount = await this.scanRepository.countAssetsInPreviousScan(
-      target,
+      lastScan.targetRoot,
       lastScan.scanId,
       tenantId,
     );

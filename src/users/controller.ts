@@ -1,3 +1,4 @@
+import type { TenantType } from "../types";
 import type { UserService } from "./service";
 import { SignJWT } from "jose"; // Librería estándar, rápida y limpia para Bun
 const JWT_SECRET = new TextEncoder().encode(
@@ -10,7 +11,7 @@ export class UserController {
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
       email: string;
-      tenantType: "company_internal" | "consultancy";
+      tenantType: TenantType;
       password: string;
       companyName: string;
     };
@@ -111,4 +112,20 @@ export class UserController {
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   };
+
+  async getUserById(req: Request) {
+    const urlObj = new URL(req.url);
+    const userId: string | null = urlObj.searchParams.get("userId");
+    if (!userId) {
+      return new Response("Bad Request", { status: 400 });
+    }
+    const id: number = Number(userId);
+    try {
+      const user = await this.userService.getUserById(id);
+      return Response.json({ status: 200, body: user });
+    } catch (e) {
+      /* handle error */
+      throw new Error();
+    }
+  }
 }

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import type { SQLiteTenantRepository } from "../tenants/repository";
 import type { SQLiteUserRepository } from "./repository";
 import type { SQLiteOrganizationRepository } from "../organizations/repository";
+import type { TenantType } from "../types";
 
 export class UserService {
   constructor(
@@ -21,7 +22,7 @@ export class UserService {
     email: string;
     password: string;
     companyName: string;
-    tenantType: "company_internal" | "consultancy";
+    tenantType: TenantType;
     domainRoot: string;
   }) {
     const hashedPassword = await Bun.password.hash(password, {
@@ -64,5 +65,9 @@ export class UserService {
   async getTenantById(tenantId: number) {
     const tenant = await this.tenantRepo.getTenantById(tenantId);
     return tenant;
+  }
+  async getUserById(userId: number) {
+    const user = await this.userRepo.getUserSessionData(userId);
+    return user;
   }
 }

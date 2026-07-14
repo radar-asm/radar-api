@@ -16,13 +16,24 @@ export class Router {
     this.routes.set(`OPTIONS:${path}`, handler);
   }
 
+  // 🟢 ESTO UNE LOS ROUTERS: Copia las rutas de otro Router auxiliar en este
+  use(subRouter: Router) {
+    for (const [key, handler] of subRouter.getRoutes().entries()) {
+      this.routes.set(key, handler);
+    }
+  }
+
+  // Getter auxiliar necesario para el método use()
+  getRoutes(): Map<string, ControllerHandler> {
+    return this.routes;
+  }
+
   // El despachador que va a invocar Bun.serve
   async resolve(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const key = `${req.method}:${url.pathname}`;
     const handler = this.routes.get(key);
 
-    // Manejo global de CORS para simplificar controladores
     const headers = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -39,7 +50,6 @@ export class Router {
 
     try {
       const response = await handler(req);
-      // Inyectamos las cabeceras CORS automáticas si no es un evento streaming (SSE)
       if (!response.headers.get("Content-Type")?.includes("text/event-stream")) {
         Object.entries(headers).forEach(([k, v]) => response.headers.set(k, v));
       }

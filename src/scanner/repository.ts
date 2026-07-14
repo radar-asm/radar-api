@@ -133,14 +133,24 @@ export class SQLiteScanRepository {
     }
   }
 
-  async findLastScanByTarget(target: string, tenantId: number) {
+  async findLastScanByTarget(target: string | null | undefined, tenantId: number) {
     const query = `
-      SELECT id as scanId, target_root as targetRoot, created_at as createdAt
-      FROM scans 
-      WHERE target_root = $target AND tenant_id = $tenantId
-      ORDER BY created_at DESC LIMIT 1
-    `;
-    return this.db.query(query).get({ $target: target, $tenantId: tenantId }) as {
+    SELECT id as scanId, target_root as targetRoot, created_at as createdAt
+    FROM scans 
+    WHERE tenant_id = $tenantId
+      AND ($target IS NULL OR target_root = $target)
+    ORDER BY created_at DESC 
+    LIMIT 1
+  `;
+
+    // Mapeamos los parámetros. Si target viene vacío (o "null" string si lo manejás como fallback),
+    // le pasamos null al motor de la base de datos para que saltee la validación.
+    const params = {
+      $target: target || null,
+      $tenantId: tenantId,
+    };
+
+    return this.db.query(query).get(params) as {
       scanId: number;
       targetRoot: string;
       createdAt: string;

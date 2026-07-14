@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"; 
 import { EventEmitter } from "node:events";
 import { DatabaseMigrator } from "./infra/migration";
-import { orchestratorRouter } from "./src/orchestrator";
+import { orchestratorRouter } from "./src/composition/orchestrator";
 
 const PORT = process.env.PORT || 8080;
 const db = new Database("/app/data/radar.db");

@@ -22,7 +22,7 @@ export const closedSchemaTables = `
   CREATE TABLE IF NOT EXISTS tenant_organizations (
     tenant_id INTEGER NOT NULL,
     organization_id INTEGER NOT NULL,
-    granted_role TEXT DEFAULT 'external_auditor',
+    granted_role TEXT DEFAULT 'internal_owner',
     PRIMARY KEY (tenant_id, organization_id),
     FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE

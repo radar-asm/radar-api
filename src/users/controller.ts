@@ -1,3 +1,4 @@
+import type { EmailService } from "../../helpers/emailService";
 import type { TenantType } from "../types";
 import type { UserService } from "./service";
 import { SignJWT } from "jose"; // Librería estándar, rápida y limpia para Bun
@@ -6,7 +7,7 @@ const JWT_SECRET = new TextEncoder().encode(
 );
 
 export class UserController {
-  constructor(private userService: UserService) {}
+  constructor(private userService: UserService, private emailService:EmailService) {}
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
@@ -47,6 +48,7 @@ export class UserController {
         tenantType: body.tenantType,
         domainRoot: domainRoot,
       });
+      const emailService= await this.emailService.sendVerificationEmail(cleanEmail, "1234")
 
       return Response.json(
         {

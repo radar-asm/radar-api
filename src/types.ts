@@ -181,3 +181,43 @@ export enum ChangeType {
   REMOVED = 2,
   MUTATION = 3,
 }
+export type TenantType = "company_internal" | "mssp_auditor";
+export type GrantedRole = "internal_owner" | "external_auditor" | "osint_viewer";
+export type PlanTier = "free" | "premium";
+
+export interface TenantRow {
+  id: number;
+  name: string;
+  plan_tier: PlanTier;
+  stripe_customer_id: string | null;
+  tenant_type: TenantType;
+  created_at: string;
+}
+
+export interface UserSessionPayload {
+  userId: number;
+  email: string;
+  userRole: string;
+  userStatus: string;
+  tenantId: number;
+  tenantName: string;
+  tenantType: string;
+  planTier: string;
+  associatedDomains: Array<{
+    organization_id: number;
+    organization_name: string;
+    root_domain: string;
+    verified: number; // SQLite maneja BOOLEAN como 0 o 1
+    granted_role: string;
+  }>;
+}
+
+// Definimos una interfaz básica para tipar lo que devuelve la base de datos
+export interface UserRow {
+  id: number;
+  tenant_id: number;
+  email: string;
+  password_hash: string;
+  role: string;
+  status: string;
+}

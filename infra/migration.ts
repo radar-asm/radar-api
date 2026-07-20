@@ -12,16 +12,11 @@ export class DatabaseMigrator {
 
   private ensureClosedSchema() {
     try {
-      const statements = closedSchemaTables
-        .split(";")
-        .map((q) => q.trim())
-        .filter((q) => q.length > 0);
-
-      this.db.transaction(() => {
-        for (const statement of statements) {
-          this.db.run(statement);
-        }
-      })();
+    // 🚀 EN LUGAR DEL LOOP CON SPLIT: Ejecutamos el bloque entero de forma nativa.
+    // Al meterlo en una transacción directa, si hay un error real de sintaxis saltará al catch.
+    this.db.transaction(() => {
+      this.db.run(closedSchemaTables);
+    })();
 
       console.log("[DB] Infraestructura corporativa verificada y levantada con éxito.");
     } catch (e) {

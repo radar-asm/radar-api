@@ -15,6 +15,7 @@ export const closedSchemaTables = `
     name TEXT NOT NULL,
     root_domain TEXT NOT NULL UNIQUE,
     verified BOOLEAN DEFAULT 0,
+    verification_token TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 

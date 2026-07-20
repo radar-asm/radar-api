@@ -16,8 +16,8 @@ export function orchestratorRouter(
 
   // 2. Generamos los routers secundarios de cada módulo
   const userRouter = createUserRouter(db, apiEvents, openConnections);
-  const scannerRouter = createScannerRouter(db, apiEvents, openConnections)
-  const deltaRouter = createDeltaRouter(db, apiEvents, openConnections)
+  const scannerRouter = createScannerRouter(db, apiEvents, openConnections);
+  const deltaRouter = createDeltaRouter(db, apiEvents, openConnections);
 
   // 3. FUSIONAMOS: El router principal absorbe todas las rutas
   mainRouter.use(userRouter);

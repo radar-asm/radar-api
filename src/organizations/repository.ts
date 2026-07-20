@@ -11,9 +11,9 @@ export class SQLiteOrganizationRepository {
   }
 
   // Crear la organización si es nueva
-  async create(name: string, domain: string): Promise<number | bigint> {
-    const sql = `INSERT INTO organizations (name, root_domain) VALUES (?, ?)`;
-    const result = this.db.prepare(sql).run(name, domain);
+  async create(name: string, domain: string,token:string): Promise<number | bigint> {
+    const sql = `INSERT INTO organizations (name, root_domain,verification_token) VALUES (?, ?,?)`;
+    const result = this.db.prepare(sql).run(name, domain,token);
     return result.lastInsertRowid;
   }
 
@@ -24,7 +24,7 @@ export class SQLiteOrganizationRepository {
       return existing.id;
     }
     // Si es nueva, usamos el nombre del dominio como nombre temporal de la org
-    const newId = await this.create(domain, domain);
+    const newId = await this.create(domain, domain,"radar-challenge");
     return Number(newId);
   }
 }

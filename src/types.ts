@@ -184,7 +184,7 @@ export enum ChangeType {
 export type TenantType = "company_internal" | "mssp_auditor";
 export type GrantedRole = "internal_owner" | "external_auditor" | "osint_viewer";
 export type PlanTier = "free" | "premium";
-export type UserStatus= "active"|"unverfied"|"suspended";
+export type UserStatus = "active" | "unverfied" | "suspended";
 
 export interface TenantRow {
   id: number;
@@ -220,5 +220,5 @@ export interface UserRow {
   email: string;
   password_hash: string;
   role: GrantedRole;
-  status: UserStatus
+  status: UserStatus;
 }

@@ -1,13 +1,21 @@
 // src/infra/repositories/SQLiteOrganizationRepository.ts
 import { Database } from "bun:sqlite";
+import type { OrganizationRow } from "../types";
 
 export class SQLiteOrganizationRepository {
   constructor(private db: Database) {}
 
   // Buscar una organización por su dominio (ej: mercadolibre.com)
-  async findByDomain(domain: string) {
-    const sql = `SELECT id, name, root_domain as rootDomain, verified FROM organizations WHERE root_domain = ?`;
-    return this.db.query(sql).get(domain);
+async findByDomain(domain: string): Promise<OrganizationRow | null> {
+    const sql = `
+      SELECT id, name, root_domain as rootDomain, verification_token, verified 
+      FROM organizations 
+      WHERE root_domain = ?
+    `;
+
+    const result = this.db.query<OrganizationRow, [string]>(sql).get(domain);
+
+    return result; 
   }
 
   // Crear la organización si es nueva
@@ -23,8 +31,35 @@ export class SQLiteOrganizationRepository {
     if (existing) {
       return existing.id;
     }
-    // Si es nueva, usamos el nombre del dominio como nombre temporal de la org
-    const newId = await this.create(domain, domain,"radar-challenge");
+    // Si es nueva, usamos el nombre del dominio como nombre temporal de la orga
+    const uniqueToken = `radar-challenge-${crypto.randomUUID()}`;
+    const newId = await this.create(domain, domain,uniqueToken);
     return Number(newId);
+  }
+
+  // 1. Vincular un Tenant como dueño/miembro de una Organización
+  async linkTenant(tenantId: number, organizationId: number, role: string = 'internal_owner'): Promise<void> {
+    const sql = `
+      INSERT INTO tenant_organizations (tenant_id, organization_id, granted_role)
+      VALUES (?, ?, ?)
+      ON CONFLICT(tenant_id, organization_id) DO UPDATE SET granted_role = excluded.granted_role
+    `;
+    this.db.prepare(sql).run(tenantId, organizationId, role);
+  }
+
+  // 2. Marcar la organización como verificada
+  async markAsVerified(organizationId: number): Promise<void> {
+    const sql = `UPDATE organizations SET verified = 1 WHERE id = ?`;
+    this.db.prepare(sql).run(organizationId);
+  }
+
+  // 3. Verificar si un Tenant tiene acceso a una Organización (Autorización)
+  async isTenantOwner(tenantId: number, organizationId: number): Promise<boolean> {
+    const sql = `
+      SELECT 1 FROM tenant_organizations 
+      WHERE tenant_id = ? AND organization_id = ?
+    `;
+    const result = this.db.query(sql).get(tenantId, organizationId);
+    return !!result;
   }
 }

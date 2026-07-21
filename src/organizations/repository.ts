@@ -6,7 +6,7 @@ export class SQLiteOrganizationRepository {
   constructor(private db: Database) {}
 
   // Buscar una organización por su dominio (ej: mercadolibre.com)
-async findByDomain(domain: string): Promise<OrganizationRow | null> {
+  async findByDomain(domain: string): Promise<OrganizationRow | null> {
     const sql = `
       SELECT id, name, root_domain as rootDomain, verification_token, verified 
       FROM organizations 
@@ -15,13 +15,13 @@ async findByDomain(domain: string): Promise<OrganizationRow | null> {
 
     const result = this.db.query<OrganizationRow, [string]>(sql).get(domain);
 
-    return result; 
+    return result;
   }
 
   // Crear la organización si es nueva
-  async create(name: string, domain: string,token:string): Promise<number | bigint> {
+  async create(name: string, domain: string, token: string): Promise<number | bigint> {
     const sql = `INSERT INTO organizations (name, root_domain,verification_token) VALUES (?, ?,?)`;
-    const result = this.db.prepare(sql).run(name, domain,token);
+    const result = this.db.prepare(sql).run(name, domain, token);
     return result.lastInsertRowid;
   }
 
@@ -33,12 +33,16 @@ async findByDomain(domain: string): Promise<OrganizationRow | null> {
     }
     // Si es nueva, usamos el nombre del dominio como nombre temporal de la orga
     const uniqueToken = `radar-challenge-${crypto.randomUUID()}`;
-    const newId = await this.create(domain, domain,uniqueToken);
+    const newId = await this.create(domain, domain, uniqueToken);
     return Number(newId);
   }
 
   // 1. Vincular un Tenant como dueño/miembro de una Organización
-  async linkTenant(tenantId: number, organizationId: number, role: string = 'internal_owner'): Promise<void> {
+  async linkTenant(
+    tenantId: number,
+    organizationId: number,
+    role: string = "internal_owner",
+  ): Promise<void> {
     const sql = `
       INSERT INTO tenant_organizations (tenant_id, organization_id, granted_role)
       VALUES (?, ?, ?)

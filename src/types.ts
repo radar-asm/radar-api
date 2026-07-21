@@ -222,3 +222,12 @@ export interface UserRow {
   role: GrantedRole;
   status: UserStatus;
 }
+
+// 1. Definimos el tipo exacto que escupe esta query concreta
+export interface OrganizationRow {
+  id: number;
+  name: string;
+  rootDomain: string; // Mapeado por el alias 'as rootDomain'
+  verification_token: string|null;
+  verified: number; // SQLite retorna 0 o 1
+}

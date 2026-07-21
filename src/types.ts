@@ -228,6 +228,6 @@ export interface OrganizationRow {
   id: number;
   name: string;
   rootDomain: string; // Mapeado por el alias 'as rootDomain'
-  verification_token: string|null;
+  verification_token: string | null;
   verified: number; // SQLite retorna 0 o 1
 }

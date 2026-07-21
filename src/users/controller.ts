@@ -1,7 +1,7 @@
 import type { EmailService } from "../../helpers/emailService";
 import type { TenantType } from "../types";
 import type { UserService } from "./service";
-import { SignJWT } from "jose"; 
+import { SignJWT } from "jose";
 export const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || "super-secret-key-radar-12345",
 );

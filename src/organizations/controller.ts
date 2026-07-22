@@ -48,7 +48,8 @@ export class OrganizationController {
   async validateOrg(req: Request) {
     try {
       const { context } = await requireAuth(req);
-
+    const auth = await requireAuth(req)
+    if (auth.errorResponse) return auth.errorResponse;
       if (context?.role !== "company_internal") {
         return Response.json(
           {

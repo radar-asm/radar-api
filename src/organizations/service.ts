@@ -37,6 +37,7 @@ export class OrganizationService {
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
       const res = await fetch(`https://${domain}/.well-known/radar.txt`, {
+        headers: { "User-Agent": "Radar-Security-Scanner/1.0" },
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) return false;

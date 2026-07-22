@@ -12,6 +12,7 @@ import { SQLiteUserRepository } from "../users/repository";
 import { UserService } from "../users/service";
 import { EventEmitter } from "node:events";
 import { Database } from "bun:sqlite";
+import { EmailService } from "../../helpers/emailService";
 
 export function createContainer(
   db: Database,
@@ -32,6 +33,7 @@ export function createContainer(
   const orgService = new OrganizationService(orgRepository);
   const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
 
+  const emailService = new EmailService()
   // CONTROLLERS
   const orgController = new OrganizationController(orgService);
   const scanController = new ScanController(
@@ -42,7 +44,7 @@ export function createContainer(
     orgController,
   );
 
-  const userController = new UserController(userService);
+  const userController = new UserController(userService,emailService);
   const deltaController = new DeltaController(deltaService);
 
   return {

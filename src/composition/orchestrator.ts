@@ -5,6 +5,7 @@ import { Router } from "./router";
 import { createUserRouter } from "../users/routes";
 import { createScannerRouter } from "../scanner/routes";
 import { createDeltaRouter } from "../delta/routes";
+import { createOrganizationRouter } from "../organizations/routes";
 
 export function orchestratorRouter(
   db: Database,
@@ -18,11 +19,13 @@ export function orchestratorRouter(
   const userRouter = createUserRouter(db, apiEvents, openConnections);
   const scannerRouter = createScannerRouter(db, apiEvents, openConnections);
   const deltaRouter = createDeltaRouter(db, apiEvents, openConnections);
+  const orgRouter= createOrganizationRouter(db, apiEvents, openConnections)
 
   // 3. FUSIONAMOS: El router principal absorbe todas las rutas
   mainRouter.use(userRouter);
   mainRouter.use(scannerRouter);
   mainRouter.use(deltaRouter);
+   mainRouter.use(orgRouter)
 
   // 4. Retornamos el router unificado
   return mainRouter;

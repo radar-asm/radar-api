@@ -9,11 +9,10 @@ export function createOrganizationRouter(
   openConnections: Set<ReadableStreamDefaultController>,
 ): Router {
   const router = new Router();
- const {orgController}= createContainer(db, apiEvents, openConnections)
+  const { orgController } = createContainer(db, apiEvents, openConnections);
 
-  router.post("/api/org/validation", async(req)=>{
-
-    return  orgController.validateOrg(req)
-  })
-  return router
+  router.post("/api/org/validation", async (req) => {
+    return orgController.validateOrg(req);
+  });
+  return router;
 }

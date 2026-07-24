@@ -18,7 +18,7 @@ export class ScanController {
   // POST /api/scan
   startScan = async (req: Request): Promise<Response> => {
     try {
-      console.info("EMPEZANDO ESCANEO");
+      // console.info("EMPEZANDO ESCANEO");
       const { context } = await requireAuth(req);
       const body = (await req.json()) as {
         target?: string;
@@ -33,7 +33,7 @@ export class ScanController {
       }
 
       const scanId = await this.scanService.startScan(context.tenantId, orgId, body.target);
-      console.log("IDS CREADOS: ", { orgId, scanId });
+      // console.log("IDS CREADOS: ", { orgId, scanId });
 
       const cmd = this.scanService.executeDockerScan(
         body.target,
@@ -46,7 +46,7 @@ export class ScanController {
       return Response.json({ status: "processing", target: body.target, cmd });
     } catch (e) {
       /* handle error */
-      console.log(e);
+      // console.log(e);
       throw new Error();
     }
   };
@@ -73,26 +73,26 @@ export class ScanController {
       const numericOrgId = Number(orgId);
 
       const body = (await req.json()) as RadarWebhookRequest;
-      console.log("[DATO RECIBIDO VIA DOCKER:]", body);
+      // console.log("[DATO RECIBIDO VIA DOCKER:]", body);
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
       if (isNaN(numericOrgId) || isNaN(numericScanId)) {
-        console.warn("[WEBHOOK SECURITY ALERT] Se recibieron IDs no numéricos.");
+        // console.warn("[WEBHOOK SECURITY ALERT] Se recibieron IDs no numéricos.");
         return new Response("Bad Request: Invalid ID format", { status: 400 });
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
-        console.info("WEBHOOK COMPLETED", body);
+        // console.info("WEBHOOK COMPLETED", body);
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
             .then(async () => {
               await this.deltaService.computeDelta(Number(scanId));
               this.apiEvents.emit("radar_event", { ...body, status: "completed" });
-              console.log(
-                `[WEBHOOK SUCCESS] Pipeline cerrado por completo para Scan ID: ${scanId}`,
-              );
+              /*   console.log( */
+              /* `[WEBHOOK SUCCESS] Pipeline cerrado por completo para Scan ID: ${scanId}`, */
+              /* ); */
             })
             .catch((err) =>
               console.error(
@@ -115,7 +115,7 @@ export class ScanController {
       } = sendToApiProccessedData(body);
       // EMISIÓN SSE EN TIEMPO REAL
       this.apiEvents.emit("radar_event", enrichedResponse);
-      console.log("[EMISION DE DATO VIA STREAMING:]", enrichedResponse);
+      // console.log("[EMISION DE DATO VIA STREAMING:]", enrichedResponse);
 
       await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
@@ -125,12 +125,12 @@ export class ScanController {
 
       return new Response("OK", { status: 200 });
     } catch (error) {
-      console.error("[Webhook Error]:", error);
+      // console.error("[Webhook Error]:", error);
       return new Response("Bad Request", { status: 400 });
     }
   };
   // GET /api/events (SSE Stream)
-  streamEvents = (req: Request): Response => {
+  streamEvents = (): Response => {
     let heartbeatTimer: Timer;
     const openConnectionsRef = this.openConnections;
 
@@ -149,7 +149,7 @@ export class ScanController {
           }
         }
       } catch (err) {
-        console.error("[SSE TRANSMIT ERROR]:", err);
+        // console.error("[SSE TRANSMIT ERROR]:", err);
       }
     };
 
@@ -178,9 +178,12 @@ export class ScanController {
 
         // Limpiamos los controladores muertos
         for (const controller of openConnectionsRef) {
+          openConnectionsRef.delete(controller);
           try {
             // Intentamos detectar cuál se cerró, o limpiamos por referencia externa si es necesario
-          } catch {}
+          } catch (e) {
+            console.error(e);
+          }
         }
       },
     });
@@ -213,7 +216,7 @@ export class ScanController {
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     } catch (e) {
-      console.error("[HOST-DETAIL-BY-ID-ERROR]", e);
+      // console.error("[HOST-DETAIL-BY-ID-ERROR]", e);
       return new Response("SERVER ERROR", { status: 500 });
     }
   };
@@ -237,7 +240,7 @@ export class ScanController {
     } catch (e) {
       /* handle error */
 
-      console.error("[GET-SCAN-BY-ID]", e);
+      // console.error("[GET-SCAN-BY-ID]", e);
       return new Response("Something went wrong", { status: 500 });
     }
   };

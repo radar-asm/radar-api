@@ -182,7 +182,7 @@ export enum ChangeType {
   MUTATION = 3,
 }
 export type TenantType = "company_internal" | "mssp_auditor";
-export type GrantedRole = "internal_owner" | "external_auditor" | "osint_viewer";
+export type GrantedRole = "internal_owner" | "external_auditor" | "viewer" | "banned";
 export type PlanTier = "free" | "premium";
 export type UserStatus = "active" | "unverfied" | "suspended";
 

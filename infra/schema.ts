@@ -20,14 +20,23 @@ export const closedSchemaTables = `
   );
 
   -- 3. TABLA INTERMEDIA: TENANT_ORGANIZATIONS (Control de acceso Multi-Tenant)
-  CREATE TABLE IF NOT EXISTS tenant_organizations (
-    tenant_id INTEGER NOT NULL,
-    organization_id INTEGER NOT NULL,
-    granted_role TEXT DEFAULT 'internal_owner',
-    PRIMARY KEY (tenant_id, organization_id),
-    FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
-    FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE
-  );
+CREATE TABLE IF NOT EXISTS tenant_organizations (
+  tenant_id INTEGER NOT NULL,
+  organization_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  granted_role TEXT DEFAULT 'viewer', -- 'internal_owner', 'external_auditor', 'viewer', 'banned'
+  invited_by INTEGER,                 -- Audit Trail: user_id del admin que lo autorizó
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+  -- Clave primaria Compuesta de 3 columnas
+  PRIMARY KEY (tenant_id, organization_id, user_id),
+
+  -- Claves foráneas
+  FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY(invited_by) REFERENCES users(id) ON DELETE SET NULL
+);
 
   -- 4. TABLA: USERS (Usuarios del sistema)
   CREATE TABLE IF NOT EXISTS users (

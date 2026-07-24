@@ -1,6 +1,5 @@
 import { isValidUrl } from "../../helpers/isValidUrl";
 import { requireAuth } from "../../middlewares/permision";
-import type { OrganizationRow } from "../types";
 import type { OrganizationService } from "./service";
 
 export class OrganizationController {
@@ -48,8 +47,8 @@ export class OrganizationController {
   async validateOrg(req: Request) {
     try {
       const { context } = await requireAuth(req);
-    const auth = await requireAuth(req)
-    if (auth.errorResponse) return auth.errorResponse;
+      const auth = await requireAuth(req);
+      if (auth.errorResponse) return auth.errorResponse;
       if (context?.role !== "company_internal") {
         return Response.json(
           {
@@ -71,7 +70,7 @@ export class OrganizationController {
         );
       }
 
-      const isValidated = await this.service.execute(body.domain, context.tenantId);
+      const isValidated = await this.service.execute(body.domain, context.tenantId, context.userId);
       if (isValidated) {
         return Response.json(
           {

@@ -1,38 +1,8 @@
-import type { OrganizationRow } from "../types";
+import type { GrantedRole, OrganizationRow } from "../types";
 import type { SQLiteOrganizationRepository } from "./repository";
 
 export class OrganizationService {
   constructor(private repo: SQLiteOrganizationRepository) {}
-
-  async findOrCreateOrganization(domain: string): Promise<number> {
-    const res = await this.repo.findOrCreate(domain);
-    return res;
-  }
-
-  async execute(domain: string, tenantId: number): Promise<boolean> {
-    // 1. Buscamos la organización
-    const org: null | OrganizationRow = await this.repo.findByDomain(domain);
-    if (!org || !org.verification_token) return false;
-    if (org.verified) {
-      await this.repo.linkTenant(tenantId, org.id, "internal_owner");
-      return true;
-    }
-    // 2. Validamos el reto contra el servidor remoto (.well-known)
-    const isValid = await this.validateChallenge(domain, org.verification_token);
-
-    if (isValid) {
-      // 3. Transacción o llamadas al repo:
-      // a) Marcar la organización como verificada
-      await this.repo.markAsVerified(org.id);
-
-      // b) Asignar al Tenant como dueño de esta organización
-      await this.repo.linkTenant(tenantId, org.id, "internal_owner");
-
-      return true;
-    }
-
-    return false;
-  }
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -46,5 +16,65 @@ export class OrganizationService {
     } catch {
       return false;
     }
+  }
+  async findOrCreateOrganization(domain: string): Promise<number> {
+    const res = await this.repo.findOrCreate(domain);
+    return res;
+  }
+
+  async execute(domain: string, tenantId: number, userId: number): Promise<boolean> {
+    // 1. Buscamos la organización
+    const org: null | OrganizationRow = await this.repo.findByDomain(domain);
+    if (!org || !org.verification_token) return false;
+    if (org.verified) {
+      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+      return true;
+    }
+    // 2. Validamos el reto contra el servidor remoto (.well-known)
+    const isValid = await this.validateChallenge(domain, org.verification_token);
+
+    if (isValid) {
+      // 3. Transacción o llamadas al repo:
+      // a) Marcar la organización como verificada
+      await this.repo.markAsVerified(org.id);
+
+      // b) Asignar al Tenant como dueño de esta organización
+      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+
+      return true;
+    }
+
+    return false;
+  }
+
+  async updateMemberRole(
+    tenantId: number,
+    organizationId: number,
+    userId: number,
+    newRole: GrantedRole,
+  ): Promise<boolean> {
+    const updatedUserRole = await this.repo.updateMemberRole(
+      tenantId,
+      userId,
+      organizationId,
+      newRole,
+    );
+    return updatedUserRole;
+  }
+  async addMember(
+    tenantId: number,
+    organizationId: number,
+    guestUserId: number,
+    newRole: GrantedRole,
+    invitedByUserId: number,
+  ): Promise<boolean> {
+    const added = await this.repo.addMember(
+      tenantId,
+      organizationId,
+      guestUserId,
+      newRole,
+      invitedByUserId,
+    );
+    return added;
   }
 }

@@ -1,6 +1,6 @@
 // src/infra/repositories/SQLiteOrganizationRepository.ts
 import { Database } from "bun:sqlite";
-import type { OrganizationRow } from "../types";
+import type { GrantedRole, OrganizationRow } from "../types";
 
 export class SQLiteOrganizationRepository {
   constructor(private db: Database) {}
@@ -41,14 +41,15 @@ export class SQLiteOrganizationRepository {
   async linkTenant(
     tenantId: number,
     organizationId: number,
+    userId: number,
     role: string = "internal_owner",
   ): Promise<void> {
     const sql = `
-      INSERT INTO tenant_organizations (tenant_id, organization_id, granted_role)
+      INSERT INTO tenant_organizations (tenant_id,user_id, organization_id, granted_role)
       VALUES (?, ?, ?)
-      ON CONFLICT(tenant_id, organization_id) DO UPDATE SET granted_role = excluded.granted_role
+      ON CONFLICT(tenant_id,user_id, organization_id) DO UPDATE SET granted_role = excluded.granted_role
     `;
-    this.db.prepare(sql).run(tenantId, organizationId, role);
+    this.db.prepare(sql).run(tenantId, userId, organizationId, role);
   }
 
   // 2. Marcar la organización como verificada
@@ -65,5 +66,43 @@ export class SQLiteOrganizationRepository {
     `;
     const result = this.db.query(sql).get(tenantId, organizationId);
     return !!result;
+  }
+
+  async updateMemberRole(
+    tenantId: number,
+    organizationId: number,
+    userId: number,
+    role: GrantedRole,
+  ): Promise<boolean> {
+    const sql = `
+    UPDATE tenant_organizations 
+    SET granted_role = ? 
+    WHERE tenant_id = ? AND organization_id = ? AND user_id = ?
+  `;
+
+    const result = this.db.prepare(sql).run(role, tenantId, organizationId, userId);
+    return result.changes > 0;
+  }
+  async addMember(
+    tenantId: number,
+    organizationId: number,
+    userId: number,
+    role: GrantedRole,
+    invitedByUserId: number,
+  ): Promise<boolean> {
+    const sql = `
+    INSERT INTO tenant_organizations (
+      tenant_id, 
+      organization_id, 
+      user_id, 
+      granted_role, 
+      invited_by
+    )
+    VALUES (?, ?, ?, ?, ?)
+  `;
+    const result = this.db
+      .prepare(sql)
+      .run(tenantId, organizationId, userId, role, invitedByUserId);
+    return result.changes > 0;
   }
 }

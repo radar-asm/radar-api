@@ -33,7 +33,7 @@ export function createContainer(
   const orgService = new OrganizationService(orgRepository);
   const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
 
-  const emailService = new EmailService()
+  const emailService = new EmailService();
   // CONTROLLERS
   const orgController = new OrganizationController(orgService);
   const scanController = new ScanController(
@@ -44,7 +44,7 @@ export function createContainer(
     orgController,
   );
 
-  const userController = new UserController(userService,emailService);
+  const userController = new UserController(userService, emailService);
   const deltaController = new DeltaController(deltaService);
 
   return {

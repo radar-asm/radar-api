@@ -19,13 +19,13 @@ export function orchestratorRouter(
   const userRouter = createUserRouter(db, apiEvents, openConnections);
   const scannerRouter = createScannerRouter(db, apiEvents, openConnections);
   const deltaRouter = createDeltaRouter(db, apiEvents, openConnections);
-  const orgRouter= createOrganizationRouter(db, apiEvents, openConnections)
+  const orgRouter = createOrganizationRouter(db, apiEvents, openConnections);
 
   // 3. FUSIONAMOS: El router principal absorbe todas las rutas
   mainRouter.use(userRouter);
   mainRouter.use(scannerRouter);
   mainRouter.use(deltaRouter);
-   mainRouter.use(orgRouter)
+  mainRouter.use(orgRouter);
 
   // 4. Retornamos el router unificado
   return mainRouter;

@@ -21,7 +21,17 @@ export default tseslint.config(
       // Permite dejar variables declaradas sin usar si empiezan con guion bajo (ej: _req, _next)
       "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
       // Te permite usar console.log, console.error y console.warn para el debugging en Docker
-      "no-console": ["warn", { "allow": ["warn", "error", "log"] }]
+      "no-console": ["warn", { "allow": ["warn", "error", "log"] }],
+      "@typescript-eslint/explicit-function-return-type": [
+      "error",
+      {
+        allowExpressions: false, // Ni siquiera permite omitirlo en inline callbacks
+        allowTypedFunctionExpressions: false,
+        allowHigherOrderFunctions: false,
+        allowDirectConstAssertionInArrowFunctions: false,
+      }
+    ],
+    "@typescript-eslint/explicit-module-boundary-types": "error"
     }
   },
   // 5. Archivos e infraestructura que queremos ignorar del análisis

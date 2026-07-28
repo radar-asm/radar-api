@@ -1,63 +1,87 @@
-import { jwtVerify } from "jose"; // O la lógica nativa que uses para verificar tu JWT
+import { jwtVerify } from "jose";
+import { JWT_SECRET } from "../src/auth";
 import type { UserRole } from "../src/types";
 
+function isValidPlanTier(value: unknown): value is "free" | "premium" {
+  return value === "free" || value === "premium";
+}
 
-const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET )
+function isValidUserRole(value: unknown): value is UserRole {
+  return value === "user" || value === "platform_admin" || value === "support";
+}
 
 export async function requireAuth(req: Request): Promise<{
-  context?:
-  {
-    userId: number,
-    tenantId: number,
-    role: UserRole,
-    planTier: "free" | "premium",
-  }; errorResponse?: Response
+  context?: {
+    userId: number;
+    tenantId: number;
+    role: UserRole;
+    planTier: "free" | "premium";
+  };
+  errorResponse?: Response;
 }> {
   const cookieHeader = req.headers.get("Cookie") || "";
   const match = cookieHeader.match(/auth_token=([^;]+)/);
   const token = match ? match[1] : null;
-  
-if (JWT_SECRET.length === 0) {
-    return {
-      errorResponse: Response.json({ error: "Configuración inválida", message: "JWT_SECRET no está configurado" }, { status: 500 })
-    };
-  }
+
   if (!token) {
     return {
-      errorResponse: Response.json({ error: "No autorizado", message: "Falta token de sesión" }, { status: 401 })
+      errorResponse: Response.json(
+        { error: "No autorizado", message: "Falta token de sesión" },
+        { status: 401 },
+      ),
     };
   }
 
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
-    console.log(payload.planTier)
+
+    const userId = payload.userId;
+    const tenantId = payload.tenantId;
+    const role = payload.role;
+    const planTier = payload.planTier;
+
+    if (typeof userId !== "number" || !Number.isInteger(userId) || userId <= 0) {
+      throw new Error("Invalid userId claim");
+    }
+    if (typeof tenantId !== "number" || !Number.isInteger(tenantId) || tenantId <= 0) {
+      throw new Error("Invalid tenantId claim");
+    }
+    if (!isValidUserRole(role)) {
+      throw new Error("Invalid role claim");
+    }
+    if (!isValidPlanTier(planTier)) {
+      throw new Error("Invalid planTier claim");
+    }
+
     return {
       context: {
-        userId: payload.userId as number,
-        tenantId: payload.tenantId as number,
-        role: payload.role as UserRole,
-        planTier: payload.planTier as "free" | "premium",
-      }
+        userId,
+        tenantId,
+        role,
+        planTier,
+      },
     };
   } catch (e) {
     return {
-      errorResponse: Response.json({ error: "Sesión inválida", message: "Token expirado o alterado" }, { status: 401 })
+      errorResponse: Response.json(
+        { error: "Sesión inválida", message: "Token expirado o alterado" },
+        { status: 401 },
+      ),
     };
   }
 }
 
-
 export async function isPremium(req: Request) {
-
   const auth = await requireAuth(req);
   if (auth.errorResponse) return auth.errorResponse;
-  console.log({ context: auth.context })
-  if (auth && auth.context && auth.context.planTier === "free") {
-
-    return Response.json({
-      error: "Forbidden",
-      message: "Los históricos pertenecen al plan Premium."
-    }, { status: 403 });
+  if (auth.context && auth.context.planTier === "free") {
+    return Response.json(
+      {
+        error: "Forbidden",
+        message: "Los históricos pertenecen al plan Premium.",
+      },
+      { status: 403 },
+    );
   }
-  return null
+  return null;
 }

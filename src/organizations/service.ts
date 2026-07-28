@@ -1,4 +1,4 @@
-import type { GrantedRole, OrganizationRow } from "../types";
+import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 
 export class OrganizationService {
@@ -76,5 +76,9 @@ export class OrganizationService {
       invitedByUserId,
     );
     return added;
+  }
+  async getMembers(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
+    const members = await this.repo.getAllMembersByOrgId(organizationId, tenantId);
+    return members;
   }
 }

@@ -2,9 +2,7 @@ import { emailService, type EmailService } from "../../helpers/emailService";
 import type { TenantType } from "../types";
 import { type UserService } from "./service";
 import { SignJWT } from "jose";
-export const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "super-secret-key-radar-12345",
-);
+import { JWT_SECRET } from "../auth";
 
 export class UserController {
   constructor(
@@ -108,7 +106,7 @@ export class UserController {
           status: 200,
           headers: {
             "Content-Type": "application/json",
-            "Set-Cookie": `auth_token=${jwt}; HttpOnly; Path=/; Max-Age=7200; SameSite=Lax; ${process.env.NODE_ENV === "production" ? "Secure;" : ""}`,
+            "Set-Cookie": `auth_token=${jwt}; HttpOnly; Path=/; Max-Age=7200; SameSite=Strict; ${process.env.NODE_ENV === "production" ? "Secure;" : ""}`,
           },
         },
       );

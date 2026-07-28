@@ -1,6 +1,6 @@
 // src/infra/repositories/SQLiteOrganizationRepository.ts
 import { Database } from "bun:sqlite";
-import type { GrantedRole, OrganizationRow } from "../types";
+import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
 
 // mover el container eliminarlo y poner los exports a los pies, luego consumir el servicio aca
 export class SQLiteOrganizationRepository {
@@ -107,19 +107,46 @@ export class SQLiteOrganizationRepository {
     return result.changes > 0;
   }
 
-  getMemberRole(userId: number, organizationId: number): GrantedRole | null {
+  async getMemberRole(
+    userId: number,
+    organizationId: number,
+  ): Promise<{
+    grantedRole: GrantedRole;
+    orgDomain: string;
+    organizationId: number;
+  } | null> {
     const sql = `
-      SELECT granted_role 
-      FROM tenant_organizations 
-      WHERE user_id = ? AND organization_id = ?
+      SELECT
+        to_rel.granted_role AS grantedRole,
+        o.root_domain AS orgDomain,
+        to_rel.organization_id AS organizationId
+      FROM tenant_organizations to_rel
+      JOIN organizations o ON o.id = to_rel.organization_id
+      WHERE to_rel.user_id = ? AND to_rel.organization_id = ?
       LIMIT 1;
     `;
 
-    // .get() ejecuta la consulta y devuelve directamente la primera fila como objeto
     const row = this.db.prepare(sql).get(userId, organizationId) as
-      | { granted_role: GrantedRole }
+      | { grantedRole: GrantedRole; orgDomain: string; organizationId: number }
       | undefined;
 
-    return row ? row.granted_role : null;
+    return row ?? null;
+  }
+  async getAllMembersByOrgId(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
+    const sql = `
+      SELECT 
+        u.id as userId,
+        u.email,
+        to.granted_role as grantedRole,
+        to.joined_at as joinedAt,
+        inviter.email as invitedByEmail
+      FROM tenant_organizations to
+      JOIN users u ON to.user_id = u.id
+      LEFT JOIN users inviter ON to.invited_by = inviter.id
+      WHERE to.organization_id = ? AND to.tenant_id = ?
+    `;
+
+    const rows = this.db.prepare(sql).all(organizationId, tenantId) as MemberDTO[];
+    return rows;
   }
 }

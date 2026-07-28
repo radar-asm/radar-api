@@ -1,9 +1,9 @@
 
 import { orgRepository } from "../src/composition/container";
-import type { AuthContext, GrantedRole, RequireOrgRoleResult, UserRole } from "../src/types";
+import type { AuthContext, GrantedRole, RequireOrgRoleResult } from "../src/types";
 
-
-export function requireOrgRole(allowedRoles: GrantedRole[]) {
+export function requireOrgRole(allowedRoles: GrantedRole[]): (req: Request, context:  AuthContext | undefined) 
+=> Promise<RequireOrgRoleResult> {
   return async (
     req: Request,
     context: AuthContext | undefined
@@ -43,10 +43,10 @@ export function requireOrgRole(allowedRoles: GrantedRole[]) {
     }
 
     // 3. Consultar DB
-    const member = await orgRepository.getMemberRole(context.userId, numericOrgId);
+    const membership = await orgRepository.getMemberRole(context.userId, numericOrgId);
 
     // 4. Validar pertenencia y bloqueos
-    if (!member || member === "banned") {
+    if (!membership || membership.grantedRole === "banned") {
       return {
         errorResponse: Response.json(
           { error: "No tenés acceso a esta organización." },
@@ -56,7 +56,7 @@ export function requireOrgRole(allowedRoles: GrantedRole[]) {
     }
 
     // 5. Validar roles permitidos
-    if (!allowedRoles.includes(member)) {
+    if (!allowedRoles.includes(membership.grantedRole)) {
       return {
         errorResponse: Response.json(
           { error: "No poseés los privilegios necesarios en esta organización." },
@@ -70,8 +70,11 @@ export function requireOrgRole(allowedRoles: GrantedRole[]) {
       newContext: {
         ...context,
         orgId: numericOrgId,
-        orgRole: member,
+        orgRole: membership.grantedRole,
+        orgDomain: membership.orgDomain,
       },
     };
   };
 }
+
+export const isInternalOwner = requireOrgRole(["internal_owner"]);

@@ -21,6 +21,9 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
+    "noImplicitReturns": true,         // Falla si una rama del 'if' retorna valor y otra no
+    "noImplicitAny": true,             // Falla si algo no se puede inferir y queda como 'any'
+    "exactOptionalPropertyTypes": true, // Evita sorpresas con undefined en objetos opcionales
 
     // Some stricter flags (disabled by default)
     "noUnusedLocals": false,

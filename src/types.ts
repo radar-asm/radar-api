@@ -240,12 +240,20 @@ export type AuthContext = {
   planTier: "free" | "premium";
 };
 
-
 export type OrgAuthContext = AuthContext & {
   orgId: number;
   orgRole: GrantedRole;
+  orgDomain: string;
 };
 
 export type RequireOrgRoleResult =
   | { errorResponse: Response; newContext?: never }
   | { newContext: OrgAuthContext; errorResponse?: never };
+
+export interface MemberDTO {
+  userId: number;
+  email: string;
+  grantedRole: GrantedRole;
+  joinedAt: string;
+  invitedByEmail: string | null;
+}

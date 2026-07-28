@@ -1,5 +1,5 @@
 import type { GrantedRole, OrganizationRow } from "../types";
-import type { SQLiteOrganizationRepository } from "./repository";
+import { type SQLiteOrganizationRepository } from "./repository";
 
 export class OrganizationService {
   constructor(private repo: SQLiteOrganizationRepository) {}

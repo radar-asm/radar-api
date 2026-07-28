@@ -2,6 +2,7 @@
 import { Database } from "bun:sqlite";
 import type { GrantedRole, OrganizationRow } from "../types";
 
+// mover el container eliminarlo y poner los exports a los pies, luego consumir el servicio aca
 export class SQLiteOrganizationRepository {
   constructor(private db: Database) {}
 
@@ -104,5 +105,21 @@ export class SQLiteOrganizationRepository {
       .prepare(sql)
       .run(tenantId, organizationId, userId, role, invitedByUserId);
     return result.changes > 0;
+  }
+
+  getMemberRole(userId: number, organizationId: number): GrantedRole | null {
+    const sql = `
+      SELECT granted_role 
+      FROM tenant_organizations 
+      WHERE user_id = ? AND organization_id = ?
+      LIMIT 1;
+    `;
+
+    // .get() ejecuta la consulta y devuelve directamente la primera fila como objeto
+    const row = this.db.prepare(sql).get(userId, organizationId) as
+      | { granted_role: GrantedRole }
+      | undefined;
+
+    return row ? row.granted_role : null;
   }
 }

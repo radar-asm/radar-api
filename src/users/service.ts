@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite";
-import type { SQLiteTenantRepository } from "../tenants/repository";
-import type { SQLiteUserRepository } from "./repository";
-import type { SQLiteOrganizationRepository } from "../organizations/repository";
+import { type SQLiteUserRepository } from "./repository";
+import { type SQLiteOrganizationRepository } from "../organizations/repository";
 import type { TenantType } from "../types";
+import { type SQLiteTenantRepository } from "../tenants/repository";
 
 export class UserService {
   constructor(

@@ -1,17 +1,12 @@
-import type { EventEmitter } from "nodemailer/lib/xoauth2";
 import { Router } from "../composition/router";
-import { createContainer } from "../composition/container";
-import { Database } from "bun:sqlite";
+import { requireOrgRole } from "../../middlewares/orgrole";
+import { orgController } from "../composition/container";
 
-export function createOrganizationRouter(
-  db: Database,
-  apiEvents: EventEmitter,
-  openConnections: Set<ReadableStreamDefaultController>,
-): Router {
+export function createOrganizationRouter(): Router {
   const router = new Router();
-  const { orgController } = createContainer(db, apiEvents, openConnections);
 
   router.post("/api/org/validation", async (req) => {
+    requireOrgRole(["internal_owner"]);
     return orgController.validateOrg(req);
   });
   return router;

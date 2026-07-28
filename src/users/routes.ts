@@ -1,15 +1,8 @@
 import { requireAuth } from "../../middlewares/permision";
-import { createContainer } from "../composition/container";
+import { userController } from "../composition/container";
 import { Router } from "../composition/router";
-import { EventEmitter } from "node:events";
-import { Database } from "bun:sqlite";
 
-export function createUserRouter(
-  db: Database,
-  apiEvents: EventEmitter,
-  openConnections: Set<ReadableStreamDefaultController>,
-): Router {
-  const { userController } = createContainer(db, apiEvents, openConnections);
+export function createUserRouter(): Router {
   const router = new Router();
 
   router.get("/api/user", async (req) => {

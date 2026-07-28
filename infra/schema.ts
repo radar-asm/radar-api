@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS tenant_organizations (
     tenant_id INTEGER NOT NULL,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role TEXT DEFAULT 'viewer',
+    role TEXT DEFAULT 'user',--'user'|'platform_admin','support'
     status TEXT DEFAULT 'unverified',
     FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
   );

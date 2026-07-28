@@ -1,4 +1,5 @@
-import { orgRepository } from "../src/organizations/repository";
+
+import { orgRepository } from "../src/composition/container";
 import type { GrantedRole } from "../src/types";
 
 
@@ -11,7 +12,7 @@ export async function requireOrgRole(allowedRoles: GrantedRole[]) {
     if (!userId) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
-const orgId = context?.params?.orgId || context?.body?.orgId;
+    const orgId = context?.params?.orgId || context?.body?.orgId;
 
     if (!orgId || isNaN(Number(orgId))) {
       return Response.json(
@@ -23,10 +24,10 @@ const orgId = context?.params?.orgId || context?.body?.orgId;
     const numericOrgId = Number(orgId);
 
     // 3. Consultar a la DB el rol real y fresco en esa Organización
-    const member =await orgRepository.getMemberRole(userId, numericOrgId);
+    const member = await orgRepository.getMemberRole(userId, numericOrgId);
 
     // 4. Si no pertenece a la org o está baneado -> 403
-    if (!member || member=== "banned") {
+    if (!member || member === "banned") {
       return Response.json(
         { error: "No tenés acceso a esta organización." },
         { status: 403 }

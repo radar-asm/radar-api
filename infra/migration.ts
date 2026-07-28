@@ -1,8 +1,8 @@
 import { Database } from "bun:sqlite";
-import { closedSchemaTables } from "./schema"; 
+import { closedSchemaTables } from "./schema";
 
 export class DatabaseMigrator {
-  constructor(private db: Database) {}
+  constructor(private db: Database) { }
 
   public runAll() {
     console.log("[DB] Iniciando ciclo de verificación de infraestructura estática...");
@@ -12,11 +12,11 @@ export class DatabaseMigrator {
 
   private ensureClosedSchema() {
     try {
-    // 🚀 EN LUGAR DEL LOOP CON SPLIT: Ejecutamos el bloque entero de forma nativa.
-    // Al meterlo en una transacción directa, si hay un error real de sintaxis saltará al catch.
-    this.db.transaction(() => {
-      this.db.run(closedSchemaTables);
-    })();
+      // 🚀 EN LUGAR DEL LOOP CON SPLIT: Ejecutamos el bloque entero de forma nativa.
+      // Al meterlo en una transacción directa, si hay un error real de sintaxis saltará al catch.
+      this.db.transaction(() => {
+        this.db.run(closedSchemaTables);
+      })();
 
       console.log("[DB] Infraestructura corporativa verificada y levantada con éxito.");
     } catch (e) {
@@ -26,7 +26,7 @@ export class DatabaseMigrator {
 
   private inspectAllTables() {
     const tables = [
-      "tenants", "organizations", "tenant_organizations", "users", "scans", 
+      "tenants", "organizations", "tenant_organizations", "users", "scans",
       "infrastructure", "whois_data", "targets", "ports", "http_stack", "scan_changes"
     ];
 

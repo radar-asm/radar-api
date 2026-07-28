@@ -1,22 +1,11 @@
-import { Database } from "bun:sqlite"; 
-import { EventEmitter } from "node:events";
-import { DatabaseMigrator } from "./infra/migration";
 import { orchestratorRouter } from "./src/composition/orchestrator";
+import "./infra/db"
+import { apiEvents, openConnections } from "./infra/events";
 
 const PORT = process.env.PORT || 8080;
-const db = new Database("/app/data/radar.db");
-// const db = new Database(":memory");
-db.run("PRAGMA journal_mode = WAL;");      // Permite lectura concurrente con escritura
-db.run("PRAGMA synchronous = NORMAL;");   // Optimiza la velocidad de escritura en disco
-db.run("PRAGMA busy_timeout = 5000;");    // Si la DB está ocupada, Bun esperará hasta 5s an
-const migrator = new DatabaseMigrator(db);
-db.run("PRAGMA foreign_keys = ON;");       // ◄ AGREGÁ ESTA LÍNEA OBLIGATORIAMENTE
-migrator.runAll();
 
 
-export const apiEvents = new EventEmitter();
-export const openConnections = new Set<ReadableStreamDefaultController>();
-const router = orchestratorRouter(db, apiEvents, openConnections)
+const router = orchestratorRouter()
 
 
 
@@ -25,7 +14,7 @@ apiEvents.on("radar_event", async (data) => {
   for (const controller of openConnections) {
     try {
       while (controller.desiredSize !== null && controller.desiredSize <= 0) {
-        await Bun.sleep(5); 
+        await Bun.sleep(5);
       }
       controller.enqueue(`data: ${payload}\n\n`);
       await Bun.sleep(10);

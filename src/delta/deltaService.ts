@@ -1,5 +1,5 @@
+import { SQLiteScanRepository } from "../scanner/repository";
 import type { DeltaFilters } from "./deltaContract";
-import type { SQLiteScanRepository } from "./repository";
 
 export class DeltaEngineService {
   constructor(private scanRepository: SQLiteScanRepository) {}

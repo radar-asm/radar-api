@@ -1,21 +1,14 @@
-import { Database } from "bun:sqlite";
-import { EventEmitter } from "node:events";
 import { Router } from "../composition/router";
-import { createContainer } from "../composition/container";
 import { requireAuth } from "../../middlewares/permision";
+import { scanController } from "../composition/container";
 
-export function createScannerRouter(
-  db: Database,
-  apiEvents: EventEmitter,
-  openConnections: Set<ReadableStreamDefaultController>,
-): Router {
+export function createScannerRouter(): Router {
   const router = new Router();
-  const { scanController } = createContainer(db, apiEvents, openConnections);
 
   router.get("/api/events", async (req) => {
     const auth = await requireAuth(req);
     if (auth.errorResponse) return auth.errorResponse;
-    return scanController.streamEvents(req);
+    return scanController.streamEvents();
   });
 
   // ==========================================

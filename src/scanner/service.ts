@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { SQLiteScanRepository } from "./repository";
+import { type SQLiteScanRepository } from "./repository";
 import type { ASNIntel, RadarReport } from "../types";
 
 export class ScanService {

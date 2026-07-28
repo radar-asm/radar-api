@@ -185,6 +185,7 @@ export type TenantType = "company_internal" | "mssp_auditor";
 export type GrantedRole = "internal_owner" | "external_auditor" | "viewer" | "banned";
 export type PlanTier = "free" | "premium";
 export type UserStatus = "active" | "unverfied" | "suspended";
+export type UserRole = "user" | "platform_admin" | "support";
 
 export interface TenantRow {
   id: number;
@@ -219,7 +220,7 @@ export interface UserRow {
   tenant_id: number;
   email: string;
   password_hash: string;
-  role: GrantedRole;
+  role: UserRole;
   status: UserStatus;
 }
 

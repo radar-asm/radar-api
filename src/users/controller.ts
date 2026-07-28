@@ -1,6 +1,6 @@
-import type { EmailService } from "../../helpers/emailService";
+import { emailService, type EmailService } from "../../helpers/emailService";
 import type { TenantType } from "../types";
-import type { UserService } from "./service";
+import { type UserService } from "./service";
 import { SignJWT } from "jose";
 export const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || "super-secret-key-radar-12345",
@@ -51,7 +51,7 @@ export class UserController {
         tenantType: body.tenantType,
         domainRoot: domainRoot,
       });
-      const emailService = await this.emailService.sendVerificationEmail(cleanEmail, "1234");
+      // const emailService = await this.emailService.sendVerificationEmail(cleanEmail, "1234");
 
       return Response.json(
         {

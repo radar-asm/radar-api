@@ -1,6 +1,6 @@
 import { requireAuth } from "../../middlewares/permision";
 import { validateDeltaPayload } from "./deltaContract";
-import type { DeltaEngineService } from "./deltaService";
+import { type DeltaEngineService } from "./deltaService";
 
 export class DeltaController {
   constructor(private deltaService: DeltaEngineService) {}

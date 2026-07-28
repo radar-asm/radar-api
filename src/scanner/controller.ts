@@ -1,10 +1,10 @@
-import type { ScanService } from "./service";
+import { type ScanService } from "./service";
 import type { RadarWebhookRequest } from "../types";
 import { requireAuth } from "../../middlewares/permision";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
-import type { DeltaEngineService } from "../delta/deltaService";
-import type { OrganizationController } from "../organizations/controller";
+import { type DeltaEngineService } from "../delta/deltaService";
+import { OrganizationController } from "../organizations/controller";
 
 export class ScanController {
   constructor(

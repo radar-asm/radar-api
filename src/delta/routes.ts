@@ -1,16 +1,9 @@
 import { Router } from "../composition/router";
-import { EventEmitter } from "node:events";
-import { Database } from "bun:sqlite";
-import { createContainer } from "../composition/container";
 import { isPremium } from "../../middlewares/permision";
+import { deltaController } from "../composition/container";
 
-export function createDeltaRouter(
-  db: Database,
-  apiEvents: EventEmitter,
-  openConnections: Set<ReadableStreamDefaultController>,
-) {
+export function createDeltaRouter() {
   const router = new Router();
-  const { deltaController } = createContainer(db, apiEvents, openConnections);
 
   // ==========================================
   // 🔒 RUTAS DELTAS (Premium)

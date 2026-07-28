@@ -1,51 +1,77 @@
 
 import { orgRepository } from "../src/composition/container";
-import type { GrantedRole } from "../src/types";
+import type { AuthContext, GrantedRole, RequireOrgRoleResult, UserRole } from "../src/types";
 
 
-
-// middlewares/orgAuth.ts
-export async function requireOrgRole(allowedRoles: GrantedRole[]) {
-  return async (req: Request, context: any) => {
-    // 1. Necesitamos que el usuario ya esté autenticado (userId)
-    const userId = context?.userId;
-    if (!userId) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
-    }
-    const orgId = context?.params?.orgId || context?.body?.orgId;
-
-    if (!orgId || isNaN(Number(orgId))) {
-      return Response.json(
-        { error: "Se requiere un 'organizationId' válido para esta operación." },
-        { status: 400 }
-      );
+export function requireOrgRole(allowedRoles: GrantedRole[]) {
+  return async (
+    req: Request,
+    context: AuthContext | undefined
+  ): Promise<RequireOrgRoleResult> => {
+    
+    // 1. Validar autenticación previa
+    if (!context || !context.userId) {
+      return {
+        errorResponse: Response.json(
+          { error: "No autenticado", message: "Contexto de usuario inexistente" },
+          { status: 401 }
+        ),
+      };
     }
 
-    const numericOrgId = Number(orgId);
+    // 2. Extraer orgId sin consumir el Stream del Body principal
+    // (Ejemplo clonando el stream si viene en el JSON, o leyendo de params/headers)
+    let rawOrgId: unknown;
+    
+    try {
+      // Usamos req.clone() para NO agotar el stream de la request original que usará el controller
+      const body  = await req.clone().json() as { orgId?: number };
+      rawOrgId = body?.orgId;
+    } catch {
+      rawOrgId = undefined;
+    }
 
-    // 3. Consultar a la DB el rol real y fresco en esa Organización
-    const member = await orgRepository.getMemberRole(userId, numericOrgId);
+    const numericOrgId = Number(rawOrgId);
 
-    // 4. Si no pertenece a la org o está baneado -> 403
+    if (!rawOrgId || isNaN(numericOrgId)) {
+      return {
+        errorResponse: Response.json(
+          { error: "Se requiere un 'orgId' numérico válido en el body de la petición." },
+          { status: 400 }
+        ),
+      };
+    }
+
+    // 3. Consultar DB
+    const member = await orgRepository.getMemberRole(context.userId, numericOrgId);
+
+    // 4. Validar pertenencia y bloqueos
     if (!member || member === "banned") {
-      return Response.json(
-        { error: "No tenés acceso a esta organización." },
-        { status: 403 }
-      );
+      return {
+        errorResponse: Response.json(
+          { error: "No tenés acceso a esta organización." },
+          { status: 403 }
+        ),
+      };
     }
 
-    // 5. Validar si su rol en ESA org cumple con los roles permitidos
+    // 5. Validar roles permitidos
     if (!allowedRoles.includes(member)) {
-      return Response.json(
-        { error: "No poseés los privilegios necesarios en esta organización." },
-        { status: 403 }
-      );
+      return {
+        errorResponse: Response.json(
+          { error: "No poseés los privilegios necesarios en esta organización." },
+          { status: 403 }
+        ),
+      };
     }
 
-    // 6. 🎯 LA MAGIA: Inyectamos el rol validado en el contexto
-    context.orgId = numericOrgId
-    context.orgRole = member // ej: 'internal_owner', 'viewer'
-
-    return null; // Todo ok, pasa al controller
+    // 6. Retorno exitoso inmutable
+    return {
+      newContext: {
+        ...context,
+        orgId: numericOrgId,
+        orgRole: member,
+      },
+    };
   };
 }

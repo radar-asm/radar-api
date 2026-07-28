@@ -1,6 +1,6 @@
 import { isValidUrl } from "../../helpers/isValidUrl";
 import { requireAuth } from "../../middlewares/permision";
-import type { GrantedRole } from "../types";
+import type { GrantedRole, UserRole } from "../types";
 import { type OrganizationService } from "./service";
 
 export class OrganizationController {
@@ -45,10 +45,16 @@ export class OrganizationController {
     }
   }
 
-  async validateOrg(req: Request) {
+  async validateOrg(req: Request,context: { userId: number, tenantId: number, role: UserRole
+    , planTier: "free" | "premium", orgId: number, orgRole: GrantedRole }|undefined) {
+    if (!context) {
+      return Response.json(
+        { error: "No autenticado" },
+        { status: 401 }
+      );
+    } 
     try {
-      const auth = await requireAuth(req);
-      if (auth.errorResponse) return auth.errorResponse;
+    
 
       const body = (await req.json()) as { domain?: string; orgId: number };
       if (!body.domain || typeof body.domain !== "string") {
@@ -60,19 +66,11 @@ export class OrganizationController {
           { status: 400 },
         );
       }
-      if (!auth.context) {
-        return Response.json(
-          {
-            error: "Bad Request",
-            message: "No se encontro el usuario",
-          },
-          { status: 400 },
-        );
-      }
+ 
       const isValidated = await this.service.execute(
         body.domain,
-        auth.context.tenantId,
-        auth.context.userId,
+        context.tenantId,
+        context.userId,
       );
       console.log(isValidated)
       if (isValidated) {
@@ -102,12 +100,7 @@ export class OrganizationController {
       const { context, errorResponse } = await requireAuth(req);
 
       if (errorResponse) return errorResponse;
-      if ((context?.role as GrantedRole) !== "internal_owner") {
-        return Response.json(
-          { error: "Solo el admin puede modificar el role de los usuarios" },
-          { status: 403 },
-        );
-      }
+  
       if (context) {
         const { targetUserId, newRole, orgId } = (await req.json()) as {
           targetUserId: number;

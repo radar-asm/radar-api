@@ -1,14 +1,15 @@
 import { jwtVerify } from "jose"; // O la lógica nativa que uses para verificar tu JWT
-import type { GrantedRole } from "../src/types";
+import type { UserRole } from "../src/types";
 
-const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET || "super-secret-key-radar-12345");
+
+const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET )
 
 export async function requireAuth(req: Request): Promise<{
   context?:
   {
     userId: number,
     tenantId: number,
-    role: GrantedRole,
+    role: UserRole,
     planTier: "free" | "premium",
   }; errorResponse?: Response
 }> {
@@ -29,7 +30,7 @@ export async function requireAuth(req: Request): Promise<{
       context: {
         userId: payload.userId as number,
         tenantId: payload.tenantId as number,
-        role: payload.role as GrantedRole,
+        role: payload.role as UserRole,
         planTier: payload.planTier as "free" | "premium",
       }
     };

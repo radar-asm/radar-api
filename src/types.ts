@@ -232,3 +232,20 @@ export interface OrganizationRow {
   verification_token: string | null;
   verified: number; // SQLite retorna 0 o 1
 }
+
+export type AuthContext = {
+  userId: number;
+  tenantId: number;
+  role: UserRole;
+  planTier: "free" | "premium";
+};
+
+
+export type OrgAuthContext = AuthContext & {
+  orgId: number;
+  orgRole: GrantedRole;
+};
+
+export type RequireOrgRoleResult =
+  | { errorResponse: Response; newContext?: never }
+  | { newContext: OrgAuthContext; errorResponse?: never };

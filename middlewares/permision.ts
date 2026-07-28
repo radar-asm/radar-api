@@ -16,7 +16,12 @@ export async function requireAuth(req: Request): Promise<{
   const cookieHeader = req.headers.get("Cookie") || "";
   const match = cookieHeader.match(/auth_token=([^;]+)/);
   const token = match ? match[1] : null;
-
+  
+if (JWT_SECRET.length === 0) {
+    return {
+      errorResponse: Response.json({ error: "Configuración inválida", message: "JWT_SECRET no está configurado" }, { status: 500 })
+    };
+  }
   if (!token) {
     return {
       errorResponse: Response.json({ error: "No autorizado", message: "Falta token de sesión" }, { status: 401 })

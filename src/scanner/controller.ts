@@ -45,9 +45,8 @@ export class ScanController {
 
       return Response.json({ status: "processing", target: body.target, cmd });
     } catch (e) {
-      /* handle error */
-      // console.log(e);
-      throw new Error();
+      console.error("[ScanController.startScan] Error:", e);
+      return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   };
 
@@ -87,14 +86,14 @@ export class ScanController {
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
-            .then(async () => {
+            .then(async (): Promise<void> => {
               await this.deltaService.computeDelta(Number(scanId));
               this.apiEvents.emit("radar_event", { ...body, status: "completed" });
               /*   console.log( */
               /* `[WEBHOOK SUCCESS] Pipeline cerrado por completo para Scan ID: ${scanId}`, */
               /* ); */
             })
-            .catch((err) =>
+            .catch((err): void =>
               console.error(
                 `[CRITICAL] Fallo en cadena de background del Webhook (ScanId: ${scanId}):`,
                 err,
@@ -125,7 +124,7 @@ export class ScanController {
 
       return new Response("OK", { status: 200 });
     } catch (error) {
-      // console.error("[Webhook Error]:", error);
+      console.error("[ScanController.startScan] Error:", error);
       return new Response("Bad Request", { status: 400 });
     }
   };
@@ -135,7 +134,7 @@ export class ScanController {
     const openConnectionsRef = this.openConnections;
 
     // 🟢 Declaramos el listener con una función nombrada para poder removerla al desconectar
-    const onRadarEvent = (eventData: any) => {
+    const onRadarEvent = (eventData: unknown): void => {
       try {
         // 🟢 Envoltura estricta bajo el protocolo SSE (data: JSON\n\n)
         const sseFormattedMessage = `data: ${JSON.stringify(eventData)}\n\n`;
@@ -149,12 +148,12 @@ export class ScanController {
           }
         }
       } catch (err) {
-        // console.error("[SSE TRANSMIT ERROR]:", err);
+        console.error("[SSE TRANSMIT ERROR]:", err);
       }
     };
 
     const stream = new ReadableStream({
-      start: (controller) => {
+      start: (controller): void => {
         openConnectionsRef.add(controller);
         controller.enqueue(`data: {"status":"connected"}\n\n`);
 
@@ -162,7 +161,7 @@ export class ScanController {
         this.apiEvents.on("radar_event", onRadarEvent);
 
         // Heartbeat para evitar que los proxies (Nginx/Cloudflare) o el navegador corten la conexión
-        heartbeatTimer = setInterval(() => {
+        heartbeatTimer = setInterval((): void => {
           try {
             controller.enqueue(":\n\n");
           } catch {
@@ -170,7 +169,7 @@ export class ScanController {
           }
         }, 5000);
       },
-      cancel: () => {
+      cancel: (): void => {
         if (heartbeatTimer) clearInterval(heartbeatTimer);
 
         // 🟢 Limpieza crucial: Removemos el listener para evitar fugas de memoria (Memory Leaks)
@@ -182,7 +181,7 @@ export class ScanController {
           try {
             // Intentamos detectar cuál se cerró, o limpiamos por referencia externa si es necesario
           } catch (e) {
-            console.error(e);
+            console.error("[ScanController.streamEvents] Error:", e);
           }
         }
       },
@@ -216,7 +215,7 @@ export class ScanController {
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     } catch (e) {
-      // console.error("[HOST-DETAIL-BY-ID-ERROR]", e);
+      console.error("[ScanController.getHostDetailById] Error:", e);
       return new Response("SERVER ERROR", { status: 500 });
     }
   };
@@ -238,9 +237,7 @@ export class ScanController {
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     } catch (e) {
-      /* handle error */
-
-      // console.error("[GET-SCAN-BY-ID]", e);
+      console.error("[ScanController.getScanById] Error:", e);
       return new Response("Something went wrong", { status: 500 });
     }
   };

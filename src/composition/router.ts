@@ -4,20 +4,20 @@ export class Router {
   // Mapa indexado por MÉTODO + PATH (ej: "POST:/api/scan")
   private routes = new Map<string, ControllerHandler>();
 
-  post(path: string, handler: ControllerHandler) {
+  post(path: string, handler: ControllerHandler): void {
     this.routes.set(`POST:${path}`, handler);
   }
 
-  get(path: string, handler: ControllerHandler) {
+  get(path: string, handler: ControllerHandler): void {
     this.routes.set(`GET:${path}`, handler);
   }
 
-  options(path: string, handler: ControllerHandler) {
+  options(path: string, handler: ControllerHandler): void {
     this.routes.set(`OPTIONS:${path}`, handler);
   }
 
   // 🟢 ESTO UNE LOS ROUTERS: Copia las rutas de otro Router auxiliar en este
-  use(subRouter: Router) {
+  use(subRouter: Router): void {
     for (const [key, handler] of subRouter.getRoutes().entries()) {
       this.routes.set(key, handler);
     }
@@ -51,7 +51,7 @@ export class Router {
     try {
       const response = await handler(req);
       if (!response.headers.get("Content-Type")?.includes("text/event-stream")) {
-        Object.entries(headers).forEach(([k, v]) => response.headers.set(k, v));
+        Object.entries(headers).forEach(([k, v]): void => response.headers.set(k, v));
       }
       return response;
     } catch (error: any) {

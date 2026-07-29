@@ -129,7 +129,7 @@ export interface RadarReport {
   createdAt: string;
   totalHosts: number;
   previousAssetsCount?: any;
-  hosts: any;
+  hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
 }
 
 export interface Inteligence {
@@ -256,4 +256,59 @@ export interface MemberDTO {
   grantedRole: GrantedRole;
   joinedAt: string;
   invitedByEmail: string | null;
+}
+
+export interface SavedAnalyzedTarget {
+  id: number;
+  scanId: number;
+  target: string;
+  ip: string;
+  priority: number;
+  status: string;
+  asn: string | null;
+  country: string | null;
+  asn_owner: string | null;
+  protocol: number | null;
+  status_code: number;
+  title: string | null;
+  webserver: string | null;
+  cdn: number | null;
+  http_intel: HttpIntel;
+  http_stack_raw: string;
+  open_ports_raw: string;
+  vulnerabilities: SearchSploitResult[];
+  infra_status: number | null;
+  app_status: number;
+  whois: WhoisIntel;
+  whois_raw: string | null;
+  cookies: boolean;
+
+  hsts: boolean;
+  csp: boolean;
+  xfo: boolean;
+  nosniff: boolean;
+
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FrontendAnalyzedTarget
+  extends Classifier, ASNinAnalyzedTarget, WebMetadata, ResolvedDomain {
+  // Datos de Red e Infraestructura
+  scanId: number | bigint;
+  id: number | bigint;
+  asn_owner: string | null;
+
+  // Datos de Fase 3 (Opcionales hasta que pase por la fase)
+  http_intel: HttpIntel;
+  http_stack: Technology[];
+  open_ports: OpenPort[];
+
+  // Datos de Fase 4
+  vulnerabilities: SearchSploitResult[];
+  infra_status: number | null;
+  app_status: number;
+
+  whois: WhoisIntel;
+  whois_raw: string | null;
 }

@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { type SQLiteUserRepository } from "./repository";
 import { type SQLiteOrganizationRepository } from "../organizations/repository";
-import type { TenantType } from "../types";
+import type { TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
 import { type SQLiteTenantRepository } from "../tenants/repository";
 
 export class UserService {
@@ -24,49 +24,51 @@ export class UserService {
     companyName: string;
     tenantType: TenantType;
     domainRoot: string;
-  }) {
+  }): Promise<{ tenantId: number; orgId: number | null }> {
     const hashedPassword = await Bun.password.hash(password, {
       algorithm: "bcrypt",
       cost: 10,
     });
 
-    const transaction = this.db.transaction(async () => {
-      const tenantId = await this.tenantRepo.createTenant({
-        name: companyName,
-        tenantType: tenantType,
-      });
-      await this.userRepo.createNewUser({
-        tenant_id: Number(tenantId),
-        email,
-        password_hash: hashedPassword,
-      });
+    const transaction = this.db.transaction(
+      async (): Promise<{ tenantId: number; orgId: number | null }> => {
+        const tenantId = await this.tenantRepo.createTenant({
+          name: companyName,
+          tenantType: tenantType,
+        });
+        await this.userRepo.createNewUser({
+          tenant_id: Number(tenantId),
+          email,
+          password_hash: hashedPassword,
+        });
 
-      if (tenantType === "company_internal") {
-        const orgId = await this.orgRepo.findOrCreate(domainRoot);
+        if (tenantType === "company_internal") {
+          const orgId = await this.orgRepo.findOrCreate(domainRoot);
 
-        await this.tenantRepo.linkOrganization(Number(tenantId), Number(orgId), "internal_owner");
+          await this.tenantRepo.linkOrganization(Number(tenantId), Number(orgId), "internal_owner");
 
-        return { tenantId, orgId };
-      }
+          return { tenantId, orgId };
+        }
 
-      return { tenantId, orgId: null };
-    });
+        return { tenantId, orgId: null };
+      },
+    );
 
     return transaction();
   }
 
-  async findUserByEmail(email: string) {
+  async findUserByEmail(email: string): Promise<UserRow | undefined> {
     const isUser = await this.userRepo.findUserByEmail(email);
     if (isUser) {
       return isUser;
     }
     return isUser;
   }
-  async getTenantById(tenantId: number) {
+  async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     const tenant = await this.tenantRepo.getTenantById(tenantId);
     return tenant;
   }
-  async getUserById(userId: number) {
+  async getUserById(userId: number): Promise<UserSessionPayload | undefined> {
     const user = await this.userRepo.getUserSessionData(userId);
     return user;
   }

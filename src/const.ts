@@ -100,14 +100,30 @@ export const criticalKeywords = {
 } as const;
 
 export const STATUS_WEIGHTS: Record<number, number> = {
+  // Autenticación / Áreas Protegidas (Máximo Interés)
   401: 15,
+  403: 15,
+
+  // Éxito / Contenido
   200: 10,
+  201: 10,
+  202: 8,
+  204: 6,
+
+  // Redirecciones
   301: 8,
   302: 8,
   307: 8,
   308: 8,
-  403: 5,
-};
+  303: 6,
+  304: 5,
+
+  // Configuración / Errores de Aplicación
+  405: 5,
+  500: 4,
+  400: 3,
+  404: 1,
+} as const;
 
 export const SENSORS = {
   INFRA_TYPE: {

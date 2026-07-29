@@ -29,7 +29,7 @@ export interface CustomDeltaRequest {
 /*   "app_status", */
 /* ]); */
 
-export function validateDeltaPayload(payload: any): payload is CustomDeltaRequest {
+export function validateDeltaPayload(payload: unknown): payload is CustomDeltaRequest {
   return (
     payload !== null &&
     typeof payload === "object" &&

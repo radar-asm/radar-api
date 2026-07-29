@@ -1,15 +1,24 @@
 import { spawn } from "node:child_process";
 import { type SQLiteScanRepository } from "./repository";
-import type { ASNIntel, RadarReport } from "../types";
+import type {
+  ASNIntel,
+  AnalyzedTarget,
+  FrontendAnalyzedTarget,
+  OpenPort,
+  RadarReport,
+  SavedAnalyzedTarget,
+  Technology,
+  WhoisIntel,
+} from "../types";
 
 export class ScanService {
   constructor(private scanRepository: SQLiteScanRepository) {}
 
   async saveWebhookTarget(
     scanId: number | bigint,
-    target: any,
+    target: AnalyzedTarget,
     analysis: { priority: number; appStatus: number; isServerTrustful: boolean },
-  ) {
+  ): Promise<void> {
     return this.scanRepository.saveUpdateByWebhook(
       scanId,
       target,
@@ -36,18 +45,42 @@ export class ScanService {
       tenantId,
     );
 
-    const hosts = rawTargets.map((row) => {
-      return {
-        id: row.id | row.target_id,
-        scanId: row.scanId,
-        status: row.status ? row.status.toLowerCase() : "idle",
-        target: row.target,
-        ip: row.ip,
-        priority: row.priority,
-        webserver: row.webserver || "Desconocido",
-        open_ports: JSON.parse(row.open_ports_raw),
-        http_intel: [
-          {
+    const hosts: any[] = rawTargets.map(
+      (row: {
+        id: number;
+        scanId: number;
+        status: string;
+        target: string;
+        ip: string;
+        priority: number;
+        webserver: string;
+        hsts: boolean;
+        csp: boolean;
+        xfo: boolean;
+        nosniff: boolean;
+        open_ports_raw: string;
+        http_stack_raw: string;
+      }): {
+        id: number;
+        scanId: number;
+        status: string;
+        host: string;
+        ip: string;
+        priority: number;
+        webserver: string;
+        open_ports: any[];
+        http_intel: any;
+      } => {
+        return {
+          id: row.id as number,
+          scanId: row.scanId as number,
+          status: (row.status ? row.status.toLowerCase() : "idle") as string,
+          host: row.target,
+          ip: row.ip,
+          priority: row.priority,
+          webserver: row.webserver || "Desconocido",
+          open_ports: JSON.parse(row.open_ports_raw),
+          http_intel: {
             protocol: 1,
             status: 200,
             security: {
@@ -55,19 +88,23 @@ export class ScanService {
               csp: Boolean(row.csp),
               xfo: Boolean(row.xfo),
               nosniff: Boolean(row.nosniff),
-              "strict-transport-security": Boolean(row.hsts),
-              "content-security-policy": Boolean(row.csp),
-              "x-frame-options": Boolean(row.xfo),
-              "x-content-type-options": Boolean(row.nosniff),
             },
-            server: row.webserver || "Unknown",
-            poweredBy: JSON.parse(row.http_stack_raw)[0]?.name || null,
-            attempts: [],
+            server: (row.webserver as string) || "Unknown",
+            poweredBy: (JSON.parse(row.http_stack_raw)[0]?.name as string) || null,
+            attempts: [
+              {
+                method: "GET",
+                header: null,
+                status: 200,
+                size: 0,
+                timestamp: new Date().toISOString(),
+              },
+            ],
             error: null,
           },
-        ],
-      };
-    });
+        };
+      },
+    );
 
     return {
       scanId: lastScan.scanId,
@@ -113,7 +150,7 @@ export class ScanService {
 
     const child = spawn("docker", dockerArgs, { stdio: "inherit" });
 
-    child.on("error", (err) => console.error(`[SISTEMA OPERATIVO ERROR]:`, err.message));
+    child.on("error", (err): void => console.error(`[SISTEMA OPERATIVO ERROR]:`, err.message));
 
     return `docker ${dockerArgs.join(" ")}`;
   }
@@ -162,7 +199,62 @@ export class ScanService {
     console.info(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
 
-  async getHostDetailById(targetId: number, tenantId: number) {
+  async getHostDetailById(
+    targetId: number,
+    tenantId: number,
+  ): Promise<{
+    target: {
+      id: number;
+      host: string;
+      ip: string;
+      title: string;
+      statusCode: number;
+      webserver: string;
+      appStatus: number;
+      priority: number;
+      cdn: boolean;
+      rootDomain: string;
+      hsts: boolean;
+      csp: boolean;
+      xfo: boolean;
+      nosniff: boolean;
+    };
+    ports: OpenPort[];
+    httpStack: {
+      port: number;
+      service: string;
+      version: string | null;
+      protocol: number;
+      transport: number;
+    }[];
+    infra: {
+      asn: string;
+      asnOwner: string;
+      org: string;
+      country: string;
+      asname: string;
+      region: string;
+      isCloud: boolean;
+      isProxy: boolean;
+      reverse: string;
+      lastUpdated: string;
+    } | null;
+    whois: {
+      registrar: string;
+      creationDate: string;
+      expirationDate: string;
+      nameServers: string[];
+      emails: string[];
+    } | null;
+    recentChanges: {
+      changeType: number;
+      fieldChanged: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }[];
+    sharedInfra: { host: string }[];
+  } | null> {
     const target = await this.scanRepository.getTargetBaseInfo(targetId, tenantId);
 
     if (!target) return null;
@@ -188,30 +280,37 @@ export class ScanService {
   async getScanHostsForDelta(scanId: number, tenantId: number): Promise<RadarReport> {
     const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId, tenantId);
 
-    const hosts = rawTargets.map((row) => {
-      const open_ports = row.open_ports_raw
-        ? typeof row.open_ports_raw === "string"
-          ? JSON.parse(row.open_ports_raw)
-          : row.open_ports_raw
-        : [];
+    // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
+    // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
+    const hosts: Partial<FrontendAnalyzedTarget>[] = rawTargets
+      .filter((row): row is NonNullable<typeof row> => Boolean(row)) // Limpia elementos null/undefined si los hubiera
+      .map((row): Partial<FrontendAnalyzedTarget> => {
+        // Parseo seguro de open_ports
+        const openPorts: OpenPort[] = row.open_ports_raw
+          ? typeof row.open_ports_raw === "string"
+            ? JSON.parse(row.open_ports_raw)
+            : row.open_ports_raw
+          : [];
 
-      const httpStack = row.http_stack_raw
-        ? typeof row.http_stack_raw === "string"
-          ? JSON.parse(row.http_stack_raw)
-          : row.http_stack_raw
-        : [];
+        // Parseo seguro de http_stack
+        const httpStack = row.http_stack_raw
+          ? typeof row.http_stack_raw === "string"
+            ? JSON.parse(row.http_stack_raw)
+            : row.http_stack_raw
+          : [];
 
-      return {
-        id: row.id || row.target_id,
-        scanId: row.scanId,
-        status: row.status ? row.status.toLowerCase() : "idle",
-        target: row.target,
-        ip: row.ip,
-        priority: row.priority,
-        webserver: row.webserver || "Desconocido",
-        open_ports: JSON.parse(row.open_ports_raw) || open_ports,
-        http_intel: [
-          {
+        return {
+          id: row.id as number,
+          scanId: row.scanId as number,
+          status: (row.status as string) ? (row.status.toLowerCase() as string) : "idle",
+          host: row.target as string,
+          ip: row.ip as string,
+          url: (row.url as string) || (row.target as string),
+          priority: row.priority as number,
+          webserver: (row.webserver as string) || "Desconocido",
+          open_ports: openPorts, // Usa la constante ya parseada arriba
+          // Estructura de HttpIntel
+          http_intel: {
             protocol: 1,
             status: 200,
             security: {
@@ -219,23 +318,21 @@ export class ScanService {
               csp: Boolean(row.csp),
               xfo: Boolean(row.xfo),
               nosniff: Boolean(row.nosniff),
-              "strict-transport-security": Boolean(row.hsts),
-              "content-security-policy": Boolean(row.csp),
-              "x-frame-options": Boolean(row.xfo),
-              "x-content-type-options": Boolean(row.nosniff),
             },
-            server: row.webserver || "Unknown",
-            poweredBy: httpStack[0]?.name || null,
+            server: (row.webserver as string) || "Unknown",
+            poweredBy: (httpStack[0]?.name as string) || null,
             attempts: [],
             error: null,
+            cookies: false,
+            // cookies: Boolean(row.cookies),
           },
-        ],
-      };
-    });
+          http_stack: httpStack as Technology[],
+        };
+      });
 
     return {
       scanId,
-      createdAt: "",
+      createdAt: new Date().toISOString(),
       totalHosts: hosts.length,
       hosts,
     };

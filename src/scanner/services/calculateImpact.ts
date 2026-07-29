@@ -1,19 +1,19 @@
 import { criticalKeywords, SENSORS } from "../../const";
 import type { AnalyzedTarget } from "../../types";
 
-export function scoreImpact(item: AnalyzedTarget) {
+export function scoreImpact(item: AnalyzedTarget): number {
   let score = 0;
   console.log("SCORE IMPACT ITEM", item);
   let host = item.host.toLowerCase();
 
   // 1. Clonamos los arrays y los ordenamos por longitud de mayor a menor.
   // Esto garantiza que "gitlab" se evalúe ANTES que "git", y "dbadmin" ANTES que "admin".
-  const tier1Sorted = [...criticalKeywords.tier1].sort((a, b) => b.length - a.length);
-  const tier2Sorted = [...criticalKeywords.tier2].sort((a, b) => b.length - a.length);
-  const tier3Sorted = [...criticalKeywords.tier3].sort((a, b) => b.length - a.length);
+  const tier1Sorted = [...criticalKeywords.tier1].sort((a, b): number => b.length - a.length);
+  const tier2Sorted = [...criticalKeywords.tier2].sort((a, b): number => b.length - a.length);
+  const tier3Sorted = [...criticalKeywords.tier3].sort((a, b): number => b.length - a.length);
 
   // Procesar Tier 1 (50 pts)
-  tier1Sorted.forEach((k) => {
+  tier1Sorted.forEach((k): void => {
     if (host.includes(k)) {
       score += 50;
       host = host.replace(k, "___");
@@ -21,7 +21,7 @@ export function scoreImpact(item: AnalyzedTarget) {
   });
 
   // Procesar Tier 2 (30 pts)
-  tier2Sorted.forEach((k) => {
+  tier2Sorted.forEach((k): void => {
     if (host.includes(k)) {
       score += 30;
       host = host.replace(k, "___");
@@ -29,7 +29,7 @@ export function scoreImpact(item: AnalyzedTarget) {
   });
 
   // Procesar Tier 3 (10 pts)
-  tier3Sorted.forEach((k) => {
+  tier3Sorted.forEach((k): void => {
     if (host.includes(k)) {
       score += 10;
       host = host.replace(k, "___");
@@ -43,7 +43,7 @@ export function scoreImpact(item: AnalyzedTarget) {
 
   // Bonus por stack PHP
   const isPhp = item.http_stack?.some(
-    (s) =>
+    (s): boolean =>
       s.name.toLowerCase().includes("php") || (s.name === "Cookies" && s.version === "PHPSESSID"),
   );
   if (isPhp) score += 15;

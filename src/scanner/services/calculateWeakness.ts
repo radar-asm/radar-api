@@ -20,7 +20,7 @@ export function fingerprintServer(server: string | null): Fingerprint {
   return { product: "unknown", version: null, server: s };
 }
 
-export function scoreWeakness(item: AnalyzedTarget) {
+export function scoreWeakness(item: AnalyzedTarget): number {
   let score = 0;
 
   const sec = item.http_intel?.security || {};

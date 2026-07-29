@@ -1,8 +1,8 @@
 import type { AnalyzedTarget } from "../../types";
 
-export function scoreExposure(item: AnalyzedTarget) {
+export function scoreExposure(item: AnalyzedTarget): number {
   let score = 0;
-  const ports = item.open_ports?.map((p) => p.port) || [];
+  const ports = item.open_ports?.map((p): number => p.port) || [];
   if (ports.length === 0) return 0;
 
   const categories = [
@@ -13,8 +13,8 @@ export function scoreExposure(item: AnalyzedTarget) {
   ];
 
   // 1. Procesar Categorías (Con acumulación limitada)
-  categories.forEach((cat) => {
-    const matches = ports.filter((p) => cat.list.includes(p));
+  categories.forEach((cat): void => {
+    const matches = ports.filter((p): boolean => cat.list.includes(p));
     if (matches.length > 0) {
       // El primero suma el "base" (ej. 40), los demás suman el "extra"
       score += cat.base + (matches.length - 1) * cat.extra;
@@ -25,8 +25,8 @@ export function scoreExposure(item: AnalyzedTarget) {
   if (ports.includes(80) || ports.includes(443)) score += 10;
 
   // Sumar por puertos desconocidos (Puntaje por 'ruido')
-  const allKnown = categories.flatMap((c) => c.list).concat([80, 443]);
-  const unknownPorts = ports.filter((p) => !allKnown.includes(p));
+  const allKnown = categories.flatMap((c): number[] => c.list).concat([80, 443]);
+  const unknownPorts = ports.filter((p): boolean => !allKnown.includes(p));
   score += unknownPorts.length * 2; // Cada puerto raro suma un poquito
 
   // 4. Multiplicador de superficie

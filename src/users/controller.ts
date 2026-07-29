@@ -116,7 +116,7 @@ export class UserController {
     }
   };
 
-  async getUserById(req: Request) {
+  async getUserById(req: Request): Promise<Response> {
     const urlObj = new URL(req.url);
     const userId: string | null = urlObj.searchParams.get("userId");
     if (!userId) {
@@ -128,7 +128,8 @@ export class UserController {
       return Response.json({ status: 200, body: user });
     } catch (e) {
       /* handle error */
-      throw new Error();
+      console.error("[UserController.getUserById] Error:", e);
+      return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   }
 }

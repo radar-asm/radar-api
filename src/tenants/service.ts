@@ -1,12 +1,12 @@
 // src/tenants/service.ts
-import type { GrantedRole, TenantType } from "../types";
+import type { GrantedRole, TenantRow, TenantType } from "../types";
 import { SQLiteTenantRepository } from "./repository";
 
 export class TenantService {
   constructor(private tenantRepository: SQLiteTenantRepository) {}
 
   // Busca el tenant completo (lo usás en el login para sacar el plan_tier)
-  async getTenantById(tenantId: number) {
+  async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     return await this.tenantRepository.getTenantById(tenantId);
   }
 

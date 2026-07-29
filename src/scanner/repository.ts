@@ -1,12 +1,12 @@
 import { Database } from "bun:sqlite";
-import type { ASNIntel } from "../types";
+import type { ASNIntel, AnalyzedTarget } from "../types";
 
 export class SQLiteScanRepository {
   constructor(private db: Database) {}
 
   async saveUpdateByWebhook(
     scanId: number | bigint,
-    target: any, // Aquí pasas el 'scoringTarget' ya normalizado (garantiza target.host)
+    target: AnalyzedTarget, // Aquí pasas el 'scoringTarget' ya normalizado (garantiza target.host)
     priority: number,
     appStatus: number,
     isServerTrustful: boolean,
@@ -37,7 +37,7 @@ export class SQLiteScanRepository {
 
     // 2. EJECUTAR TRANSACCIÓN DE PERSISTENCIA MULTICAPA (Inmune a bloqueos con WAL)
     try {
-      const transaction = this.db.transaction(() => {
+      const transaction = this.db.transaction((): void => {
         // A. Actualizar datos base del Target (Fase 2 y 3 fusionadas)
         const updateTargetQuery = `
         UPDATE targets 
@@ -133,7 +133,10 @@ export class SQLiteScanRepository {
     }
   }
 
-  async findLastScanByTarget(target: string | null | undefined, tenantId: number) {
+  async findLastScanByTarget(
+    target: string | null | undefined,
+    tenantId: number,
+  ): Promise<{ scanId: number; targetRoot: string; createdAt: string } | null> {
     const query = `
     SELECT id as scanId, target_root as targetRoot, created_at as createdAt
     FROM scans 
@@ -157,7 +160,26 @@ export class SQLiteScanRepository {
     } | null;
   }
 
-  async findTargetsByScanId(scanId: number, tenantId: number) {
+  async findTargetsByScanId(
+    scanId: number,
+    tenantId: number,
+  ): Promise<
+    {
+      targetId: number;
+      scanId: number;
+      status: string;
+      host: string;
+      ip: string;
+      priority: number;
+      webserver: string;
+      statusCode: number;
+      cdn: number;
+      hsts: number;
+      csp: number;
+      xfo: number;
+      nosniff: number;
+    }[]
+  > {
     const sql = `
       SELECT 
         t.id as targetId,
@@ -171,10 +193,44 @@ export class SQLiteScanRepository {
       ORDER BY t.priority DESC, t.host ASC;
     `;
 
-    return this.db.query(sql).all({ $scanId: scanId, $tenantId: tenantId }) as Array<any>;
+    return this.db.query(sql).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
+      targetId: number;
+      scanId: number;
+      status: string;
+      host: string;
+      ip: string;
+      priority: number;
+      webserver: string;
+      statusCode: number;
+      cdn: number;
+      hsts: number;
+      csp: number;
+      xfo: number;
+      nosniff: number;
+    }>;
   }
 
-  async findTargetsMetadataByScanId(scanId: number, tenantId: number): Promise<any[]> {
+  async findTargetsMetadataByScanId(
+    scanId: number,
+    tenantId: number,
+  ): Promise<
+    {
+      id: number;
+      scanId: number;
+      target: string;
+      ip: string;
+      status: string;
+      priority: number;
+      webserver: string;
+      hsts: boolean;
+      csp: boolean;
+      xfo: boolean;
+      nosniff: boolean;
+      open_ports_raw: string;
+      http_stack_raw: string;
+      url: string | null;
+    }[]
+  > {
     const query = `
         SELECT 
           t.id as id,
@@ -187,7 +243,22 @@ export class SQLiteScanRepository {
         WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
     `;
 
-    return this.db.query(query).all({ $scanId: scanId, $tenantId: tenantId }) as any[];
+    return this.db.query(query).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
+      id: number;
+      scanId: number;
+      url: string;
+      target: string;
+      ip: string;
+      status: string;
+      priority: number;
+      webserver: string;
+      hsts: boolean;
+      csp: boolean;
+      xfo: boolean;
+      nosniff: boolean;
+      open_ports_raw: string;
+      http_stack_raw: string;
+    }>;
   }
 
   async countAssetsInPreviousScan(
@@ -228,7 +299,7 @@ export class SQLiteScanRepository {
       GROUP BY t.ip
     `;
     const rows = this.db.prepare(query).all(scanId) as { ip: string }[];
-    return rows.map((row) => row.ip);
+    return rows.map((row): string => row.ip);
   }
 
   async propagateIpIntelligence(scanId: number, ip: string, data: ASNIntel): Promise<void> {
@@ -242,8 +313,8 @@ export class SQLiteScanRepository {
     const country = data.country || null;
     const asname = data.asname || null;
     const region = data.regionName || null;
-    const isCloud = data.hosting === true || (data as any).isCloud === true ? 1 : 0;
-    const isProxy = (data as any).proxy === true ? 1 : 0;
+    const isCloud = data.hosting === true || data.isCloud === true ? 1 : 0;
+    const isProxy = data.proxy === true ? 1 : 0;
     const reverse = data.reverse || null;
 
     if (exists) {
@@ -311,7 +382,19 @@ export class SQLiteScanRepository {
     this.db.prepare(sql).run(scanId, host, numericType, field, oldVal, newVal);
   }
 
-  async getChangesByScanId(scanId: number, tenantId: number): Promise<any[]> {
+  async getChangesByScanId(
+    scanId: number,
+    tenantId: number,
+  ): Promise<
+    {
+      host: string;
+      changeType: number;
+      field: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }[]
+  > {
     const query = `
         SELECT sc.host, sc.change_type as changeType, sc.field_changed as field, sc.old_value as oldValue, sc.new_value as newValue, sc.created_at as createdAt
         FROM scan_changes sc
@@ -319,10 +402,20 @@ export class SQLiteScanRepository {
         WHERE sc.scan_id = ? AND s.tenant_id = ?
         ORDER BY sc.id ASC
     `;
-    return this.db.prepare(query).all(scanId, tenantId) as any[];
+    return this.db.prepare(query).all(scanId, tenantId) as Array<{
+      host: string;
+      changeType: number;
+      field: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }>;
   }
 
-  async getRecentScansHistory(tenantId: number, limit: number = 5): Promise<any[]> {
+  async getRecentScansHistory(
+    tenantId: number,
+    limit: number = 5,
+  ): Promise<{ id: number; createdAt: string; added: number; removed: number; mutated: number }[]> {
     const query = `
       SELECT 
         s.id,
@@ -338,10 +431,34 @@ export class SQLiteScanRepository {
       LIMIT $limit;
     `;
 
-    return this.db.query(query).all({ $tenantId: tenantId, $limit: limit }) as any[];
+    return this.db.query(query).all({ $tenantId: tenantId, $limit: limit }) as {
+      id: number;
+      createdAt: string;
+      added: number;
+      removed: number;
+      mutated: number;
+    }[];
   }
 
-  async getTargetBaseInfo(targetId: number, tenantId: number) {
+  async getTargetBaseInfo(
+    targetId: number,
+    tenantId: number,
+  ): Promise<{
+    id: number;
+    host: string;
+    ip: string;
+    title: string;
+    statusCode: number;
+    webserver: string;
+    appStatus: number;
+    priority: number;
+    cdn: boolean;
+    rootDomain: string;
+    hsts: boolean;
+    csp: boolean;
+    xfo: boolean;
+    nosniff: boolean;
+  }> {
     const sql = `
       SELECT 
         t.id, t.host, t.ip, t.title, t.status_code as statusCode, t.webserver,
@@ -351,31 +468,88 @@ export class SQLiteScanRepository {
       INNER JOIN scans s ON t.scan_id = s.id
       WHERE t.id = $targetId AND s.tenant_id = $tenantId;
     `;
-    return this.db.query(sql).get({ $targetId: targetId, $tenantId: tenantId }) as any;
+    return this.db.query(sql).get({ $targetId: targetId, $tenantId: tenantId }) as {
+      id: number;
+      host: string;
+      ip: string;
+      title: string;
+      statusCode: number;
+      webserver: string;
+      appStatus: number;
+      priority: number;
+      cdn: boolean;
+      rootDomain: string;
+      hsts: boolean;
+      csp: boolean;
+      xfo: boolean;
+      nosniff: boolean;
+    };
   }
 
-  async getPortsByTarget(targetId: number) {
+  async getPortsByTarget(targetId: number): Promise<
+    Array<{
+      port: number;
+      service: string;
+      version: string | null;
+      protocol: number;
+      transport: number;
+    }>
+  > {
     const sql = `
       SELECT port, service, version, protocol, transport
       FROM ports
       WHERE target_id = $targetId
       ORDER BY port ASC;
     `;
-    return this.db.query(sql).all({ $targetId: targetId }) as any[];
+    return this.db.query(sql).all({ $targetId: targetId }) as {
+      port: number;
+      service: string;
+      version: string | null;
+      protocol: number;
+      transport: number;
+    }[];
   }
 
-  async getHttpStackByTarget(targetId: number) {
+  async getHttpStackByTarget(targetId: number): Promise<
+    Array<{
+      port: number;
+      service: string;
+      version: string | null;
+      protocol: number;
+      transport: number;
+    }>
+  > {
     const sql = `
       SELECT name, version
       FROM http_stack
       WHERE target_id = $targetId
       ORDER BY name ASC;
     `;
-    return this.db.query(sql).all({ $targetId: targetId }) as any[];
+    return this.db.query(sql).all({ $targetId: targetId }) as {
+      port: number;
+      service: string;
+      version: string | null;
+      protocol: number;
+      transport: number;
+    }[];
   }
 
   // 🟢 Aislado por TenantId: Evita que Pepe vea OSINT de infraestructura descubierto por María
-  async getInfraByIp(ip: string, tenantId: number) {
+  async getInfraByIp(
+    ip: string,
+    tenantId: number,
+  ): Promise<{
+    asn: string;
+    asnOwner: string;
+    org: string;
+    country: string;
+    asname: string;
+    region: string;
+    isCloud: boolean;
+    isProxy: boolean;
+    reverse: string;
+    lastUpdated: string;
+  }> {
     const sql = `
       SELECT 
         i.asn, i.asn_owner as asnOwner, i.org, i.country, i.asname, i.region,
@@ -385,11 +559,31 @@ export class SQLiteScanRepository {
       WHERE i.ip = $ip AND s.tenant_id = $tenantId
       ORDER BY i.last_updated DESC LIMIT 1;
     `;
-    return this.db.query(sql).get({ $ip: ip, $tenantId: tenantId }) as any;
+    return this.db.query(sql).get({ $ip: ip, $tenantId: tenantId }) as {
+      asn: string;
+      asnOwner: string;
+      org: string;
+      country: string;
+      asname: string;
+      region: string;
+      isCloud: boolean;
+      isProxy: boolean;
+      reverse: string;
+      lastUpdated: string;
+    };
   }
 
   // 🟢 Aislado por TenantId: Protege los datos WHOIS para que pertenezcan solo al flujo legítimo
-  async getWhoisByRootDomain(rootDomain: string, tenantId: number) {
+  async getWhoisByRootDomain(
+    rootDomain: string,
+    tenantId: number,
+  ): Promise<{
+    registrar: string;
+    creationDate: string;
+    expirationDate: string;
+    nameServers: string[];
+    emails: string[];
+  }> {
     const sql = `
       SELECT w.registrar, w.creationDate, w.expirationDate, w.nameServers, w.emails
       FROM whois_data w
@@ -398,10 +592,28 @@ export class SQLiteScanRepository {
       WHERE w.root_domain = $rootDomain AND s.tenant_id = $tenantId 
       LIMIT 1;
     `;
-    return this.db.query(sql).get({ $rootDomain: rootDomain, $tenantId: tenantId }) as any;
+    return this.db.query(sql).get({ $rootDomain: rootDomain, $tenantId: tenantId }) as {
+      registrar: string;
+      creationDate: string;
+      expirationDate: string;
+      nameServers: string[];
+      emails: string[];
+    };
   }
 
-  async getRecentChangesByHost(host: string, tenantId: number, limit: number = 5) {
+  async getRecentChangesByHost(
+    host: string,
+    tenantId: number,
+    limit: number = 5,
+  ): Promise<
+    Array<{
+      changeType: number;
+      fieldChanged: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }>
+  > {
     const sql = `
       SELECT 
         sc.change_type as changeType, 
@@ -435,7 +647,7 @@ export class SQLiteScanRepository {
     currentTargetId: number,
     tenantId: number,
     limit: number = 10,
-  ) {
+  ): Promise<Array<{ host: string }>> {
     const sql = `
       SELECT t.host
       FROM targets t
@@ -451,7 +663,9 @@ export class SQLiteScanRepository {
       $currentTargetId: currentTargetId,
       $tenantId: tenantId,
       $limit: limit,
-    }) as any[];
+    }) as {
+      host: string;
+    }[];
   }
 
   async createScan(tenantId: number, organizationId: number, targetRoot: string): Promise<number> {

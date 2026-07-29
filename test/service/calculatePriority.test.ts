@@ -1,12 +1,13 @@
 import { expect, test, describe } from "bun:test";
-import { calculatePriority } from "../../src/core/services/calculatePriority";
-import { SENSORS, CDN_PROVIDERS } from "../../src/shared/utils/const";
-import type { AnalyzedTarget } from "../../src/core/entities/types";
+import { calculatePriority } from '../../src/scanner/services/calculatePriority';
+import { CDN_PROVIDERS, SENSORS } from '../../src/const';
+import type { AnalyzedTarget } from '../../src/types';
+
 
 describe("Stress Test: Orchestrator Priority Logic", () => {
 
   test("1. El Fantasma: IP 0.0.0.0 debe ser LOW", () => {
-    const target = { ip: "0.0.0.0", host: "dead.com", open_ports: [] }as unknown as AnalyzedTarget;
+    const target = { ip: "0.0.0.0", host: "dead.com", open_ports: [] } as unknown as AnalyzedTarget;
     expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
   });
 
@@ -30,7 +31,7 @@ describe("Stress Test: Orchestrator Priority Logic", () => {
       open_ports: [{ port: 80 }, { port: 443 }], // Exposure: 10
       cdn: CDN_PROVIDERS.CLOUDFLARE, // Weakness: -15
       infra_type: SENSORS.INFRA_TYPE.CLOUD,
-    } as  unknown as AnalyzedTarget;
+    } as unknown as AnalyzedTarget;
     // Debería ser LOW o MEDIUM. Si da HIGH, tenemos inflación.
     expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
   });
@@ -48,7 +49,7 @@ describe("Stress Test: Orchestrator Priority Logic", () => {
 
   test("5. El 'Shadow IT': Puerto DevOps (8080) sin CDN", () => {
     const target = {
-      host: "marketing-tool.com", 
+      host: "marketing-tool.com",
       open_ports: [{ port: 8080 }], // Exposure: 25
       cdn: CDN_PROVIDERS.NONE, // Weakness: +15
       infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED, // Impact: +20

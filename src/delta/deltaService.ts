@@ -41,7 +41,7 @@ export class DeltaEngineService {
         .query("SELECT host FROM targets WHERE scan_id = ?")
         .all(currentScanId) as { host: string }[];
 
-      const tx = this.scanRepository["db"].transaction(() => {
+      const tx = this.scanRepository["db"].transaction((): void => {
         const stmt = this.scanRepository["db"].prepare(
           "INSERT INTO scan_changes (scan_id, host, change_type, field_changed, old_value, new_value) VALUES (?, ?, 1, NULL, NULL, NULL)",
         );
@@ -55,27 +55,28 @@ export class DeltaEngineService {
 
     const prevScanId = prevScan.id;
 
-    const currentMap = new Map<string, any>();
-    const prevMap = new Map<string, any>();
+    const currentMap = new Map<string, Record<string, unknown>>();
+    const prevMap = new Map<string, Record<string, unknown>>();
 
     // Forzamos la lectura explícita de campos para evitar descalces por SELECT *
     const targetFields = ["host", "ip", "status_code", "webserver", "app_status", "title"];
     const queryStr = `SELECT ${targetFields.join(", ")} FROM targets WHERE scan_id = ?`;
 
-    (this.scanRepository["db"].query(queryStr).all(currentScanId) as any[]).forEach((t) =>
-      currentMap.set(t.host, t),
+    (this.scanRepository["db"].query(queryStr).all(currentScanId) as { host: string }[]).forEach(
+      (t): Map<string, Record<string, unknown>> => currentMap.set(t.host, t),
     );
 
-    (this.scanRepository["db"].query(queryStr).all(prevScanId) as any[]).forEach((t) =>
-      prevMap.set(t.host, t),
+    (this.scanRepository["db"].query(queryStr).all(prevScanId) as { host: string }[]).forEach(
+      (t): Map<string, Record<string, unknown>> => prevMap.set(t.host, t),
     );
 
     const criticalFields = ["ip", "status_code", "webserver", "app_status", "title"];
 
-    const tx = this.scanRepository["db"].transaction(() => {
+    const tx = this.scanRepository["db"].transaction((): void => {
       // ANALISIS: Altas y Mutaciones
+      const emptyTarget: Record<string, unknown> = {};
       for (const [host, currentTarget] of currentMap.entries()) {
-        const prevTarget = prevMap.get(host);
+        const prevTarget = prevMap.get(host) || emptyTarget;
 
         // CASO A: El host no existía en absoluto -> HOST_ADDED (1)
         if (!prevTarget) {
@@ -132,33 +133,57 @@ export class DeltaEngineService {
 
   async getFilteredChanges(
     currentId: number,
-    previousId: number | undefined,
+    _previousId: number | undefined,
     filters?: DeltaFilters,
-  ) {
+  ): Promise<
+    Array<{
+      host: string;
+      changeType: number;
+      field: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }>
+  > {
     let query = `
     SELECT host, change_type as changeType, field_changed as field, old_value as oldValue, new_value as newValue, created_at as createdAt
     FROM scan_changes
     WHERE scan_id = ?
   `;
-    const params: any[] = [currentId];
+    const params: Array<number | string> = [currentId];
 
     if (filters) {
       if (filters.app_status && filters.app_status.length > 0) {
-        query += ` AND (field_changed = 'app_status' AND new_value IN (${filters.app_status.map(() => "?").join(",")}))`;
+        query += ` AND (field_changed = 'app_status' AND new_value IN (${filters.app_status.map((): string => "?").join(",")}))`;
         params.push(...filters.app_status.map(String));
       }
 
       if (filters.webservers && filters.webservers.length > 0) {
-        query += ` AND (field_changed = 'webserver' AND new_value IN (${filters.webservers.map(() => "?").join(",")}))`;
-        params.push(...filters.webservers);
+        query += ` AND (field_changed = 'webserver' AND new_value IN (${filters.webservers.map((): string => "?").join(",")}))`;
+        params.push(...filters.webservers.map(String));
       }
     }
 
     query += " ORDER BY id ASC";
 
-    return this.scanRepository["db"].prepare(query).all(...params);
+    return this.scanRepository["db"].prepare(query).all(...params) as Array<{
+      host: string;
+      changeType: number;
+      field: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }>;
   }
-  async getLastsChanges(tenantId: number) {
+  async getLastsChanges(tenantId: number): Promise<
+    Array<{
+      id: number;
+      createdAt: string;
+      added: number;
+      removed: number;
+      mutated: number;
+    }>
+  > {
     const res = await this.scanRepository.getRecentScansHistory(tenantId);
     return res;
   }

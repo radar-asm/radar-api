@@ -46,7 +46,7 @@ export class OrganizationController {
     }
   }
 
-  async validateOrg(req: Request, baseContext: AuthContext | undefined) {
+  async validateOrg(req: Request, baseContext: AuthContext | undefined): Promise<Response> {
     if (!baseContext) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
@@ -96,11 +96,12 @@ export class OrganizationController {
         { status: 400 },
       );
     } catch (e) {
+      console.error("[OrganizationController.validateOrg] Error:", e);
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   }
 
-  async updateMember(req: Request, baseContext: AuthContext | undefined) {
+  async updateMember(req: Request, baseContext: AuthContext | undefined): Promise<Response> {
     const allowedRoles: GrantedRole[] = ["internal_owner", "external_auditor", "viewer", "banned"];
 
     try {
@@ -147,12 +148,12 @@ export class OrganizationController {
 
       return Response.json({ body: updated }, { status: 200 });
     } catch (e) {
-      console.error(e);
+      console.error("[OrganizationController.updateMember] Error:", e);
       return Response.json({ error: "Algo salió mal" }, { status: 500 });
     }
   }
 
-  async getAllMembers(req: Request, baseContext: AuthContext | undefined) {
+  async getAllMembers(req: Request, baseContext: AuthContext | undefined): Promise<Response> {
     if (!baseContext) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
@@ -170,7 +171,7 @@ export class OrganizationController {
       const members = await this.service.getMembers(context.orgId, context.tenantId);
       return Response.json({ members }, { status: 200 });
     } catch (e) {
-      console.error(e);
+      console.error("[OrganizationController.getAllMembers] Error:", e);
       return Response.json({ error: "Algo salió mal" }, { status: 500 });
     }
   }

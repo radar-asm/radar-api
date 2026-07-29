@@ -7,12 +7,12 @@ export function refineInfraExposure(target: AnalyzedTarget): AnalyzedTarget {
 
   // 1. SEÑALES DE ORIGIN (Certeza absoluta)
   // Si Nmap encontró servicios de administración o DB expuestos
-  const hasInfraPorts = openPorts.some((p) =>
+  const hasInfraPorts = openPorts.some((p): boolean =>
     [21, 22, 25, 110, 143, 3000, 3306, 5432, 5060, 8080, 8443].includes(p.port),
   );
 
   // Si el server reporta ser un software crudo sin intermediarios
-  const isRawServer = ["apache", "nginx", "lighttpd", "litespeed"].some((s) =>
+  const isRawServer = ["apache", "nginx", "lighttpd", "litespeed"].some((s): boolean =>
     serverHeader.includes(s),
   );
 

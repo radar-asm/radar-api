@@ -1,5 +1,7 @@
 // src/shared/utils/domain.ts
 
+
+// i need to immprove this function to handle more complex cases like subdomains and country code TLDs
 export function extractRootDomain(email: string): string {
   const partdomain = email.split("@")
   if (!partdomain||!partdomain[1]) {

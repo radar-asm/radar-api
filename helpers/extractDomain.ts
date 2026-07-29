@@ -4,10 +4,10 @@
 // i need to immprove this function to handle more complex cases like subdomains and country code TLDs
 export function extractRootDomain(email: string): string {
   const partdomain = email.split("@")
-  if (!partdomain||!partdomain[1]) {
+  if (!partdomain || !partdomain[1]) {
     throw new Error("Bad Email format")
   }
-  const domain= partdomain[1].toLowerCase().trim();
+  const domain = partdomain[1].toLowerCase().trim();
   const parts = domain.split(".");
 
   // 1. Caso estándar global: empresa.com, radar.net (longitud 2)
@@ -24,6 +24,9 @@ export function extractRootDomain(email: string): string {
     const latamSufixes = ["ar", "cl", "mx", "br", "uy", "co"];
     const corporateTypes = ["com", "org", "net", "gov", "gob", "edu"];
 
+    if (!lastPart || !penaltyPart) {
+      throw new Error("Bad Email format")
+    }
     // ¿Termina en algo tipo .com.ar, .com.mx, .org.br?
     if (latamSufixes.includes(lastPart) && corporateTypes.includes(penaltyPart)) {
       // Nos quedamos con los últimos 3 bloques: "banco.com.ar"

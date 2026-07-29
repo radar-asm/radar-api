@@ -9,7 +9,7 @@ const router = orchestratorRouter()
 
 
 
-apiEvents.on("radar_event", async (data) => {
+apiEvents.on("radar_event", async (data): Promise<void> => {
   const payload = JSON.stringify(data);
   for (const controller of openConnections) {
     try {

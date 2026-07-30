@@ -14,16 +14,10 @@ export function createOrganizationRouter(): Router {
     if (errorResponse || !context) {
       return errorResponse || Response.json({ error: "No autorizado" }, { status: 401 });
     }
-
-    // Se ejecuta el middleware tipado
     const result = await ownerRoleMiddleware(req, context);
-
-    // TypeScript sabe que si 'errorResponse' existe, 'result.errorResponse' es de tipo Response
     if (result.errorResponse) {
       return result.errorResponse;
     }
-
-    // Acá TypeScript SABE con 100% de certeza que result.newContext es OrgAuthContext
     return orgController.validateOrg(req, result.newContext);
   });
 
@@ -32,17 +26,23 @@ export function createOrganizationRouter(): Router {
     if (errorResponse || !context) {
       return errorResponse || Response.json({ error: "No autorizado" }, { status: 401 });
     }
-
-    // Se ejecuta el middleware tipado
     const result = await ownerRoleMiddleware(req, context);
-
-    // TypeScript sabe que si 'errorResponse' existe, 'result.errorResponse' es de tipo Response
     if (result.errorResponse) {
       return result.errorResponse;
     }
-
-    // Acá TypeScript SABE con 100% de certeza que result.newContext es OrgAuthContext
     return orgController.updateMember(req, result.newContext);
+  });
+  
+  router.get("/api/org/members", async (req: Request): Promise<Response> => {
+    const { context, errorResponse } = await requireAuth(req);
+    if (errorResponse || !context) {
+      return errorResponse || Response.json({ error: "No autorizado" }, { status: 401 });
+    }
+    const result = await ownerRoleMiddleware(req, context);
+    if (result.errorResponse) {
+      return result.errorResponse;
+    }
+    return orgController.getAllMembers(req, result.newContext);
   });
   return router;
 }

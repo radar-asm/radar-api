@@ -4,6 +4,7 @@ import type {
   ASNIntel,
   AnalyzedTarget,
   FrontendAnalyzedTarget,
+  HttpIntel,
   OpenPort,
   RadarReport,
   SavedAnalyzedTarget,
@@ -68,8 +69,8 @@ export class ScanService {
         ip: string;
         priority: number;
         webserver: string;
-        open_ports: any[];
-        http_intel: any;
+        open_ports: OpenPort[];
+        http_intel: HttpIntel;
       } => {
         return {
           id: row.id as number,
@@ -87,8 +88,9 @@ export class ScanService {
               hsts: Boolean(row.hsts),
               csp: Boolean(row.csp),
               xfo: Boolean(row.xfo),
-              nosniff: Boolean(row.nosniff),
+              nosniff: Boolean(row.nosniff),         
             },
+            cookies: false,
             server: (row.webserver as string) || "Unknown",
             poweredBy: (JSON.parse(row.http_stack_raw)[0]?.name as string) || null,
             attempts: [
@@ -139,7 +141,6 @@ export class ScanService {
       "-e",
       "IS_DOCKER=false",
       // "-v",
-      // "radar-api_radar_data:/app/data",
       "--entrypoint",
       "bun",
       "chmod351/radar:latest",

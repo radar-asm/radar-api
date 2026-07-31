@@ -1,11 +1,11 @@
-import { requireAuth } from "../../middlewares/permision";
+import type { AuthContext } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
 
 export class DeltaController {
-  constructor(private deltaService: DeltaEngineService) {}
-  getCustomDelta = async (req: Request): Promise<Response> => {
+  constructor(private deltaService: DeltaEngineService) { }
+  getCustomDelta = async (req: Request, _context?: AuthContext): Promise<Response> => {
     try {
       const body: unknown = await req.json();
 
@@ -36,13 +36,9 @@ export class DeltaController {
     }
   };
 
-  getHistoricDelta = async (req: Request): Promise<Response> => {
+  getHistoricDelta = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
-      // 🟢 Extraemos los parámetros de la URL de Bun/Fetch nativo
-      const context = await requireAuth(req);
-
-      // Validamos que exista el parámetro
-      const tenantId = Number(context.context?.tenantId);
+      const tenantId = context.tenantId;
       const url = new URL(req.url);
       const domain = url.searchParams.get("domain")?.trim();
 

@@ -3,12 +3,13 @@ import type { TenantType } from "../types";
 import { type UserService } from "./service";
 import { SignJWT } from "jose";
 import { JWT_SECRET } from "../auth";
+import { isEmail } from 'validator';
 
 export class UserController {
   constructor(
     private userService: UserService,
     private emailService: EmailService,
-  ) {}
+  ) { }
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
@@ -20,6 +21,15 @@ export class UserController {
 
     if (!body.password || !body.email || !body.tenantType) {
       return Response.json({ error: "Missing Required Fields" }, { status: 400 });
+    }
+    if (!isEmail(body.email)) {
+      return Response.json({ error: "Invalid email format" }, { status: 400 });
+    }
+    if (body.password.length < 8) {
+      return Response.json({ error: "Password must be at least 8 characters long" }, { status: 400 });
+    }
+    if (body.tenantType !== "company_internal" && body.tenantType !== "mssp_auditor") {
+      return Response.json({ error: "Invalid tenantType" }, { status: 400 });
     }
 
     const cleanEmail = body.email.trim().toLowerCase();

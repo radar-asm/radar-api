@@ -1,15 +1,15 @@
-import { requireAuth } from "../../middlewares/permision";
 import { userController } from "../composition/container";
 import { Router } from "../composition/router";
 
 export function createUserRouter(): Router {
   const router = new Router();
 
-  router.get("/api/user", async (req): Promise<Response> => {
-    const auth = await requireAuth(req);
-    if (auth.errorResponse) return auth.errorResponse;
-    return userController.getUserById(req);
-  });
+  router.get(
+    "/api/user",
+    async (req, context): Promise<Response> => userController.getUserById(req),
+    true,
+  );
+
   // ==========================================
   // 🔓 RUTAS PÚBLICAS
   // ==========================================

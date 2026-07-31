@@ -1,6 +1,5 @@
 import { type ScanService } from "./service";
-import type { RadarWebhookRequest } from "../types";
-import { requireAuth } from "../../middlewares/permision";
+import type { AuthContext, RadarWebhookRequest } from "../types";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
 import { type DeltaEngineService } from "../delta/deltaService";
@@ -13,13 +12,12 @@ export class ScanController {
     private apiEvents: EventEmitter,
     private openConnections: Set<ReadableStreamDefaultController>,
     private orgController: OrganizationController,
-  ) {}
+  ) { }
 
   // POST /api/scan
-  startScan = async (req: Request): Promise<Response> => {
+  startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       // console.info("EMPEZANDO ESCANEO");
-      const { context } = await requireAuth(req);
       const body = (await req.json()) as {
         target?: string;
       };
@@ -51,9 +49,7 @@ export class ScanController {
   };
 
   // GET /api/scan/last
-  getLastScan = async (req: Request): Promise<Response> => {
-    const { context } = await requireAuth(req);
-
+  getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context) {
       return new Response("Bad Request", { status: 400 });
     }
@@ -198,10 +194,9 @@ export class ScanController {
     });
   };
 
-  getHostDetailById = async (req: Request): Promise<Response> => {
+  getHostDetailById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
-    const { context } = await requireAuth(req);
     if (!targetId || !context) {
       return new Response("Bad Request", { status: 400 });
     }
@@ -220,9 +215,8 @@ export class ScanController {
     }
   };
 
-  getScanById = async (req: Request): Promise<Response> => {
+  getScanById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
-    const { context } = await requireAuth(req);
     const scanId = url.searchParams.get("scanId");
     if (!scanId || !context?.tenantId) {
       return new Response("Bad Request", { status: 400 });

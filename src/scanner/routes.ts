@@ -1,45 +1,43 @@
 import { Router } from "../composition/router";
-import { requireAuth } from "../../middlewares/permision";
 import { scanController } from "../composition/container";
 
 export function createScannerRouter(): Router {
   const router = new Router();
 
-  router.get("/api/events", async (req): Promise<Response> => {
-    const auth = await requireAuth(req);
-    if (auth.errorResponse) return auth.errorResponse;
-    return scanController.streamEvents();
-  });
+  router.get(
+    "/api/events",
+    async (req): Promise<Response> => scanController.streamEvents(),
+    true,
+  );
 
   // ==========================================
   // 🔒 RUTAS SCANNER (Autenticado)
   // ==========================================
-  router.post("/api/scan", async (req): Promise<Response> => {
-    const auth = await requireAuth(req);
-    if (auth.errorResponse) return auth.errorResponse;
-    return scanController.startScan(req);
-  });
+  router.post(
+    "/api/scan",
+    async (req, context): Promise<Response> => scanController.startScan(req, context!),
+    true,
+  );
 
-  router.get("/api/scan/last", async (req): Promise<Response> => {
-    const auth = await requireAuth(req);
-    if (auth.errorResponse) return auth.errorResponse;
-    return scanController.getLastScan(req);
-  });
+  router.get(
+    "/api/scan/last",
+    async (req, context): Promise<Response> => scanController.getLastScan(req, context!),
+    true,
+  );
 
-  router.get("/api/scan/host", async (req): Promise<Response> => {
-    const auth = await requireAuth(req);
-    if (auth.errorResponse) return auth.errorResponse;
-    return scanController.getHostDetailById(req);
-  });
+  router.get(
+    "/api/scan/host",
+    async (req, context): Promise<Response> => scanController.getHostDetailById(req, context!),
+    true,
+  );
 
-  router.get("/api/scan", async (req): Promise<Response> => {
-    const auth = await requireAuth(req);
-    if (auth.errorResponse) return auth.errorResponse;
-    return scanController.getScanById(req);
-  });
-  router.post("/api/webhook", async (req): Promise<Response> => {
-    return scanController.handleWebhook(req);
-  });
+  router.get(
+    "/api/scan",
+    async (req, context): Promise<Response> => scanController.getScanById(req, context!),
+    true,
+  );
+
+  router.post("/api/webhook", async (req): Promise<Response> => scanController.handleWebhook(req));
 
   return router;
 }

@@ -1,15 +1,16 @@
 type RateEntry = { count: number; reset: number };
 
-export function createRateLimiter({ windowMs = 60_000, max = 60 } = {}) {
+export function createRateLimiter({ windowMs = 60_000, max = 60 } = {}): (
+  req: Request,
+) => Response | null {
   const store = new Map<string, RateEntry>();
 
   return function rateLimit(req: Request): Response | null {
-    const ip =
-      req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown";
+    const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown";
     const now = Date.now();
     const key = ip;
 
-    let entry = store.get(key);
+    const entry = store.get(key);
     if (!entry || now > entry.reset) {
       store.set(key, { count: 1, reset: now + windowMs });
       return null;

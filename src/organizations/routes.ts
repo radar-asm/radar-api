@@ -1,6 +1,6 @@
 import { Router } from "../composition/router";
 import { requireOrgRole } from "../../middlewares/orgrole";
-import createRateLimiter from "../middlewares/rateLimit";
+import createRateLimiter from "../../middlewares/rateLimit";
 import { orgController } from "../composition/container";
 
 export function createOrganizationRouter(): Router {

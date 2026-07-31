@@ -233,11 +233,26 @@ export interface OrganizationRow {
   verified: number; // SQLite retorna 0 o 1
 }
 
+export interface InvitationRow {
+  id: number;
+  tenant_id: number;
+  organization_id: number;
+  email: string;
+  token: string;
+  role: string;
+  invited_by: number | null;
+  accepted: number;
+  accepted_by: number | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
 export type AuthContext = {
   userId: number;
   tenantId: number;
   role: UserRole;
   planTier: "free" | "premium";
+  userStatus: UserStatus;
 };
 
 export type OrgAuthContext = AuthContext & {

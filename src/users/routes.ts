@@ -15,5 +15,6 @@ export function createUserRouter(): Router {
   // ==========================================
   router.post("/api/user/signup", (req): Promise<Response> => userController.register(req));
   router.post("/api/user/login", (req): Promise<Response> => userController.login(req));
+  router.get("/api/user/verify", async (req): Promise<Response> => userController.verifyEmail(req));
   return router;
 }

@@ -433,7 +433,9 @@ export class SQLiteScanRepository {
       LIMIT $limit;
     `;
 
-    return this.db.query(query).all({ $tenantId: tenantId, $targetRoot: targetRoot, $limit: limit }) as {
+    return this.db
+      .query(query)
+      .all({ $tenantId: tenantId, $targetRoot: targetRoot, $limit: limit }) as {
       id: number;
       createdAt: string;
       added: number;

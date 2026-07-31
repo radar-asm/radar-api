@@ -1,6 +1,6 @@
 import { jwtVerify } from "jose";
 import { JWT_SECRET } from "../src/auth";
-import type { UserRole } from "../src/types";
+import type { UserRole, UserStatus } from "../src/types";
 
 function isValidPlanTier(value: unknown): value is "free" | "premium" {
   return value === "free" || value === "premium";
@@ -10,12 +10,21 @@ function isValidUserRole(value: unknown): value is UserRole {
   return value === "user" || value === "platform_admin" || value === "support";
 }
 
+function isValidUserStatus(value: unknown): value is UserStatus {
+  return value === "active" || value === "unverfied" || value === "suspended";
+}
+
+function isUserStatusValidated(status: UserStatus): boolean {
+  return status === "active";
+}
+
 export async function requireAuth(req: Request): Promise<{
   context?: {
     userId: number;
     tenantId: number;
     role: UserRole;
     planTier: "free" | "premium";
+    userStatus: UserStatus;
   };
   errorResponse?: Response;
 }> {
@@ -39,6 +48,7 @@ export async function requireAuth(req: Request): Promise<{
     const tenantId = payload.tenantId;
     const role = payload.role;
     const planTier = payload.planTier;
+    const userStatus = payload.userStatus;
 
     if (typeof userId !== "number" || !Number.isInteger(userId) || userId <= 0) {
       throw new Error("Invalid userId claim");
@@ -52,6 +62,17 @@ export async function requireAuth(req: Request): Promise<{
     if (!isValidPlanTier(planTier)) {
       throw new Error("Invalid planTier claim");
     }
+    if (!isValidUserStatus(userStatus)) {
+      throw new Error("Invalid userStatus claim");
+    }
+    if (!isUserStatusValidated(userStatus)) {
+      return {
+        errorResponse: Response.json(
+          { error: "No autorizado", message: "Confirma tu email para continuar." },
+          { status: 403 },
+        ),
+      };
+    }
 
     return {
       context: {
@@ -59,6 +80,7 @@ export async function requireAuth(req: Request): Promise<{
         tenantId,
         role,
         planTier,
+        userStatus,
       },
     };
   } catch (e) {

@@ -38,6 +38,25 @@ CREATE TABLE IF NOT EXISTS tenant_organizations (
   FOREIGN KEY(invited_by) REFERENCES users(id) ON DELETE SET NULL
 );
 
+  -- 3.1 TABLA: INVITATIONS (Invitaciones para usuarios externos)
+  CREATE TABLE IF NOT EXISTS invitations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL,
+    organization_id INTEGER NOT NULL,
+    email TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    role TEXT DEFAULT 'viewer',
+    invited_by INTEGER,
+    accepted INTEGER DEFAULT 0,
+    accepted_by INTEGER,
+    expires_at DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+    FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    FOREIGN KEY(invited_by) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY(accepted_by) REFERENCES users(id) ON DELETE SET NULL
+  );
+
   -- 4. TABLA: USERS (Usuarios del sistema)
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

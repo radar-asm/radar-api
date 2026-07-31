@@ -84,10 +84,16 @@ export class Router {
           });
         }
         if (route.requiresPremium && auth.context.planTier !== "premium") {
-          return new Response(JSON.stringify({ error: "Forbidden", message: "Los históricos pertenecen al plan Premium." }), {
-            status: 403,
-            headers,
-          });
+          return new Response(
+            JSON.stringify({
+              error: "Forbidden",
+              message: "Los históricos pertenecen al plan Premium.",
+            }),
+            {
+              status: 403,
+              headers,
+            },
+          );
         }
         response = await route.handler(req, auth.context);
       } else {

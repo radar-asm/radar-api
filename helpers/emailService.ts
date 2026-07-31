@@ -1,5 +1,5 @@
-import nodemailer from "nodemailer";
-
+import * as nodemailer from "nodemailer";
+const serverUrl = process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`;
 export class EmailService {
   private transporter;
 
@@ -16,7 +16,7 @@ export class EmailService {
   }
 
   async sendVerificationEmail(email: string, token: string): Promise<void> {
-    const verificationUrl = `${process.env.APP_URL || "http://localhost:3000"}/verify-email?token=${token}`;
+    const verificationUrl = `${serverUrl}/api/user/verify?token=${token}`;
 
     const mailOptions = {
       from: `"Radar Security" <no-reply@radar.security>`,
@@ -43,7 +43,34 @@ export class EmailService {
       throw new Error("Failed to send verification email");
     }
   }
+
+  async sendInvitationEmail(email: string, token: string, acceptUrl?: string): Promise<void> {
+    const url = acceptUrl || `${serverUrl}/api/org/invite/accept?token=${token}`;
+    const mailOptions = {
+      from: `"Radar Security" <no-reply@radar.security>`,
+      to: email,
+      subject: "Has sido invitado a una organización en Radar",
+      html: `
+        <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee;">
+          <h2 style="color: #333;">Has sido invitado a Radar</h2>
+          <p>Te han invitado a formar parte de una organización. Para aceptar, haz clic en el siguiente botón:</p>
+          <div style="margin: 30px 0; text-align: center;">
+            <a href="${url}" style="background-color: #000; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 4px; font-weight: bold;">Aceptar Invitación</a>
+          </div>
+          <p style="font-size: 12px; color: #666;">Si no esperabas esta invitación, ignora este correo.</p>
+        </div>
+      `,
+    };
+
+    try {
+      await this.transporter.sendMail(mailOptions);
+    } catch (error) {
+      console.error("[EMAIL ERROR] Error al enviar correo de invitación:", error);
+      throw new Error("Failed to send invitation email");
+    }
+  }
 }
 
-export  const emailService = new EmailService();
+export const emailService = new EmailService();
+
 

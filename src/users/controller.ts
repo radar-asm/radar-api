@@ -1,15 +1,15 @@
 import { type EmailService } from "../../helpers/emailService";
 import type { TenantType } from "../types";
 import { type UserService } from "./service";
-import { SignJWT } from "jose";
+import { SignJWT, jwtVerify } from "jose";
 import { JWT_SECRET } from "../auth";
-import { isEmail } from 'validator';
+import { isEmail } from "validator";
 
 export class UserController {
   constructor(
     private userService: UserService,
     private emailService: EmailService,
-  ) { }
+  ) {}
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
@@ -26,7 +26,10 @@ export class UserController {
       return Response.json({ error: "Invalid email format" }, { status: 400 });
     }
     if (body.password.length < 8) {
-      return Response.json({ error: "Password must be at least 8 characters long" }, { status: 400 });
+      return Response.json(
+        { error: "Password must be at least 8 characters long" },
+        { status: 400 },
+      );
     }
     if (body.tenantType !== "company_internal" && body.tenantType !== "mssp_auditor") {
       return Response.json({ error: "Invalid tenantType" }, { status: 400 });
@@ -60,7 +63,17 @@ export class UserController {
         domainRoot: domainRoot,
       });
 
-      await this.emailService.sendVerificationEmail(cleanEmail, "1234");
+      const verificationToken = await new SignJWT({
+        userId: Number(result.tenantId),
+        email: cleanEmail,
+        purpose: "email_verification",
+      })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt()
+        .setExpirationTime("24h")
+        .sign(JWT_SECRET);
+
+      await this.emailService.sendVerificationEmail(cleanEmail, verificationToken);
 
       return Response.json(
         {
@@ -96,11 +109,19 @@ export class UserController {
       const tenant = await this.userService.getTenantById(user.tenant_id);
 
       console.log("TENANT:", tenant);
+      if (user.status !== "active") {
+        return Response.json(
+          { error: "Usuario no validado", message: "Confirma tu email para iniciar sesión." },
+          { status: 403 },
+        );
+      }
+
       const jwt = await new SignJWT({
         userId: user.id,
         tenantId: user.tenant_id,
         role: user.role,
         planTier: tenant?.plan_tier || "free",
+        userStatus: user.status,
       })
         .setProtectedHeader({ alg: "HS256" })
         .setIssuedAt()
@@ -141,6 +162,42 @@ export class UserController {
       /* handle error */
       console.error("[UserController.getUserById] Error:", e);
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
+    }
+  }
+
+  async verifyEmail(req: Request): Promise<Response> {
+    try {
+      const url = new URL(req.url);
+      const token = url.searchParams.get("token");
+      if (!token) {
+        return Response.json({ error: "Token missing" }, { status: 400 });
+      }
+
+      const { payload } = await jwtVerify(token, JWT_SECRET);
+      const userId = payload.userId;
+      const email = payload.email;
+      const purpose = payload.purpose;
+
+      if (purpose !== "email_verification") {
+        return Response.json({ error: "Token inválido" }, { status: 400 });
+      }
+      if (typeof userId !== "number" || userId <= 0 || typeof email !== "string") {
+        return Response.json({ error: "Token inválido" }, { status: 400 });
+      }
+
+      const user = await this.userService.findUserByEmail(email.trim().toLowerCase());
+      if (!user || user.id !== userId) {
+        return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
+      }
+      if (user.status === "active") {
+        return Response.json({ message: "Cuenta ya verificada" }, { status: 200 });
+      }
+
+      await this.userService.activateUser(userId);
+      return Response.json({ message: "Cuenta verificada correctamente" }, { status: 200 });
+    } catch (error: any) {
+      console.error("[UserController.verifyEmail] Error:", error);
+      return Response.json({ error: error.message || "Invalid token" }, { status: 400 });
     }
   }
 }

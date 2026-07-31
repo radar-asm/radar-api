@@ -4,11 +4,7 @@ import { scanController } from "../composition/container";
 export function createScannerRouter(): Router {
   const router = new Router();
 
-  router.get(
-    "/api/events",
-    async (req): Promise<Response> => scanController.streamEvents(),
-    true,
-  );
+  router.get("/api/events", async (req): Promise<Response> => scanController.streamEvents(), true);
 
   // ==========================================
   // 🔒 RUTAS SCANNER (Autenticado)

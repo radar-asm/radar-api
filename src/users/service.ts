@@ -72,4 +72,8 @@ export class UserService {
     const user = await this.userRepo.getUserSessionData(userId);
     return user;
   }
+
+  async activateUser(userId: number): Promise<void> {
+    await this.userRepo.activateUser(userId);
+  }
 }

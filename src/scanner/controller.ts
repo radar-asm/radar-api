@@ -12,7 +12,7 @@ export class ScanController {
     private apiEvents: EventEmitter,
     private openConnections: Set<ReadableStreamDefaultController>,
     private orgController: OrganizationController,
-  ) { }
+  ) {}
 
   // POST /api/scan
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {

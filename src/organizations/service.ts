@@ -1,5 +1,6 @@
 import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
+import { emailService } from "../../helpers/emailService";
 
 export class OrganizationService {
   constructor(private repo: SQLiteOrganizationRepository) {}
@@ -22,16 +23,55 @@ export class OrganizationService {
     return res;
   }
 
+  private async validateDnsChallenge(domain: string, expectedToken: string): Promise<boolean> {
+    try {
+      const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`;
+      const res = await fetch(url, {
+        headers: { Accept: "application/dns-json", "User-Agent": "Radar-Security-Scanner/1.0" },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return false;
+      const json: any = await res.json();
+      const answers = json.Answer || [];
+      for (const a of answers) {
+        const data = typeof a.data === "string" ? a.data : String(a.data);
+        const txt = data.replace(/^"|"$/g, "").trim();
+        if (txt === expectedToken) return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  async executeDns(domain: string, tenantId: number, userId: number): Promise<boolean> {
+    const org: null | OrganizationRow = await this.repo.findByDomain(domain);
+    if (!org) return false;
+    if (org.verified) {
+      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+      return true;
+    }
+
+    const isValid = await this.validateDnsChallenge(domain, org.verification_token!);
+    if (isValid) {
+      await this.repo.markAsVerified(org.id);
+      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+      return true;
+    }
+    return false;
+  }
+
   async execute(domain: string, tenantId: number, userId: number): Promise<boolean> {
     // 1. Buscamos la organización
     const org: null | OrganizationRow = await this.repo.findByDomain(domain);
-    if (!org || !org.verification_token) return false;
+    if (!org) return false;
     if (org.verified) {
       await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
       return true;
     }
     // 2. Validamos el reto contra el servidor remoto (.well-known)
-    const isValid = await this.validateChallenge(domain, org.verification_token);
+    // verification_token is created at organization creation time; assert non-null for TS
+    const isValid = await this.validateChallenge(domain, org.verification_token!);
 
     if (isValid) {
       // 3. Transacción o llamadas al repo:
@@ -80,5 +120,54 @@ export class OrganizationService {
   async getMembers(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
     const members = await this.repo.getAllMembersByOrgId(organizationId, tenantId);
     return members;
+  }
+
+  async createInvitation(
+    tenantId: number,
+    organizationId: number,
+    email: string,
+    role: GrantedRole,
+    invitedByUserId: number,
+  ): Promise<{ id: number; token: string } | null> {
+    const token = `invite-${crypto.randomUUID()}`;
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
+    const id = await this.repo.createInvitation(
+      tenantId,
+      organizationId,
+      email,
+      token,
+      role,
+      invitedByUserId,
+      expiresAt,
+    );
+
+    // Send invitation email (best-effort)
+    try {
+      await emailService.sendInvitationEmail(email, token, undefined);
+    } catch (e) {
+      console.error("[OrganizationService.createInvitation] Email send failed", e);
+    }
+
+    return { id: Number(id), token };
+  }
+
+  async acceptInvitation(token: string, acceptingUserId: number): Promise<boolean> {
+    const invite = await this.repo.findInvitationByToken(token);
+    if (!invite) return false;
+    if (invite.accepted === 1) return false;
+    const expiresAt = invite.expires_at ? new Date(invite.expires_at) : null;
+    if (expiresAt && expiresAt < new Date()) return false;
+
+    // Link tenant to organization
+    await this.repo.linkTenant(
+      invite.tenant_id,
+      invite.organization_id,
+      acceptingUserId,
+      invite.role,
+    );
+
+    // Mark invitation accepted
+    await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
+    return true;
   }
 }

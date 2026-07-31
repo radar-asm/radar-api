@@ -1,5 +1,6 @@
 import { Router } from "../composition/router";
 import { requireOrgRole } from "../../middlewares/orgrole";
+import createRateLimiter from "../middlewares/rateLimit";
 import { orgController } from "../composition/container";
 
 export function createOrganizationRouter(): Router {
@@ -7,10 +8,13 @@ export function createOrganizationRouter(): Router {
 
   // 1. Instanciamos la función del middleware una sola vez afuera
   const ownerRoleMiddleware = requireOrgRole(["internal_owner"]);
+  const rateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
 
   router.post(
     "/api/org/validation",
     async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
       if (!context) {
         return Response.json({ error: "No autorizado" }, { status: 401 });
       }
@@ -24,8 +28,27 @@ export function createOrganizationRouter(): Router {
   );
 
   router.post(
+    "/api/org/validation/dns",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) {
+        return Response.json({ error: "No autorizado" }, { status: 401 });
+      }
+      const result = await ownerRoleMiddleware(req, context);
+      if (result.errorResponse) {
+        return result.errorResponse;
+      }
+      return orgController.validateOrgDns(req, result.newContext);
+    },
+    true,
+  );
+
+  router.post(
     "/api/org/member/update",
     async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
       if (!context) {
         return Response.json({ error: "No autorizado" }, { status: 401 });
       }
@@ -64,6 +87,30 @@ export function createOrganizationRouter(): Router {
         return result.errorResponse;
       }
       return orgController.addMember(req, result.newContext);
+    },
+    true,
+  );
+
+  router.post(
+    "/api/org/invite",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+      const result = await ownerRoleMiddleware(req, context);
+      if (result.errorResponse) return result.errorResponse;
+      return orgController.inviteMember(req, result.newContext);
+    },
+    true,
+  );
+
+  router.post(
+    "/api/org/invite/accept",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+      return orgController.acceptInvite(req, context);
     },
     true,
   );

@@ -4,7 +4,7 @@ import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
 
 export class DeltaController {
-  constructor(private deltaService: DeltaEngineService) { }
+  constructor(private deltaService: DeltaEngineService) {}
   getCustomDelta = async (req: Request, _context?: AuthContext): Promise<Response> => {
     try {
       const body: unknown = await req.json();
@@ -50,10 +50,10 @@ export class DeltaController {
       }
 
       if (!domain) {
-        return new Response(
-          JSON.stringify({ error: "domain es obligatorio en la query string" }),
-          { status: 400, headers: { "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify({ error: "domain es obligatorio en la query string" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
       }
 
       const normalizedDomain = normalizeOrgDomain(domain);

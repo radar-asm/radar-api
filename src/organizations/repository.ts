@@ -149,4 +149,43 @@ export class SQLiteOrganizationRepository {
     const rows = this.db.prepare(sql).all(organizationId, tenantId) as MemberDTO[];
     return rows;
   }
+
+  // Invitations
+  async createInvitation(
+    tenantId: number,
+    organizationId: number,
+    email: string,
+    token: string,
+    role: string,
+    invitedByUserId: number,
+    expiresAt: string | null,
+  ): Promise<number> {
+    const sql = `
+      INSERT INTO invitations (
+        tenant_id, organization_id, email, token, role, invited_by, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `;
+    const res = this.db
+      .prepare(sql)
+      .run(tenantId, organizationId, email, token, role, invitedByUserId, expiresAt);
+    return Number(res.lastInsertRowid);
+  }
+
+  async findInvitationByToken(token: string): Promise<any | null> {
+    const sql = `SELECT * FROM invitations WHERE token = ? LIMIT 1`;
+    const row = this.db.prepare(sql).get(token) as any | undefined;
+    return row ?? null;
+  }
+
+  async markInvitationAccepted(invitationId: number, acceptedByUserId: number): Promise<boolean> {
+    const sql = `UPDATE invitations SET accepted = 1, accepted_by = ? WHERE id = ?`;
+    const res = this.db.prepare(sql).run(acceptedByUserId, invitationId);
+    return res.changes > 0;
+  }
+
+  async revokeInvitation(invitationId: number): Promise<boolean> {
+    const sql = `DELETE FROM invitations WHERE id = ?`;
+    const res = this.db.prepare(sql).run(invitationId);
+    return res.changes > 0;
+  }
 }

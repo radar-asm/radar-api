@@ -52,6 +52,17 @@ export class SQLiteUserRepository {
       throw e;
     }
   }
+
+  async activateUser(userId: number): Promise<void> {
+    try {
+      const sql = `UPDATE users SET status = 'active' WHERE id = ?`;
+      this.db.prepare(sql).run(userId);
+    } catch (e) {
+      console.error(`[REPOSITORY ERROR] Error al activar usuario (${userId}):`, e);
+      throw e;
+    }
+  }
+
   async getUserSessionData(userId: number): Promise<UserSessionPayload | undefined> {
     try {
       const sql = `

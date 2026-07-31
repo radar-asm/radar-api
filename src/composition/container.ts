@@ -18,11 +18,11 @@ const tenantRepository = new SQLiteTenantRepository(db);
 
 export const orgRepository = new SQLiteOrganizationRepository(db);
 export const orgService = new OrganizationService(orgRepository);
-export const orgController = new OrganizationController(orgService);
 
 const userRepository = new SQLiteUserRepository(db);
 export const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
 export const userController = new UserController(userService, emailService);
+export const orgController = new OrganizationController(orgService, userService);
 
 export const scanRepository = new SQLiteScanRepository(db);
 

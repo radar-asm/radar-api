@@ -1,4 +1,5 @@
 import { requireAuth } from "../../middlewares/permision";
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
 
@@ -42,6 +43,8 @@ export class DeltaController {
 
       // Validamos que exista el parámetro
       const tenantId = Number(context.context?.tenantId);
+      const url = new URL(req.url);
+      const domain = url.searchParams.get("domain")?.trim();
 
       if (isNaN(tenantId)) {
         return new Response(JSON.stringify({ error: "tenantId debe ser un número válido" }), {
@@ -50,8 +53,22 @@ export class DeltaController {
         });
       }
 
-      console.log({ tenantId });
-      const historic = await this.deltaService.getLastsChanges(tenantId);
+      if (!domain) {
+        return new Response(
+          JSON.stringify({ error: "domain es obligatorio en la query string" }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      const normalizedDomain = normalizeOrgDomain(domain);
+      if (!normalizedDomain) {
+        return new Response(JSON.stringify({ error: "domain no es válido" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const historic = await this.deltaService.getLastsChanges(tenantId, normalizedDomain);
 
       return new Response(JSON.stringify({ success: true, data: historic }), {
         status: 200,

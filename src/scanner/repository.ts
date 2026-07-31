@@ -414,6 +414,7 @@ export class SQLiteScanRepository {
 
   async getRecentScansHistory(
     tenantId: number,
+    targetRoot: string,
     limit: number = 5,
   ): Promise<{ id: number; createdAt: string; added: number; removed: number; mutated: number }[]> {
     const query = `
@@ -426,12 +427,13 @@ export class SQLiteScanRepository {
       FROM scans s
       LEFT JOIN scan_changes sc ON s.id = sc.scan_id
       WHERE s.tenant_id = $tenantId
+        AND s.target_root = $targetRoot
       GROUP BY s.id, s.created_at
       ORDER BY s.created_at DESC
       LIMIT $limit;
     `;
 
-    return this.db.query(query).all({ $tenantId: tenantId, $limit: limit }) as {
+    return this.db.query(query).all({ $tenantId: tenantId, $targetRoot: targetRoot, $limit: limit }) as {
       id: number;
       createdAt: string;
       added: number;

@@ -1,11 +1,15 @@
 import { isValidUrl } from "../../helpers/isValidUrl";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
-import { isInternalOwner } from "../../middlewares/orgrole";
-import type { AuthContext, GrantedRole, OrgAuthContext } from "../types";
+import { isEmail } from "validator";
+import type { GrantedRole, OrgAuthContext } from "../types";
 import { type OrganizationService } from "./service";
+import type { UserService } from "../users/service";
 
 export class OrganizationController {
-  constructor(private service: OrganizationService) {}
+  constructor(
+    private service: OrganizationService,
+    private userService: UserService,
+  ) {}
 
   async findOrgByDomainOrCreate(inputTarget: string): Promise<number | null> {
     if (!inputTarget) return null;
@@ -46,13 +50,10 @@ export class OrganizationController {
     }
   }
 
-  async validateOrg(req: Request, baseContext: AuthContext | undefined): Promise<Response> {
-    if (!baseContext) {
+  async validateOrg(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
-
-    // 2. Extraemos el contexto que SÍ tiene orgId y orgRole
-    const context: OrgAuthContext = baseContext as OrgAuthContext;
 
     try {
       const body = (await req.json()) as { domain?: string };
@@ -101,22 +102,13 @@ export class OrganizationController {
     }
   }
 
-  async updateMember(req: Request, baseContext: AuthContext | undefined): Promise<Response> {
+  async updateMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
     const allowedRoles: GrantedRole[] = ["internal_owner", "external_auditor", "viewer", "banned"];
 
     try {
-      if (!baseContext) {
+      if (!context) {
         return Response.json({ error: "No autenticado" }, { status: 401 });
       }
-
-      // 1. Ejecutamos la guardia
-      const result = await isInternalOwner(req, baseContext);
-      if (result.errorResponse) {
-        return result.errorResponse;
-      }
-
-      // 2. Reasignamos al contexto con orgId garantizado
-      const context: OrgAuthContext = result.newContext;
 
       const { targetUserId, newRole } = (await req.json()) as {
         targetUserId: number;
@@ -153,19 +145,10 @@ export class OrganizationController {
     }
   }
 
-  async getAllMembers(req: Request, baseContext: AuthContext | undefined): Promise<Response> {
-    if (!baseContext) {
+  async getAllMembers(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
-
-    // 1. Ejecutamos la guardia para extraer y validar orgId + rol
-    const result = await isInternalOwner(req, baseContext);
-    if (result.errorResponse) {
-      return result.errorResponse;
-    }
-
-    // 2. Extraemos el contexto que SÍ tiene orgId y orgRole
-    const context: OrgAuthContext = result.newContext;
 
     try {
       const members = await this.service.getMembers(context.orgId, context.tenantId);
@@ -173,6 +156,63 @@ export class OrganizationController {
     } catch (e) {
       console.error("[OrganizationController.getAllMembers] Error:", e);
       return Response.json({ error: "Algo salió mal" }, { status: 500 });
+    }
+  }
+  async addMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    const allowedRoles: GrantedRole[] = ["internal_owner", "external_auditor", "viewer", "banned"];
+
+    if (!context) {
+      return Response.json({ error: "No autenticado" }, { status: 401 });
+    }
+
+    try {
+      const body = (await req.json()) as { email?: string; role?: GrantedRole };
+
+      if (!body.email || typeof body.email !== "string" || !isEmail(body.email)) {
+        return Response.json(
+          { error: "El campo 'email' es obligatorio y debe ser un email válido." },
+          { status: 400 },
+        );
+      }
+
+      if (!body.role || typeof body.role !== "string" || !allowedRoles.includes(body.role)) {
+        return Response.json(
+          { error: "El campo 'role' es obligatorio y debe ser un role válido." },
+          { status: 400 },
+        );
+      }
+
+      const invitedEmail = body.email.trim().toLowerCase();
+      const targetUser = await this.userService.findUserByEmail(invitedEmail);
+      if (!targetUser) {
+        return Response.json(
+          { error: "Usuario no encontrado", message: "No existe ningún usuario con ese email." },
+          { status: 404 },
+        );
+      }
+
+      const added = await this.service.addMember(
+        context.tenantId,
+        context.orgId,
+        targetUser.id,
+        body.role,
+        context.userId,
+      );
+
+      if (!added) {
+        return Response.json(
+          { error: "No se pudo agregar el miembro a la organización." },
+          { status: 400 },
+        );
+      }
+
+      return Response.json(
+        { message: "Miembro agregado correctamente a la organización." },
+        { status: 200 },
+      );
+    } catch (error) {
+      console.error("[OrganizationController.addMember] Error:", error);
+      return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   }
 }

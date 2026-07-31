@@ -175,7 +175,10 @@ export class DeltaEngineService {
       createdAt: string;
     }>;
   }
-  async getLastsChanges(tenantId: number): Promise<
+  async getLastsChanges(
+    tenantId: number,
+    targetRoot: string,
+  ): Promise<
     Array<{
       id: number;
       createdAt: string;
@@ -184,7 +187,7 @@ export class DeltaEngineService {
       mutated: number;
     }>
   > {
-    const res = await this.scanRepository.getRecentScansHistory(tenantId);
+    const res = await this.scanRepository.getRecentScansHistory(tenantId, targetRoot);
     return res;
   }
 }

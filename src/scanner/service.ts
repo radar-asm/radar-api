@@ -7,9 +7,7 @@ import type {
   HttpIntel,
   OpenPort,
   RadarReport,
-  SavedAnalyzedTarget,
   Technology,
-  WhoisIntel,
 } from "../types";
 
 export class ScanService {
@@ -88,7 +86,7 @@ export class ScanService {
               hsts: Boolean(row.hsts),
               csp: Boolean(row.csp),
               xfo: Boolean(row.xfo),
-              nosniff: Boolean(row.nosniff),         
+              nosniff: Boolean(row.nosniff),
             },
             cookies: false,
             server: (row.webserver as string) || "Unknown",

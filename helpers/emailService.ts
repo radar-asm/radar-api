@@ -9,8 +9,8 @@ export class EmailService {
       host: process.env.SMTP_HOST || "sandbox.smtp.mailtrap.io",
       port: parseInt(process.env.SMTP_PORT || "2525"),
       auth: {
-        user: process.env.SMTP_USER || "",
-        pass: process.env.SMTP_PASS || "",
+        user: process.env.SMTP_USER || "2000fdc6619483",
+        pass: process.env.SMTP_PASS || "586349f2bdfae4",
       },
     });
   }

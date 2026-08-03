@@ -1,4 +1,5 @@
 import { requireAuth } from "../../middlewares/permision";
+import { sanitizeRequest } from "../middlewares/sanitize";
 import type { AuthContext } from "../types";
 
 export type ControllerHandler = (
@@ -60,6 +61,12 @@ export class Router {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
+      // Security headers (basic set)
+      "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+      "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Permissions-Policy": "geolocation=(), microphone=()",
     };
 
     if (req.method === "OPTIONS") {
@@ -71,6 +78,9 @@ export class Router {
     }
 
     try {
+      // sanitize JSON request bodies before any handler runs
+      req = await sanitizeRequest(req);
+
       let response: Response;
       if (route.requiresAuth || route.requiresPremium) {
         const auth = await requireAuth(req);

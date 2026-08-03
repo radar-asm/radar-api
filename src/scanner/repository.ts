@@ -36,10 +36,10 @@ export class SQLiteScanRepository {
     const targetId = existing.id;
 
     // 2. EJECUTAR TRANSACCIÓN DE PERSISTENCIA MULTICAPA (Inmune a bloqueos con WAL)
-    try {
-      const transaction = this.db.transaction((): void => {
-        // A. Actualizar datos base del Target (Fase 2 y 3 fusionadas)
-        const updateTargetQuery = `
+
+    const transaction = this.db.transaction((): void => {
+      // A. Actualizar datos base del Target (Fase 2 y 3 fusionadas)
+      const updateTargetQuery = `
         UPDATE targets 
         SET 
           ip = COALESCE(?, ip),
@@ -56,28 +56,28 @@ export class SQLiteScanRepository {
         WHERE id = ?
       `;
 
-        this.db
-          .prepare(updateTargetQuery)
-          .run(
-            target.ip || "0.0.0.0",
-            target.url || null,
-            target.status_code || null,
-            target.title || null,
-            target.webserver || null,
-            target.cdn ?? 0,
-            priority,
-            appStatus,
-            trustfulValue,
-            target.http_intel?.security?.hsts ? 1 : 0,
-            target.http_intel?.security?.csp ? 1 : 0,
-            target.http_intel?.security?.xfo ? 1 : 0,
-            target.http_intel?.security?.nosniff ? 1 : 0,
-            targetId,
-          );
+      this.db
+        .prepare(updateTargetQuery)
+        .run(
+          target.ip || "0.0.0.0",
+          target.url || null,
+          target.status_code || null,
+          target.title || null,
+          target.webserver || null,
+          target.cdn ?? 0,
+          priority,
+          appStatus,
+          trustfulValue,
+          target.http_intel?.security?.hsts ? 1 : 0,
+          target.http_intel?.security?.csp ? 1 : 0,
+          target.http_intel?.security?.xfo ? 1 : 0,
+          target.http_intel?.security?.nosniff ? 1 : 0,
+          targetId,
+        );
 
-        // B. Actualizar Capa de Infraestructura (ASN, País) si vienen en el payload (Fase 2)
-        if (target.asn || target.country) {
-          const infraSql = `
+      // B. Actualizar Capa de Infraestructura (ASN, País) si vienen en el payload (Fase 2)
+      if (target.asn || target.country) {
+        const infraSql = `
           INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated) 
           VALUES ($scan_id, $ip, $asn, $asn_owner, $country, CURRENT_TIMESTAMP)
           ON CONFLICT(scan_id, ip) DO UPDATE SET  
@@ -86,51 +86,48 @@ export class SQLiteScanRepository {
             country = COALESCE(excluded.country, infrastructure.country),
             last_updated = CURRENT_TIMESTAMP
         `;
-          this.db.prepare(infraSql).run({
-            $scan_id: numericScanId,
-            $ip: target.ip || "0.0.0.0",
-            $asn: target.asn || null,
-            $asn_owner: target.asn_owner || null,
-            $country: target.country || null,
-          });
-        }
+        this.db.prepare(infraSql).run({
+          $scan_id: numericScanId,
+          $ip: target.ip || "0.0.0.0",
+          $asn: target.asn || null,
+          $asn_owner: target.asn_owner || null,
+          $country: target.country || null,
+        });
+      }
 
-        // C. Sincronizar Puertos (Fase 3) - Solo si el array contiene datos mapeados
-        if (Array.isArray(target.open_ports) && target.open_ports.length > 0) {
-          this.db.prepare("DELETE FROM ports WHERE target_id = ?").run(targetId);
-          const portStmt = this.db.prepare(`
+      // C. Sincronizar Puertos (Fase 3) - Solo si el array contiene datos mapeados
+      if (Array.isArray(target.open_ports) && target.open_ports.length > 0) {
+        this.db.prepare("DELETE FROM ports WHERE target_id = ?").run(targetId);
+        const portStmt = this.db.prepare(`
           INSERT INTO ports (target_id, port, protocol, transport, service, version)
           VALUES (?, ?, ?, ?, ?, ?)
         `);
-          for (const p of target.open_ports) {
-            portStmt.run(
-              targetId,
-              p.port,
-              p.protocol || 1, // Tu ID interno de protocolo
-              p.transport || 20,
-              p.service || "unknown",
-              p.version || null,
-            );
-          }
-        }
-
-        // D. Sincronizar Stack de Tecnologías (Fase 3)
-        if (Array.isArray(target.http_stack) && target.http_stack.length > 0) {
-          this.db.prepare("DELETE FROM http_stack WHERE target_id = ?").run(targetId);
-          const stackStmt = this.db.prepare(
-            "INSERT INTO http_stack (target_id, name, version) VALUES (?, ?, ?)",
+        for (const p of target.open_ports) {
+          portStmt.run(
+            targetId,
+            p.port,
+            p.protocol || 1, // Tu ID interno de protocolo
+            p.transport || 20,
+            p.service || "unknown",
+            p.version || null,
           );
-          for (const tech of target.http_stack) {
-            stackStmt.run(targetId, tech.name, tech.version || null);
-          }
         }
-      });
+      }
 
-      // Ejecuta de forma atómica todo el bloque en un único flush de disco
-      transaction();
-    } catch (error) {
-      throw new Error(`[SQLITE REPO ERROR] Falló la persistencia multicapa para ${host}: ${error}`);
-    }
+      // D. Sincronizar Stack de Tecnologías (Fase 3)
+      if (Array.isArray(target.http_stack) && target.http_stack.length > 0) {
+        this.db.prepare("DELETE FROM http_stack WHERE target_id = ?").run(targetId);
+        const stackStmt = this.db.prepare(
+          "INSERT INTO http_stack (target_id, name, version) VALUES (?, ?, ?)",
+        );
+        for (const tech of target.http_stack) {
+          stackStmt.run(targetId, tech.name, tech.version || null);
+        }
+      }
+    });
+
+    // Ejecuta de forma atómica todo el bloque en un único flush de disco
+    transaction();
   }
 
   async findLastScanByTarget(

@@ -240,6 +240,7 @@ export interface InvitationRow {
   email: string;
   token: string;
   role: string;
+  status: "PENDING" | "ACCEPTED" | "REJECTED" | "REVOKED";
   invited_by: number | null;
   accepted: number;
   accepted_by: number | null;

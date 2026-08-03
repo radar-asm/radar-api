@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS tenant_organizations (
     token TEXT NOT NULL UNIQUE,
     role TEXT DEFAULT 'viewer',
     invited_by INTEGER,
+    status TEXT DEFAULT 'PENDING',
     accepted INTEGER DEFAULT 0,
     accepted_by INTEGER,
     expires_at DATETIME,

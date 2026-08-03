@@ -162,8 +162,8 @@ export class SQLiteOrganizationRepository {
   ): Promise<number> {
     const sql = `
       INSERT INTO invitations (
-        tenant_id, organization_id, email, token, role, invited_by, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        tenant_id, organization_id, email, token, role, invited_by, status, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
     `;
     const res = this.db
       .prepare(sql)
@@ -177,14 +177,26 @@ export class SQLiteOrganizationRepository {
     return row ?? null;
   }
 
+  async findPendingInvitations(tenantId: number, organizationId: number): Promise<any[]> {
+    const sql = `SELECT * FROM invitations WHERE tenant_id = ? AND organization_id = ? AND status = 'PENDING'`;
+    const rows = this.db.prepare(sql).all(tenantId, organizationId) as any[];
+    return rows;
+  }
+
   async markInvitationAccepted(invitationId: number, acceptedByUserId: number): Promise<boolean> {
-    const sql = `UPDATE invitations SET accepted = 1, accepted_by = ? WHERE id = ?`;
+    const sql = `UPDATE invitations SET status = 'ACCEPTED', accepted = 1, accepted_by = ? WHERE id = ? AND status = 'PENDING'`;
     const res = this.db.prepare(sql).run(acceptedByUserId, invitationId);
     return res.changes > 0;
   }
 
+  async markInvitationRejected(invitationId: number): Promise<boolean> {
+    const sql = `UPDATE invitations SET status = 'REJECTED' WHERE id = ? AND status = 'PENDING'`;
+    const res = this.db.prepare(sql).run(invitationId);
+    return res.changes > 0;
+  }
+
   async revokeInvitation(invitationId: number): Promise<boolean> {
-    const sql = `DELETE FROM invitations WHERE id = ?`;
+    const sql = `UPDATE invitations SET status = 'REVOKED' WHERE id = ? AND status = 'PENDING'`;
     const res = this.db.prepare(sql).run(invitationId);
     return res.changes > 0;
   }

@@ -1,6 +1,7 @@
-import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
+import type { GrantedRole, MemberDTO, InvitationRow, OrganizationRow } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 import { emailService } from "../../helpers/emailService";
+import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
 export class OrganizationService {
   constructor(private repo: SQLiteOrganizationRepository) {}
@@ -151,12 +152,51 @@ export class OrganizationService {
     return { id: Number(id), token };
   }
 
-  async acceptInvitation(token: string, acceptingUserId: number): Promise<boolean> {
+  async listPendingInvitations(tenantId: number, organizationId: number): Promise<any[]> {
+    const rows = await this.repo.findPendingInvitations(tenantId, organizationId);
+    return rows;
+  }
+
+  async revokeInvitationByToken(
+    token: string,
+    tenantId: number,
+    organizationId: number,
+  ): Promise<boolean> {
     const invite = await this.repo.findInvitationByToken(token);
-    if (!invite) return false;
-    if (invite.accepted === 1) return false;
+    if (!invite) throw new NotFoundError("Invitación no encontrada");
+    if (invite.tenant_id !== tenantId || invite.organization_id !== organizationId)
+      throw new ForbiddenError("No puede revocar invitaciones de otra organización");
+    if (invite.status !== "PENDING")
+      throw new InvalidStateError("Solo las invitaciones PENDING pueden revocarse");
+    const revoked = await this.repo.revokeInvitation(invite.id);
+    return revoked;
+  }
+
+  async rejectInvitation(token: string, rejectingUserEmail: string): Promise<boolean> {
+    const invite = await this.repo.findInvitationByToken(token);
+    if (!invite) throw new NotFoundError("Invitación no encontrada");
+    if (invite.email !== rejectingUserEmail)
+      throw new ForbiddenError("Solo el destinatario puede rechazar su invitación");
+    if (invite.status !== "PENDING")
+      throw new InvalidStateError("Solo las invitaciones PENDING pueden rechazarse");
+    const rejected = await this.repo.markInvitationRejected(invite.id);
+    return rejected;
+  }
+
+  async acceptInvitation(
+    token: string,
+    acceptingUserId: number,
+    acceptingUserEmail: string,
+  ): Promise<boolean> {
+    const invite = await this.repo.findInvitationByToken(token);
+    if (!invite) throw new NotFoundError("Invitación no encontrada");
+    if (invite.email !== acceptingUserEmail)
+      throw new ForbiddenError("Solo el destinatario puede aceptar su invitación");
+    if (invite.status !== "PENDING")
+      throw new InvalidStateError("Solo las invitaciones PENDING pueden aceptarse");
     const expiresAt = invite.expires_at ? new Date(invite.expires_at) : null;
-    if (expiresAt && expiresAt < new Date()) return false;
+    if (expiresAt && expiresAt < new Date())
+      throw new InvalidStateError("La invitación ha expirado");
 
     // Link tenant to organization
     await this.repo.linkTenant(
@@ -167,7 +207,7 @@ export class OrganizationService {
     );
 
     // Mark invitation accepted
-    await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
-    return true;
+    const accepted = await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
+    return accepted;
   }
 }

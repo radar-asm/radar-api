@@ -104,6 +104,32 @@ export function createOrganizationRouter(): Router {
     true,
   );
 
+  router.get(
+    "/api/org/invite/list",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+      const result = await ownerRoleMiddleware(req, context);
+      if (result.errorResponse) return result.errorResponse;
+      return orgController.listInvites(req, result.newContext);
+    },
+    true,
+  );
+
+  router.post(
+    "/api/org/invite/revoke",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+      const result = await ownerRoleMiddleware(req, context);
+      if (result.errorResponse) return result.errorResponse;
+      return orgController.revokeInvite(req, result.newContext);
+    },
+    true,
+  );
+
   router.post(
     "/api/org/invite/accept",
     async (req: Request, context): Promise<Response> => {
@@ -111,6 +137,17 @@ export function createOrganizationRouter(): Router {
       if (rl) return rl;
       if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
       return orgController.acceptInvite(req, context);
+    },
+    true,
+  );
+
+  router.post(
+    "/api/org/invite/reject",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+      return orgController.rejectInvite(req, context);
     },
     true,
   );

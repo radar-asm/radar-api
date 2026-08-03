@@ -1,7 +1,7 @@
 import { isValidUrl } from "../../helpers/isValidUrl";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
-import { isEmail } from "validator";
 import type { GrantedRole, OrgAuthContext } from "../types";
+import { z } from "zod";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
 import { emailService } from "../../helpers/emailService";
@@ -160,32 +160,26 @@ export class OrganizationController {
         return Response.json({ error: "No autenticado" }, { status: 401 });
       }
 
-      const { targetUserId, newRole } = (await req.json()) as {
-        targetUserId: number;
-        newRole: GrantedRole;
-      };
+      const UpdateSchema = z.object({
+        targetUserId: z.number().int().positive(),
+        newRole: z.enum(["internal_owner", "external_auditor", "viewer", "banned"]),
+      });
 
-      const isNumber =
-        typeof targetUserId === "number" && Number.isInteger(targetUserId) && targetUserId > 0;
-
-      // context.orgId ya fue validado como integer > 0 por el middleware 'requireOrgRole'
-      if (!isNumber) {
+      const parsed = UpdateSchema.safeParse(await req.json());
+      if (!parsed.success) {
         return Response.json(
-          { error: "El targetUserId debe ser un número entero válido." },
+          { error: "Bad Request", details: parsed.error.flatten() },
           { status: 400 },
         );
       }
 
-      const isRoleValid = typeof newRole === "string" && allowedRoles.includes(newRole);
-      if (!isRoleValid) {
-        return Response.json({ error: "El 'newRole' no es válido" }, { status: 400 });
-      }
+      const { targetUserId, newRole } = parsed.data;
 
       const updated = await this.service.updateMemberRole(
         context.tenantId,
-        context.orgId, // <--- Seguro, extraído e inmutable desde el middleware
+        context.orgId,
         targetUserId,
-        newRole,
+        newRole as GrantedRole,
       );
 
       return Response.json({ body: updated }, { status: 200 });
@@ -216,23 +210,30 @@ export class OrganizationController {
     }
 
     try {
-      const body = (await req.json()) as { email?: string; role?: GrantedRole };
+      const AddSchema = z
+        .object({
+          orgId: z.number().int().positive(),
+          email: z.string().email(),
+          role: z.enum(["internal_owner", "external_auditor", "viewer", "banned"]),
+        })
+        .strict();
 
-      if (!body.email || typeof body.email !== "string" || !isEmail(body.email)) {
+      const parsed = AddSchema.safeParse(await req.json());
+      if (!parsed.success) {
         return Response.json(
-          { error: "El campo 'email' es obligatorio y debe ser un email válido." },
+          { error: "Bad Request", details: parsed.error.flatten() },
           { status: 400 },
         );
       }
 
-      if (!body.role || typeof body.role !== "string" || !allowedRoles.includes(body.role)) {
+      if (parsed.data.orgId !== context.orgId) {
         return Response.json(
-          { error: "El campo 'role' es obligatorio y debe ser un role válido." },
-          { status: 400 },
+          { error: "Forbidden", message: "El orgId no coincide con el contexto autenticado." },
+          { status: 403 },
         );
       }
 
-      const invitedEmail = body.email.trim().toLowerCase();
+      const invitedEmail = parsed.data.email.trim().toLowerCase();
       const targetUser = await this.userService.findUserByEmail(invitedEmail);
       if (!targetUser) {
         return Response.json(
@@ -245,7 +246,7 @@ export class OrganizationController {
         context.tenantId,
         context.orgId,
         targetUser.id,
-        body.role,
+        parsed.data.role as GrantedRole,
         context.userId,
       );
 
@@ -273,30 +274,36 @@ export class OrganizationController {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
 
+    const InviteSchema = z
+      .object({
+        orgId: z.number().int().positive(),
+        email: z.string().email(),
+        role: z.enum(["internal_owner", "external_auditor", "viewer", "banned"]),
+      })
+      .strict();
+
     try {
-      const body = (await req.json()) as { email?: string; role?: GrantedRole };
-
-      if (!body.email || typeof body.email !== "string" || !isEmail(body.email)) {
+      const parsed = InviteSchema.safeParse(await req.json());
+      if (!parsed.success) {
         return Response.json(
-          { error: "El campo 'email' es obligatorio y debe ser un email válido." },
+          { error: "Bad Request", details: parsed.error.flatten() },
           { status: 400 },
         );
       }
 
-      if (!body.role || typeof body.role !== "string" || !allowedRoles.includes(body.role)) {
+      if (parsed.data.orgId !== context.orgId) {
         return Response.json(
-          { error: "El campo 'role' es obligatorio y debe ser un role válido." },
-          { status: 400 },
+          { error: "Forbidden", message: "El orgId no coincide con el contexto autenticado." },
+          { status: 403 },
         );
       }
-
-      const invitedEmail = body.email.trim().toLowerCase();
+      const invitedEmail = parsed.data.email.trim().toLowerCase();
 
       const created = await this.service.createInvitation(
         context.tenantId,
         context.orgId,
         invitedEmail,
-        body.role,
+        parsed.data.role as GrantedRole,
         context.userId,
       );
 
@@ -327,19 +334,112 @@ export class OrganizationController {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
     try {
-      const body = (await req.json()) as { token?: string };
-      const token = body.token || new URL(req.url).searchParams.get("token");
+      const AcceptSchema = z.object({ token: z.string().min(10).optional() }).strict();
+      const parsed = AcceptSchema.safeParse(await req.json().catch((): object => ({})));
+      const tokenFromQuery: string | null = new URL(req.url).searchParams.get("token");
+      const token = parsed.success && parsed.data.token ? parsed.data.token : tokenFromQuery;
       if (!token || typeof token !== "string") {
         return Response.json({ error: "Token requerido" }, { status: 400 });
       }
 
-      const accepted = await this.service.acceptInvitation(token, context.userId);
+      const user = await this.userService.getUserById(context.userId);
+      if (!user) {
+        return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
+      }
+
+      const accepted = await this.service.acceptInvitation(token, context.userId, user.email);
       if (!accepted) {
         return Response.json({ error: "Invalid or expired token" }, { status: 400 });
       }
       return Response.json({ message: "Invitación aceptada" }, { status: 200 });
+    } catch (error: any) {
+      console.error("[OrganizationController.acceptInvite] Error:", error);
+      if (error.name === "NotFoundError") {
+        return Response.json({ error: "Invitación no encontrada" }, { status: 404 });
+      }
+      if (error.name === "ForbiddenError") {
+        return Response.json({ error: "Forbidden", message: error.message }, { status: 403 });
+      }
+      if (error.name === "InvalidStateError") {
+        return Response.json({ error: "Conflict", message: error.message }, { status: 409 });
+      }
+      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+    }
+  }
+
+  async listInvites(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
+    if (context.orgRole !== "internal_owner") {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+    try {
+      const invites = await this.service.listPendingInvitations(context.tenantId, context.orgId);
+      return Response.json({ invites }, { status: 200 });
     } catch (e) {
-      console.error("[OrganizationController.acceptInvite] Error:", e);
+      console.error("[OrganizationController.listInvites] Error:", e);
+      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+    }
+  }
+
+  async revokeInvite(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
+    if (context.orgRole !== "internal_owner") {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const RevokeSchema = z.object({ token: z.string().min(5) }).strict();
+    const parsed = RevokeSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return Response.json(
+        { error: "Bad Request", details: parsed.error.flatten() },
+        { status: 400 },
+      );
+    }
+
+    try {
+      const revoked = await this.service.revokeInvitationByToken(
+        parsed.data.token,
+        context.tenantId,
+        context.orgId,
+      );
+      return Response.json({ message: "Invitación revocada" }, { status: 200 });
+    } catch (e) {
+      console.error("[OrganizationController.revokeInvite] Error:", e);
+      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+    }
+  }
+
+  async rejectInvite(
+    req: Request,
+    context: import("../types").AuthContext | undefined,
+  ): Promise<Response> {
+    if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
+
+    const RejectSchema = z.object({ token: z.string().min(5) }).strict();
+    const parsed = RejectSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return Response.json(
+        { error: "Bad Request", details: parsed.error.flatten() },
+        { status: 400 },
+      );
+    }
+
+    try {
+      const user = await this.userService.getUserById(context.userId);
+      if (!user) return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
+      const rejected = await this.service.rejectInvitation(parsed.data.token, user.email);
+      return Response.json({ message: "Invitación rechazada" }, { status: 200 });
+    } catch (error: any) {
+      console.error("[OrganizationController.rejectInvite] Error:", error);
+      if (error.name === "NotFoundError") {
+        return Response.json({ error: "Invitación no encontrada" }, { status: 404 });
+      }
+      if (error.name === "ForbiddenError") {
+        return Response.json({ error: "Forbidden", message: error.message }, { status: 403 });
+      }
+      if (error.name === "InvalidStateError") {
+        return Response.json({ error: "Conflict", message: error.message }, { status: 409 });
+      }
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   }

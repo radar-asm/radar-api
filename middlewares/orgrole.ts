@@ -1,6 +1,11 @@
 
+import z from 'zod';
 import { orgRepository } from "../src/composition/container";
 import type { AuthContext, GrantedRole, RequireOrgRoleResult } from "../src/types";
+
+const BodySchema = z.object({
+  orgId: z.string().optional(),
+});
 
 export function requireOrgRole(allowedRoles: GrantedRole[]): (req: Request, context:  AuthContext | undefined) 
 => Promise<RequireOrgRoleResult> {
@@ -19,25 +24,36 @@ export function requireOrgRole(allowedRoles: GrantedRole[]): (req: Request, cont
       };
     }
 
-    // 2. Extraer orgId sin consumir el Stream del Body principal
-    // (Ejemplo clonando el stream si viene en el JSON, o leyendo de params/headers)
+    // 2. Extraer orgId sin consumir el Stream del Body principal.
+    // Puede venir desde query params, body o header auxiliar.
     let rawOrgId: unknown;
-    
-    try {
-      // Usamos req.clone() para NO agotar el stream de la request original que usará el controller
-      const body  = await req.clone().json() as { orgId?: number };
-      rawOrgId = body?.orgId;
-    } catch {
-      rawOrgId = undefined;
-    }
 
-    const numericOrgId = Number(rawOrgId);
+  try {
+  const url = new URL(req.url);
+  rawOrgId = url.searchParams.get("orgId") ?? undefined;
 
-    if (!rawOrgId || isNaN(numericOrgId)) {
+  const rawJson = await req.clone().json().catch(() => ({}));
+  
+  // Zod parsea el 'unknown' de forma segura
+  const result = BodySchema.safeParse(rawJson);
+  
+  if (result.success && result.data.orgId) {
+    rawOrgId = result.data.orgId; // TypeScript ya sabe que es string
+  }
+
+  const headerOrgId = req.headers.get("x-org-id");
+  if (headerOrgId) rawOrgId = headerOrgId;
+} catch {
+  rawOrgId = rawOrgId ?? undefined;
+}
+
+    const numericOrgId = typeof rawOrgId === "string" ? Number(rawOrgId) : Number(rawOrgId);
+
+    if (rawOrgId == null || Number.isNaN(numericOrgId) || numericOrgId <= 0) {
       return {
         errorResponse: Response.json(
-          { error: "Se requiere un 'orgId' numérico válido en el body de la petición." },
-          { status: 400 }
+          { error: "Se requiere un 'orgId' numérico válido en la petición." },
+          { status: 400 },
         ),
       };
     }

@@ -319,7 +319,7 @@ export class OrganizationController {
         console.error("[OrganizationController.inviteMember] Failed to send invite email", e);
       }
 
-      return Response.json({ message: "Invitación enviada." }, { status: 200 });
+      return Response.json({ message: "Invitación enviada." }, { status: 201 });
     } catch (error) {
       console.error("[OrganizationController.inviteMember] Error:", error);
       return Response.json({ error: "Internal Server Error" }, { status: 500 });

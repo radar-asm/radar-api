@@ -20,7 +20,8 @@
     "dev": "bun run --watch src/index.ts",
     "lint": "eslint \"src/**/*.ts\"",
     "lint:fix": "eslint \"src/**/*.ts\" --fix",
-    "format": "prettier --write \"src/**/*.ts\""
+    "format": "prettier --write \"src/**/*.ts\"",
+    "test": "bun test"
   },
   "peerDependencies": {
     "typescript": "^5"

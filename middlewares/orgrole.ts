@@ -1,17 +1,22 @@
 
 import z from 'zod';
-import { orgRepository } from "../src/composition/container";
 import type { AuthContext, GrantedRole, RequireOrgRoleResult } from "../src/types";
 
 const BodySchema = z.object({
-  orgId: z.string().optional(),
+  orgId: z.union([z.string(), z.number()]).optional(),
 });
 
-export function requireOrgRole(allowedRoles: GrantedRole[]): (req: Request, context:  AuthContext | undefined) 
-=> Promise<RequireOrgRoleResult> {
+type OrgRepository = {
+  getMemberRole(userId: number, orgId: number): Promise<{ grantedRole: GrantedRole; orgDomain: string; organizationId: number } | null>;
+};
+
+export function requireOrgRole(
+  allowedRoles: GrantedRole[],
+  orgRepo?: OrgRepository,
+): (req: Request, context: AuthContext | undefined) => Promise<RequireOrgRoleResult> {
   return async (
     req: Request,
-    context: AuthContext | undefined
+    context: AuthContext | undefined,
   ): Promise<RequireOrgRoleResult> => {
     
     // 1. Validar autenticación previa
@@ -33,7 +38,7 @@ export function requireOrgRole(allowedRoles: GrantedRole[]): (req: Request, cont
   rawOrgId = url.searchParams.get("orgId") ?? undefined;
 
   const rawJson = await req.clone().json().catch(() => ({}));
-  
+
   // Zod parsea el 'unknown' de forma segura
   const result = BodySchema.safeParse(rawJson);
   
@@ -59,7 +64,8 @@ export function requireOrgRole(allowedRoles: GrantedRole[]): (req: Request, cont
     }
 
     // 3. Consultar DB
-    const membership = await orgRepository.getMemberRole(context.userId, numericOrgId);
+    const repository = orgRepo ?? (await import("../src/composition/container")).orgRepository;
+    const membership = await repository.getMemberRole(context.userId, numericOrgId);
 
     // 4. Validar pertenencia y bloqueos
     if (!membership || membership.grantedRole === "banned") {

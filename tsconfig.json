@@ -33,6 +33,7 @@
   },
   "exclude": [
     "test",
-    "test/**"
+    "test/**",
+    "src/middlewares/sanitize.ts"
   ]
 }

@@ -46,11 +46,11 @@ export class SQLiteOrganizationRepository {
     role: string = "internal_owner",
   ): Promise<void> {
     const sql = `
-      INSERT INTO tenant_organizations (tenant_id,user_id, organization_id, granted_role)
-      VALUES (?, ?, ?)
+      INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
+      VALUES (?, ?, ?, ?)
       ON CONFLICT(tenant_id,user_id, organization_id) DO UPDATE SET granted_role = excluded.granted_role
     `;
-    this.db.prepare(sql).run(tenantId, userId, organizationId, role);
+    this.db.prepare(sql).run(tenantId, organizationId, userId, role);
   }
 
   // 2. Marcar la organización como verificada
@@ -137,13 +137,13 @@ export class SQLiteOrganizationRepository {
       SELECT 
         u.id as userId,
         u.email,
-        to.granted_role as grantedRole,
-        to.joined_at as joinedAt,
+        to_rel.granted_role as grantedRole,
+        to_rel.created_at as joinedAt,
         inviter.email as invitedByEmail
-      FROM tenant_organizations to
-      JOIN users u ON to.user_id = u.id
-      LEFT JOIN users inviter ON to.invited_by = inviter.id
-      WHERE to.organization_id = ? AND to.tenant_id = ?
+      FROM tenant_organizations to_rel
+      JOIN users u ON to_rel.user_id = u.id
+      LEFT JOIN users inviter ON to_rel.invited_by = inviter.id
+      WHERE to_rel.organization_id = ? AND to_rel.tenant_id = ?
     `;
 
     const rows = this.db.prepare(sql).all(organizationId, tenantId) as MemberDTO[];

@@ -19,9 +19,10 @@ export class TenantService {
   async linkOrganization(
     tenantId: number,
     organizationId: number,
+    userId: number,
     role?: GrantedRole,
   ): Promise<void> {
-    return await this.tenantRepository.linkOrganization(tenantId, organizationId, role);
+    return await this.tenantRepository.linkOrganization(tenantId, organizationId, userId, role);
   }
 
   // 🟢 LA LÓGICA DE NEGOCIO: ¿Tiene permitido escanear este mes?

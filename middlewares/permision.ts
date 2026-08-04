@@ -28,14 +28,14 @@ export async function requireAuth(req: Request): Promise<{
   };
   errorResponse?: Response;
 }> {
-  const cookieHeader = req.headers.get("Cookie") || "";
-  const match = cookieHeader.match(/auth_token=([^;]+)/);
-  const token = match ? match[1] : null;
+  const authHeader = req.headers.get("Authorization") || "";
+  const tokenMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = tokenMatch && tokenMatch[1] ? tokenMatch[1].trim() : null;
 
   if (!token) {
     return {
       errorResponse: Response.json(
-        { error: "No autorizado", message: "Falta token de sesión" },
+        { error: "No autorizado", message: "Falta token Bearer" },
         { status: 401 },
       ),
     };
@@ -43,6 +43,10 @@ export async function requireAuth(req: Request): Promise<{
 
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
+
+    if (payload.purpose !== "session") {
+      throw new Error("Invalid token purpose");
+    }
 
     const userId = payload.userId;
     const tenantId = payload.tenantId;

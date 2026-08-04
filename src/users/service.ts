@@ -36,16 +36,23 @@ export class UserService {
           name: companyName,
           tenantType: tenantType,
         });
-        await this.userRepo.createNewUser({
-          tenant_id: Number(tenantId),
-          email,
-          password_hash: hashedPassword,
-        });
+        const userId = Number(
+          await this.userRepo.createNewUser({
+            tenant_id: Number(tenantId),
+            email,
+            password_hash: hashedPassword,
+          }),
+        );
 
         if (tenantType === "company_internal") {
           const orgId = await this.orgRepo.findOrCreate(domainRoot);
 
-          await this.tenantRepo.linkOrganization(Number(tenantId), Number(orgId), "internal_owner");
+          await this.tenantRepo.linkOrganization(
+            Number(tenantId),
+            Number(orgId),
+            userId,
+            "internal_owner",
+          );
 
           return { tenantId, orgId };
         }

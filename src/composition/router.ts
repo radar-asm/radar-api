@@ -1,6 +1,7 @@
 import { requireAuth } from "../../middlewares/permision";
-import { sanitizeRequest } from "../middlewares/sanitize";
+import { sanitizeRequest } from "../../middlewares/sanitize";
 import type { AuthContext } from "../types";
+export const ALLOWED_ORIGIN = process.env.FRONTEND_URL || "http://localhost:3000";
 
 export type ControllerHandler = (
   req: Request,
@@ -50,7 +51,6 @@ export class Router {
   getRoutes(): Map<string, RouteDefinition> {
     return this.routes;
   }
-
   // El despachador que va a invocar Bun.serve
   async resolve(req: Request): Promise<Response> {
     const url = new URL(req.url);
@@ -58,10 +58,11 @@ export class Router {
     const route = this.routes.get(key);
 
     const headers = {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+      "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-      // Security headers (basic set)
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      // Security headers
       "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
       "X-Frame-Options": "DENY",
       "X-Content-Type-Options": "nosniff",
@@ -70,7 +71,7 @@ export class Router {
     };
 
     if (req.method === "OPTIONS") {
-      return new Response(null, { headers });
+      return new Response(null, { status: 204, headers });
     }
 
     if (!route) {

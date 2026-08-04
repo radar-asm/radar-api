@@ -26,14 +26,15 @@ export class SQLiteTenantRepository {
   async linkOrganization(
     tenantId: number,
     organizationId: number,
+    userId: number,
     grantedRole: GrantedRole = "external_auditor", // 🟢 Rol restringido por contrato
   ): Promise<void> {
     try {
       const sql = `
-        INSERT OR IGNORE INTO tenant_organizations (tenant_id, organization_id, granted_role)
-        VALUES (?, ?, ?)
+        INSERT OR IGNORE INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
+        VALUES (?, ?, ?, ?)
       `;
-      this.db.prepare(sql).run(tenantId, organizationId, grantedRole);
+      this.db.prepare(sql).run(tenantId, organizationId, userId, grantedRole);
     } catch (e) {
       console.error("[REPOSITORY ERROR] Falló al vincular tenant con organización:", e);
       throw e;
@@ -43,9 +44,9 @@ export class SQLiteTenantRepository {
   async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     try {
       const sql = `SELECT id, name, plan_tier, stripe_customer_id, tenant_type, created_at FROM tenants WHERE id = ?`;
-      const tenant = this.db.prepare(sql).get(tenantId) as TenantRow | undefined;
+      const tenant = this.db.prepare(sql).get(tenantId) as TenantRow | null | undefined;
 
-      return tenant;
+      return tenant ?? undefined;
     } catch (e) {
       console.error("[REPOSITORY ERROR] Falló al buscar tenant por ID:", e);
       throw e;

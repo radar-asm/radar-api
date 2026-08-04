@@ -2,14 +2,15 @@ import { type EmailService } from "../../helpers/emailService";
 import type { TenantType } from "../types";
 import { type UserService } from "./service";
 import { SignJWT, jwtVerify } from "jose";
-import { JWT_SECRET } from "../auth";
+import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
+import { ALLOWED_ORIGIN } from "../composition/router";
 
 export class UserController {
   constructor(
     private userService: UserService,
     private emailService: EmailService,
-  ) {}
+  ) { }
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
@@ -122,23 +123,28 @@ export class UserController {
         role: user.role,
         planTier: tenant?.plan_tier || "free",
         userStatus: user.status,
+        purpose: "session",
       })
         .setProtectedHeader({ alg: "HS256" })
         .setIssuedAt()
-        .setExpirationTime("2h") // El token vence en 2 horas
+        .setExpirationTime(`${JWT_SESSION_EXPIRATION_SECONDS}s`)
         .sign(JWT_SECRET);
 
       return new Response(
         JSON.stringify({
           status: "success",
           message: "Login exitoso",
+          token: jwt,
+          tokenType: "Bearer",
+          expiresIn: JWT_SESSION_EXPIRATION_SECONDS,
           user: { email: user.email, role: user.role },
         }),
         {
           status: 200,
           headers: {
             "Content-Type": "application/json",
-            "Set-Cookie": `auth_token=${jwt}; HttpOnly; Path=/; Max-Age=7200; SameSite=Strict; ${process.env.NODE_ENV === "production" ? "Secure;" : ""}`,
+            "Cache-Control": "no-store",
+            Pragma: "no-cache",
           },
         },
       );

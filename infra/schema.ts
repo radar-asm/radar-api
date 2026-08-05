@@ -112,32 +112,33 @@ CREATE TABLE IF NOT EXISTS tenant_organizations (
   );
 
   -- 8. TABLA CRÍTICA: TARGETS (Subdominios individuales descubiertos)
-  CREATE TABLE IF NOT EXISTS targets (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    scan_id INTEGER NOT NULL,
-    host TEXT NOT NULL,
-    ip TEXT,
-    url TEXT,
-    root_domain TEXT,
-    title TEXT,
-    infra_type INTEGER,
-    query TEXT,                      -- Columna analítica de búsquedas
-    webserver TEXT,
-    status_code INTEGER,
-    scan_status TEXT DEFAULT 'PENDING',
-    cdn INTEGER DEFAULT 0,
-    action INTEGER DEFAULT 0,
-    hsts BOOLEAN DEFAULT 0,
-    csp BOOLEAN DEFAULT 0,
-    xfo BOOLEAN DEFAULT 0,
-    nosniff BOOLEAN DEFAULT 0,
-    priority INTEGER DEFAULT 0,             -- Métrica analítica acoplada
-    app_status INTEGER DEFAULT 0,           -- Métrica analítica acoplada
-    is_server_trustful INTEGER DEFAULT 1,   -- Métrica analítica acoplada
-    FOREIGN KEY(scan_id, ip) REFERENCES infrastructure(scan_id, ip),
-    FOREIGN KEY(root_domain) REFERENCES whois_data(root_domain),
-    FOREIGN KEY(scan_id) REFERENCES scans(id)
-  );
+CREATE TABLE IF NOT EXISTS targets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scan_id INTEGER NOT NULL,
+  host TEXT NOT NULL,
+  ip TEXT,
+  url TEXT,
+  root_domain TEXT,
+  title TEXT,
+  infra_type INTEGER,
+  query TEXT,
+  webserver TEXT,
+  status_code INTEGER,
+  scan_status TEXT DEFAULT 'PENDING',
+  cdn INTEGER DEFAULT 0,
+  action INTEGER DEFAULT 0,
+  hsts BOOLEAN DEFAULT 0,
+  csp BOOLEAN DEFAULT 0,
+  xfo BOOLEAN DEFAULT 0,
+  nosniff BOOLEAN DEFAULT 0,
+  priority INTEGER DEFAULT 0,
+  app_status INTEGER DEFAULT 0,
+  is_server_trustful INTEGER DEFAULT 1,
+  
+  -- Solo dos claves foráneas simples e independientes:
+  FOREIGN KEY(root_domain) REFERENCES whois_data(root_domain),
+  FOREIGN KEY(scan_id) REFERENCES scans(id) ON DELETE CASCADE
+);
 
   -- 9. TABLA: PORTS (Puertos e infraestructura de red por target)
   CREATE TABLE IF NOT EXISTS ports (

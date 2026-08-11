@@ -3,7 +3,6 @@ import type { AnalyzedTarget } from "../../types";
 
 export function scoreImpact(item: AnalyzedTarget): number {
   let score = 0;
-  console.log("SCORE IMPACT ITEM", item);
   let host = item.host.toLowerCase();
 
   // 1. Clonamos los arrays y los ordenamos por longitud de mayor a menor.

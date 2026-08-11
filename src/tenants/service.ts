@@ -1,5 +1,5 @@
 // src/tenants/service.ts
-import type { GrantedRole, TenantRow, TenantType } from "../types";
+import type { GrantedRole, OrganizationRow, TenantRow, TenantType } from "../types";
 import { SQLiteTenantRepository } from "./repository";
 
 export class TenantService {
@@ -9,7 +9,6 @@ export class TenantService {
   async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     return await this.tenantRepository.getTenantById(tenantId);
   }
-
   // Registra un nuevo tenant en el sistema
   async createTenant(name: string, tenantType: TenantType): Promise<number | bigint> {
     return await this.tenantRepository.createTenant({ name, tenantType });

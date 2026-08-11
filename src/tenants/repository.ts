@@ -9,13 +9,12 @@ export class SQLiteTenantRepository {
     tenantType = "company_internal",
   }: {
     name: string;
-    tenantType: TenantType; // 🟢 Tipado estricto del negocio
+    tenantType: TenantType;
   }): Promise<number> {
     try {
       const sql = `INSERT INTO tenants (name, tenant_type) VALUES (?, ?)`;
       const result = this.db.prepare(sql).run(name, tenantType);
 
-      // Convertimos explícitamente a number ya que SQLite en Bun maneja ids numéricos
       return Number(result.lastInsertRowid);
     } catch (e) {
       console.error("[REPOSITORY ERROR] Falló al crear el tenant:", e);
@@ -53,7 +52,7 @@ export class SQLiteTenantRepository {
     }
   }
 
-  getMonthlyScanCount(tenantId: number): number {
+  async getMonthlyScanCount(tenantId: number): Promise<number> {
     try {
       const sql = `
         SELECT COUNT(*) AS total 
@@ -69,4 +68,29 @@ export class SQLiteTenantRepository {
       throw e;
     }
   }
+
+async getUserOrganizations(tenantId: number, userId: number) {
+  const query = `
+    SELECT 
+      o.id AS organization_id,
+      o.name AS organization_name,
+      o.root_domain,
+      o.verified,
+      t_org.granted_role
+    FROM tenant_organizations t_org
+    INNER JOIN organizations o ON t_org.organization_id = o.id
+    WHERE t_org.tenant_id = ? AND t_org.user_id = ?
+    ORDER BY o.name ASC
+  `;
+
+  const rows = this.db.prepare(query).all(tenantId, userId) as any[];
+
+  return rows.map((row: any) => ({
+    organization_id: row.organization_id,
+    organization_name: row.organization_name,
+    root_domain: row.root_domain,
+    verified: row.verified,
+    granted_role: row.granted_role as GrantedRole,
+  }));
+}
 }

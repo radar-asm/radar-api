@@ -9,6 +9,16 @@ export function createUserRouter(): Router {
     async (req, context): Promise<Response> => userController.getUserById(req),
     true,
   );
+  router.get(
+    "/api/my-organizations",
+    async (req, context): Promise<Response> => {
+      if (!context) {
+        return Response.json({ error: "No autorizado" }, { status: 401 });
+      }
+      return userController.getTenantOrganizations(req, context);
+    },
+    true,
+  );
 
   // ==========================================
   // 🔓 RUTAS PÚBLICAS

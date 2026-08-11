@@ -1,5 +1,5 @@
 import { type EmailService } from "../../helpers/emailService";
-import type { TenantType } from "../types";
+import type { AuthContext, OrganizationRow, TenantType } from "../types";
 import { type UserService } from "./service";
 import { SignJWT, jwtVerify } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
@@ -203,6 +203,19 @@ export class UserController {
     } catch (error: any) {
       console.error("[UserController.verifyEmail] Error:", error);
       return Response.json({ error: error.message || "Invalid token" }, { status: 400 });
+    }
+  }
+  async getTenantOrganizations(req: Request, context: AuthContext): Promise<Response> {
+    try {
+      const organizations = await this.userService.getTenantOrganizations(
+        context.tenantId,
+        context.userId,
+      );
+      return Response.json({ data: organizations }, { status: 200 });
+    } catch (e) {
+      /* handle error */
+      console.error("[Tenant Organizations]", e);
+      return Response.json({ error: e.message || "Something Went Wrong" }, { status: 500 });
     }
   }
 }

@@ -91,7 +91,6 @@ export class ScanController {
             .enrichScanIPsInBulk(Number(scanId))
             .then(async (): Promise<void> => {
               await this.deltaService.computeDelta(Number(scanId));
-              // Única emisión al finalizar el pipeline completo
               this.apiEvents.emit("radar_event", { ...body, status: "completed" });
             })
             .catch((err): void =>

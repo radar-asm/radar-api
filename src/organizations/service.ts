@@ -63,7 +63,7 @@ export class OrganizationService {
 
     // 1. Buscamos o creamos la organización
     const org = await this.repo.findByDomain(domain);
-    console.log({org})
+    console.log({ org });
     if (!org) return false;
 
     // Si ya está verificada, simplemente vinculamos al tenant/usuario
@@ -83,7 +83,7 @@ export class OrganizationService {
     let isValid = false;
     if (method === "dns") {
       isValid = await this.validateDnsChallenge(domain, org.verification_token!);
-      console.log({isValid})
+      console.log({ isValid });
     } else if (method === "http") {
       isValid = await this.validateChallenge(domain, org.verification_token!);
     }

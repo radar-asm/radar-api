@@ -17,7 +17,6 @@ export class OrganizationController {
       if (!domain) return null;
       const rootDomain = normalizeOrgDomain(domain);
       if (!rootDomain) return null;
-
       return await this.service.findOrg(rootDomain);
     } catch (e) {
       console.error("[findOrgByDomain Error]:", e);
@@ -63,8 +62,6 @@ export class OrganizationController {
     }
   }
 
-  // OrganizationController.ts
-
   async validateOrg(req: Request, context: AuthContext | undefined): Promise<Response> {
     if (!context?.userId || !context?.tenantId) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
@@ -94,8 +91,6 @@ export class OrganizationController {
 
       const method = body.method || "dns";
 
-      // Ejecutamos la validación en el servicio
-      // console.log( {context,domain,method},body.demoBypass)
       const isValidated = await this.service.validateOwnership({
         domain,
         tenantId: context.tenantId,
@@ -369,7 +364,7 @@ export class OrganizationController {
     }
 
     try {
-      const revoked = await this.service.revokeInvitationByToken(
+      await this.service.revokeInvitationByToken(
         parsed.data.token,
         context.tenantId,
         context.orgId,
@@ -399,7 +394,7 @@ export class OrganizationController {
     try {
       const user = await this.userService.getUserById(context.userId);
       if (!user) return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
-      const rejected = await this.service.rejectInvitation(parsed.data.token, user.email);
+      await this.service.rejectInvitation(parsed.data.token, user.email);
       return Response.json({ message: "Invitación rechazada" }, { status: 200 });
     } catch (error: any) {
       console.error("[OrganizationController.rejectInvite] Error:", error);

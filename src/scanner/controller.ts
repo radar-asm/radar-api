@@ -17,26 +17,34 @@ export class ScanController {
   // POST /api/scan
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
-      // console.info("EMPEZANDO ESCANEO");
-      const body = (await req.json()) as {
-        target?: string;
-      };
+      const body = (await req.json()) as { target?: string };
 
-      if (!body.target || !context) return new Response("Missing requiered field", { status: 400 });
-
-      const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
-      const orgId = await this.orgController.findOrgByDomainOrCreate(body.target);
-      if (!orgId) {
-        return new Response("Invalid Or Missing URL", { status: 400 });
+      if (!body.target || !context?.tenantId || !context?.userId) {
+        return new Response("Missing required fields", { status: 400 });
       }
 
-      const scanId = await this.scanService.startScan(context.tenantId, orgId, body.target);
-      // console.log("IDS CREADOS: ", { orgId, scanId });
+      const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
+      const org = await this.orgController.findOrgByDomain(body.target);
+
+      // 2. Evaluamos estado de verificación
+      if (!org || !org.verified) {
+        // Si no existe o existe pero verified === 0 (o false), rebotamos.
+        return Response.json(
+          {
+            error: "Forbidden",
+            message:
+              "La organización no existe o no ha sido verificada mediante Ownership Challenge.",
+            requiresVerification: true,
+          },
+          { status: 403 },
+        );
+      }
+      const scanId = await this.scanService.startScan(context.tenantId, org.id, body.target);
 
       const cmd = this.scanService.executeDockerScan(
         body.target,
         context.tenantId,
-        orgId,
+        org.id,
         dockerNetwork,
         scanId,
       );
@@ -61,6 +69,7 @@ export class ScanController {
     return Response.json(dashboardData);
   };
 
+  // POST /api/webhook
   handleWebhook = async (req: Request): Promise<Response> => {
     try {
       const url = new URL(req.url);
@@ -68,38 +77,31 @@ export class ScanController {
       const numericOrgId = Number(orgId);
 
       const body = (await req.json()) as RadarWebhookRequest;
-      // console.log("[DATO RECIBIDO VIA DOCKER:]", body);
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
       if (isNaN(numericOrgId) || isNaN(numericScanId)) {
-        // console.warn("[WEBHOOK SECURITY ALERT] Se recibieron IDs no numéricos.");
         return new Response("Bad Request: Invalid ID format", { status: 400 });
       }
 
+      // CASO 1: Escaneo finalizado
       if (body.status === "completed" || body.event?.includes("finished")) {
-        // console.info("WEBHOOK COMPLETED", body);
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
             .then(async (): Promise<void> => {
               await this.deltaService.computeDelta(Number(scanId));
+              // Única emisión al finalizar el pipeline completo
               this.apiEvents.emit("radar_event", { ...body, status: "completed" });
-              /*   console.log( */
-              /* `[WEBHOOK SUCCESS] Pipeline cerrado por completo para Scan ID: ${scanId}`, */
-              /* ); */
             })
             .catch((err): void =>
-              console.error(
-                `[CRITICAL] Fallo en cadena de background del Webhook (ScanId: ${scanId}):`,
-                err,
-              ),
+              console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err),
             );
         }
-        this.apiEvents.emit("radar_event", body);
         return new Response("OK", { status: 200 });
       }
 
+      // CASO 2: Evento en progreso (streaming)
       const {
         enrichedResponse,
         payload,
@@ -108,9 +110,9 @@ export class ScanController {
         isTrustful,
         scoringTarget,
       } = sendToApiProccessedData(body);
-      // EMISIÓN SSE EN TIEMPO REAL
+
+      // Emisión limpia al bus global de eventos
       this.apiEvents.emit("radar_event", enrichedResponse);
-      // console.log("[EMISION DE DATO VIA STREAMING:]", enrichedResponse);
 
       await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
@@ -120,65 +122,39 @@ export class ScanController {
 
       return new Response("OK", { status: 200 });
     } catch (error) {
-      console.error("[ScanController.startScan] Error:", error);
+      console.error("[ScanController.handleWebhook] Error:", error);
       return new Response("Bad Request", { status: 400 });
     }
-  };
+  }; // GET /api/events (SSE Stream)
   // GET /api/events (SSE Stream)
   streamEvents = (): Response => {
     let heartbeatTimer: Timer;
-    const openConnectionsRef = this.openConnections;
-
-    // 🟢 Declaramos el listener con una función nombrada para poder removerla al desconectar
-    const onRadarEvent = (eventData: unknown): void => {
-      try {
-        // 🟢 Envoltura estricta bajo el protocolo SSE (data: JSON\n\n)
-        const sseFormattedMessage = `data: ${JSON.stringify(eventData)}\n\n`;
-
-        // Transmitimos el mensaje a todos los clientes enganchados en este hilo
-        for (const controller of openConnectionsRef) {
-          try {
-            controller.enqueue(sseFormattedMessage);
-          } catch {
-            openConnectionsRef.delete(controller);
-          }
-        }
-      } catch (err) {
-        console.error("[SSE TRANSMIT ERROR]:", err);
-      }
-    };
+    let currentController: ReadableStreamDefaultController;
 
     const stream = new ReadableStream({
       start: (controller): void => {
-        openConnectionsRef.add(controller);
+        currentController = controller;
+        // Solo registramos ESTA conexión en la lista activa
+        this.openConnections.add(controller);
+
+        // Handshake inicial de SSE
         controller.enqueue(`data: {"status":"connected"}\n\n`);
 
-        // 🟢 Escuchamos el bus de eventos global de la API en caliente
-        this.apiEvents.on("radar_event", onRadarEvent);
-
-        // Heartbeat para evitar que los proxies (Nginx/Cloudflare) o el navegador corten la conexión
+        // Heartbeat / Ping cada 5s para evitar timeout de proxies (Nginx/Cloudflare)
         heartbeatTimer = setInterval((): void => {
           try {
             controller.enqueue(":\n\n");
           } catch {
             clearInterval(heartbeatTimer);
+            this.openConnections.delete(controller);
           }
         }, 5000);
       },
       cancel: (): void => {
         if (heartbeatTimer) clearInterval(heartbeatTimer);
-
-        // 🟢 Limpieza crucial: Removemos el listener para evitar fugas de memoria (Memory Leaks)
-        this.apiEvents.off("radar_event", onRadarEvent);
-
-        // Limpiamos los controladores muertos
-        for (const controller of openConnectionsRef) {
-          openConnectionsRef.delete(controller);
-          try {
-            // Intentamos detectar cuál se cerró, o limpiamos por referencia externa si es necesario
-          } catch (e) {
-            console.error("[ScanController.streamEvents] Error:", e);
-          }
+        // LIMPIEZA ESPECÍFICA: Borra solo al cliente que cerró la conexión
+        if (currentController) {
+          this.openConnections.delete(currentController);
         }
       },
     });
@@ -193,7 +169,6 @@ export class ScanController {
       },
     });
   };
-
   getHostDetailById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");

@@ -4,13 +4,12 @@ import { type UserService } from "./service";
 import { SignJWT, jwtVerify } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
-import { ALLOWED_ORIGIN } from "../composition/router";
 
 export class UserController {
   constructor(
     private userService: UserService,
     private emailService: EmailService,
-  ) { }
+  ) {}
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {

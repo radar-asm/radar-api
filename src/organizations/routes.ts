@@ -18,11 +18,11 @@ export function createOrganizationRouter(): Router {
       if (!context) {
         return Response.json({ error: "No autorizado" }, { status: 401 });
       }
-      const result = await ownerRoleMiddleware(req, context);
-      if (result.errorResponse) {
-        return result.errorResponse;
-      }
-      return orgController.validateOrg(req, result.newContext);
+/*       const result = await ownerRoleMiddleware(req, context); */
+      /* if (result.errorResponse) { */
+      /*   return result.errorResponse; */
+      /* } */
+      return orgController.validateOrg(req, context);
     },
     true,
   );
@@ -39,7 +39,7 @@ export function createOrganizationRouter(): Router {
       if (result.errorResponse) {
         return result.errorResponse;
       }
-      return orgController.validateOrgDns(req, result.newContext);
+      return orgController.validateOrg(req, result.newContext);
     },
     true,
   );

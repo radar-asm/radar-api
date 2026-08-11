@@ -1,7 +1,15 @@
-import type { GrantedRole, MemberDTO, InvitationRow, OrganizationRow } from "../types";
+import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 import { emailService } from "../../helpers/emailService";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
+
+export interface ValidateOwnershipParams {
+  domain: string;
+  tenantId: number;
+  userId: number;
+  method: "dns" | "http";
+  demoBypass?: boolean;
+}
 
 export class OrganizationService {
   constructor(private repo: SQLiteOrganizationRepository) {}
@@ -45,43 +53,44 @@ export class OrganizationService {
     }
   }
 
-  async executeDns(domain: string, tenantId: number, userId: number): Promise<boolean> {
+  async findOrg(domain: string): Promise<OrganizationRow | null> {
     const org: null | OrganizationRow = await this.repo.findByDomain(domain);
-    if (!org) return false;
-    if (org.verified) {
-      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-      return true;
-    }
-
-    const isValid = await this.validateDnsChallenge(domain, org.verification_token!);
-    if (isValid) {
-      await this.repo.markAsVerified(org.id);
-      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-      return true;
-    }
-    return false;
+    return org;
   }
 
-  async execute(domain: string, tenantId: number, userId: number): Promise<boolean> {
-    // 1. Buscamos la organización
-    const org: null | OrganizationRow = await this.repo.findByDomain(domain);
+  async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
+    const { domain, tenantId, userId, method, demoBypass } = params;
+
+    // 1. Buscamos o creamos la organización
+    const org = await this.repo.findByDomain(domain);
+    console.log({org})
     if (!org) return false;
+
+    // Si ya está verificada, simplemente vinculamos al tenant/usuario
     if (org.verified) {
       await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
       return true;
     }
-    // 2. Validamos el reto contra el servidor remoto (.well-known)
-    // verification_token is created at organization creation time; assert non-null for TS
-    const isValid = await this.validateChallenge(domain, org.verification_token!);
+
+    // 2. MODO DEMO / BYPASS CON DESLINDE DE RESPONSABILIDAD
+    if (demoBypass) {
+      await this.repo.markAsVerified(org.id);
+      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+      return true;
+    }
+
+    // 3. VALIDACIÓN REAL SEGÚN EL MÉTODO ELEGIDO
+    let isValid = false;
+    if (method === "dns") {
+      isValid = await this.validateDnsChallenge(domain, org.verification_token!);
+      console.log({isValid})
+    } else if (method === "http") {
+      isValid = await this.validateChallenge(domain, org.verification_token!);
+    }
 
     if (isValid) {
-      // 3. Transacción o llamadas al repo:
-      // a) Marcar la organización como verificada
       await this.repo.markAsVerified(org.id);
-
-      // b) Asignar al Tenant como dueño de esta organización
       await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-
       return true;
     }
 

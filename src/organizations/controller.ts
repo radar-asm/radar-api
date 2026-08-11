@@ -1,6 +1,6 @@
 import { isValidUrl } from "../../helpers/isValidUrl";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
-import type { GrantedRole, OrgAuthContext } from "../types";
+import type { AuthContext, GrantedRole, OrganizationRow, OrgAuthContext } from "../types";
 import { z } from "zod";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
@@ -12,6 +12,18 @@ export class OrganizationController {
     private userService: UserService,
   ) {}
 
+  async findOrgByDomain(domain: string): Promise<OrganizationRow | null> {
+    try {
+      if (!domain) return null;
+      const rootDomain = normalizeOrgDomain(domain);
+      if (!rootDomain) return null;
+
+      return await this.service.findOrg(rootDomain);
+    } catch (e) {
+      console.error("[findOrgByDomain Error]:", e);
+      return null;
+    }
+  }
   async findOrgByDomainOrCreate(inputTarget: string): Promise<number | null> {
     if (!inputTarget) return null;
     let targetClean = inputTarget.trim().toLowerCase();
@@ -51,103 +63,63 @@ export class OrganizationController {
     }
   }
 
-  async validateOrg(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
-    if (!context) {
+  // OrganizationController.ts
+
+  async validateOrg(req: Request, context: AuthContext | undefined): Promise<Response> {
+    if (!context?.userId || !context?.tenantId) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
 
     try {
-      const body = (await req.json()) as { domain?: string };
+      const body = (await req.json()) as {
+        domain?: string;
+        method?: "dns" | "http";
+        demoBypass?: boolean;
+      };
+
       if (!body.domain) {
         return Response.json(
           { error: "Bad Request", message: "El campo 'domain' es obligatorio" },
           { status: 400 },
         );
       }
-      const requestedDomain = normalizeOrgDomain(body.domain);
-      const authorizedDomain = normalizeOrgDomain(context.orgDomain);
 
-      if (!requestedDomain || requestedDomain !== authorizedDomain) {
+      const domain = normalizeOrgDomain(body.domain);
+      if (!domain) {
         return Response.json(
-          {
-            error: "Bad Request",
-            message:
-              "El campo 'domain' es obligatorio o no coincide con el dominio de la organización",
-          },
+          { error: "Bad Request", message: "Dominio inválido" },
           { status: 400 },
         );
       }
 
-      const isValidated = await this.service.execute(
-        context.orgDomain,
-        context.tenantId,
-        context.userId,
-      );
+      const method = body.method || "dns";
+
+      // Ejecutamos la validación en el servicio
+      // console.log( {context,domain,method},body.demoBypass)
+      const isValidated = await this.service.validateOwnership({
+        domain,
+        tenantId: context.tenantId,
+        userId: context.userId,
+        method,
+        demoBypass: body.demoBypass || process.env.DEMO_MODE === "true",
+      });
 
       if (isValidated) {
         return Response.json(
-          { message: "La Organización se validó exitosamente" },
+          { message: "La Organización se validó exitosamente", domain },
           { status: 200 },
         );
       }
+
       return Response.json(
         {
-          error: "Bad Request",
-          message: "Ocurrió un error durante la validación de la organización",
+          error: "Verification Failed",
+          message: `No se pudo verificar el reto ${method.toUpperCase()} para ${domain}.`,
         },
         { status: 400 },
       );
     } catch (e) {
       console.error("[OrganizationController.validateOrg] Error:", e);
-      return Response.json({ error: "Internal Server Error" }, { status: 500 });
-    }
-  }
-
-  async validateOrgDns(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
-    if (!context) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
-    }
-
-    try {
-      const body = (await req.json()) as { domain?: string };
-      if (!body.domain) {
-        return Response.json(
-          { error: "Bad Request", message: "El campo 'domain' es obligatorio" },
-          { status: 400 },
-        );
-      }
-      const requestedDomain = normalizeOrgDomain(body.domain);
-      const authorizedDomain = normalizeOrgDomain(context.orgDomain);
-
-      if (!requestedDomain || requestedDomain !== authorizedDomain) {
-        return Response.json(
-          {
-            error: "Bad Request",
-            message:
-              "El campo 'domain' es obligatorio o no coincide con el dominio de la organización",
-          },
-          { status: 400 },
-        );
-      }
-
-      const isValidated = await this.service.executeDns(
-        context.orgDomain,
-        context.tenantId,
-        context.userId,
-      );
-
-      if (isValidated) {
-        return Response.json(
-          { message: "La Organización se validó exitosamente" },
-          { status: 200 },
-        );
-      }
-      return Response.json(
-        { error: "Bad Request", message: "Ocurrió un error durante la validación DNS" },
-        { status: 400 },
-      );
-    } catch (e) {
-      console.error("[OrganizationController.validateOrgDns] Error:", e);
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   }
@@ -203,7 +175,7 @@ export class OrganizationController {
     }
   }
   async addMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
-    const allowedRoles: GrantedRole[] = ["internal_owner", "external_auditor", "viewer", "banned"];
+    const allowedRoles: GrantedRole[] = ["external_auditor", "viewer", "banned"];
 
     if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
@@ -268,7 +240,7 @@ export class OrganizationController {
   }
 
   async inviteMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
-    const allowedRoles: GrantedRole[] = ["internal_owner", "external_auditor", "viewer", "banned"];
+    const allowedRoles: GrantedRole[] = ["external_auditor", "viewer"];
 
     if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });

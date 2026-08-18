@@ -15,6 +15,7 @@ export class ScanController {
   ) {}
 
   // POST /api/scan
+  // POST /api/scan
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       const body = (await req.json()) as { target?: string };
@@ -26,25 +27,48 @@ export class ScanController {
       const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
       const org = await this.orgController.findOrgByDomain(body.target);
 
-      // 2. Evaluamos estado de verificación
+      // CASO 1: Si no existe en el sistema O existe pero no ha sido verificada
       if (!org || !org.verified) {
-        // Si no existe o existe pero verified === 0 (o false), rebotamos.
         return Response.json(
           {
             error: "Forbidden",
-            message:
-              "La organización no existe o no ha sido verificada mediante Ownership Challenge.",
-            requiresVerification: true,
+            message: "La organización no existe o requiere verificación de propiedad.",
+            requiresVerification: true, // TRIGGER para abrir el Modal en el Frontend
           },
           { status: 403 },
         );
       }
-      const scanId = await this.scanService.startScan(context.tenantId, org.id, body.target);
+
+      // 1. Validar Pertenencia y Existencia en una sola llamada
+      const userOrg = await this.orgController.findUserOrganizationByDomain(
+        body.target,
+        context.userId,
+        context.tenantId
+      );
+
+      // Si no se encuentra la relación usuario-org: Denegar
+      if (!userOrg) {
+        return Response.json(
+          {
+            error: "Forbidden",
+            message: "No perteneces a esta organización o el objetivo no ha sido registrado.",
+            requiresVerification: false,
+          },
+          { status: 403 },
+        );
+      }
+
+      // 3. Ejecutar el scan usando userOrg.organization_id (ID validado)
+      const scanId = await this.scanService.startScan(
+        context.tenantId,
+        userOrg.organization_id,
+        body.target,
+      );
 
       const cmd = this.scanService.executeDockerScan(
         body.target,
         context.tenantId,
-        org.id,
+        userOrg.organization_id,
         dockerNetwork,
         scanId,
       );
@@ -55,7 +79,6 @@ export class ScanController {
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   };
-
   // GET /api/scan/last
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context) {

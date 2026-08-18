@@ -69,28 +69,37 @@ export class SQLiteTenantRepository {
     }
   }
 
-async getUserOrganizations(tenantId: number, userId: number) {
-  const query = `
+  async getUserOrganizations(tenantId: number, userId: number) {
+    const query = `
     SELECT 
       o.id AS organization_id,
       o.name AS organization_name,
       o.root_domain,
       o.verified,
-      t_org.granted_role
+      t_org.granted_role,
+      (
+        SELECT s.id 
+        FROM scans s 
+        WHERE s.organization_id = o.id AND s.tenant_id = ?
+        ORDER BY s.created_at DESC, s.id DESC 
+        LIMIT 1
+      ) AS last_scan_id
     FROM tenant_organizations t_org
     INNER JOIN organizations o ON t_org.organization_id = o.id
     WHERE t_org.tenant_id = ? AND t_org.user_id = ?
     ORDER BY o.name ASC
   `;
 
-  const rows = this.db.prepare(query).all(tenantId, userId) as any[];
+    // Ojo con el orden de los parámetros: pasamos tenantId 2 veces (una para la subquery y otra para el WHERE)
+    const rows = this.db.prepare(query).all(tenantId, tenantId, userId) as any[];
 
-  return rows.map((row: any) => ({
-    organization_id: row.organization_id,
-    organization_name: row.organization_name,
-    root_domain: row.root_domain,
-    verified: row.verified,
-    granted_role: row.granted_role as GrantedRole,
-  }));
-}
+    return rows.map((row: any) => ({
+      organization_id: row.organization_id,
+      organization_name: row.organization_name,
+      root_domain: row.root_domain,
+      verified: row.verified,
+      granted_role: row.granted_role as GrantedRole,
+      last_scan_id: row.last_scan_id ?? null, // Retorna number o null si nunca se escaneó
+    }));
+  }
 }

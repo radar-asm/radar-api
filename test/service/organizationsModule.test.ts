@@ -57,9 +57,27 @@ describe("OrganizationController Happy Path", () => {
     expect(orgId).toBe(42);
   });
 
+  test("findOrgByDomainOrCreate handles public suffixes like co.uk", async () => {
+    const fakeService = {
+      findOrCreateOrganization: async (domain: string) => {
+        expect(domain).toBe("example.co.uk");
+        return 99;
+      },
+    } as unknown as OrganizationService;
+
+    const controller = new OrganizationController(fakeService, {} as UserService);
+    const orgId = await controller.findOrgByDomainOrCreate("https://www.example.co.uk");
+
+    expect(orgId).toBe(99);
+  });
+
   test("validateOrg happy path returns 200", async () => {
     const fakeService = {
-      execute: async (domain: string, tenantId: number, userId: number) => {
+      findOrCreateOrganization: async (domain: string) => {
+        expect(domain).toBe("example.com");
+        return 42;
+      },
+      validateOwnership: async ({ domain, tenantId, userId }: { domain: string; tenantId: number; userId: number }) => {
         expect(domain).toBe("example.com");
         expect(tenantId).toBe(1);
         expect(userId).toBe(1);
@@ -75,7 +93,7 @@ describe("OrganizationController Happy Path", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "La Organización se validó exitosamente" });
+    expect(await response.json()).toEqual({ message: "La Organización se validó exitosamente", domain: "example.com" });
   });
 
   test("getAllMembers returns the member list for a valid owner", async () => {

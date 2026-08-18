@@ -1,6 +1,7 @@
 import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 import { emailService } from "../../helpers/emailService";
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
 export interface ValidateOwnershipParams {
@@ -28,7 +29,8 @@ export class OrganizationService {
     }
   }
   async findOrCreateOrganization(domain: string): Promise<number> {
-    const res = await this.repo.findOrCreate(domain);
+    const normalizedDomain = normalizeOrgDomain(domain);
+    const res = await this.repo.findOrCreate(normalizedDomain || domain);
     return res;
   }
 
@@ -54,15 +56,17 @@ export class OrganizationService {
   }
 
   async findOrg(domain: string): Promise<OrganizationRow | null> {
-    const org: null | OrganizationRow = await this.repo.findByDomain(domain);
+    const normalizedDomain = normalizeOrgDomain(domain);
+    const org: null | OrganizationRow = await this.repo.findByDomain(normalizedDomain || domain);
     return org;
   }
 
   async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
     const { domain, tenantId, userId, method, demoBypass } = params;
+    const normalizedDomain = normalizeOrgDomain(domain) || domain;
 
     // 1. Buscamos o creamos la organización
-    const org = await this.repo.findByDomain(domain);
+    const org = await this.repo.findByDomain(normalizedDomain);
     console.log({ org });
     if (!org) return false;
 
@@ -82,10 +86,10 @@ export class OrganizationService {
     // 3. VALIDACIÓN REAL SEGÚN EL MÉTODO ELEGIDO
     let isValid = false;
     if (method === "dns") {
-      isValid = await this.validateDnsChallenge(domain, org.verification_token!);
+      isValid = await this.validateDnsChallenge(normalizedDomain, org.verification_token!);
       console.log({ isValid });
     } else if (method === "http") {
-      isValid = await this.validateChallenge(domain, org.verification_token!);
+      isValid = await this.validateChallenge(normalizedDomain, org.verification_token!);
     }
 
     if (isValid) {
@@ -201,9 +205,11 @@ export class OrganizationService {
     if (!invite) throw new NotFoundError("Invitación no encontrada");
     if (invite.email !== acceptingUserEmail)
       throw new ForbiddenError("Solo el destinatario puede aceptar su invitación");
+
     if (invite.status !== "PENDING")
       throw new InvalidStateError("Solo las invitaciones PENDING pueden aceptarse");
     const expiresAt = invite.expires_at ? new Date(invite.expires_at) : null;
+
     if (expiresAt && expiresAt < new Date())
       throw new InvalidStateError("La invitación ha expirado");
 
@@ -218,5 +224,14 @@ export class OrganizationService {
     // Mark invitation accepted
     const accepted = await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
     return accepted;
+  }
+
+  async findUserOrganizationByDomain(domain: string, userId: number, tenantId:number) {
+    const isUserFoundedInOrganization = await this.repo.findUserOrganizationByDomain(
+      domain,
+      userId,
+      tenantId
+    );
+    return isUserFoundedInOrganization;
   }
 }

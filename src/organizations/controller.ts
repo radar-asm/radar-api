@@ -25,35 +25,18 @@ export class OrganizationController {
   }
   async findOrgByDomainOrCreate(inputTarget: string): Promise<number | null> {
     if (!inputTarget) return null;
-    let targetClean = inputTarget.trim().toLowerCase();
-    if (!targetClean.startsWith("http://") && !targetClean.startsWith("https://")) {
-      targetClean = "https://" + targetClean;
-    }
+
+    const targetClean = inputTarget.trim();
     if (!isValidUrl(targetClean)) {
       return null;
     }
+
     try {
-      const urlObj = new URL(targetClean);
-      let hostname = urlObj.hostname;
-      if (hostname.startsWith("www.")) {
-        hostname = hostname.substring(4);
+      const rootDomain = normalizeOrgDomain(targetClean);
+      if (!rootDomain) {
+        return null;
       }
-      const parts = hostname.split(".");
-      let rootDomain = hostname;
-      if (parts.length > 2) {
-        const lastPart = parts[parts.length - 1];
-        const secondToLastPart = parts[parts.length - 2];
-        if (
-          lastPart &&
-          lastPart.length === 2 &&
-          secondToLastPart &&
-          secondToLastPart.length === 3
-        ) {
-          rootDomain = parts.slice(-3).join(".");
-        } else {
-          rootDomain = parts.slice(-2).join(".");
-        }
-      }
+
       const orgId = await this.service.findOrCreateOrganization(rootDomain);
       return Number(orgId);
     } catch (e) {
@@ -62,6 +45,16 @@ export class OrganizationController {
     }
   }
 
+  async findUserOrganizationByDomain(domain: string, userId: number,tenantId:number) {
+    try {
+      const user = await this.service.findUserOrganizationByDomain(domain, userId,tenantId);
+      return user;
+    } catch (e) {
+      /* handle error */
+      console.error("[OrganizationController Error]:", e);
+      return null;
+    }
+  }
   async validateOrg(req: Request, context: AuthContext | undefined): Promise<Response> {
     if (!context?.userId || !context?.tenantId) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
@@ -89,8 +82,9 @@ export class OrganizationController {
         );
       }
 
+      const org = await this.findOrgByDomainOrCreate(domain);
       const method = body.method || "dns";
-
+console.log({org,domain},body.domain, "validation")
       const isValidated = await this.service.validateOwnership({
         domain,
         tenantId: context.tenantId,
@@ -98,7 +92,7 @@ export class OrganizationController {
         method,
         demoBypass: body.demoBypass || process.env.DEMO_MODE === "true",
       });
-
+console.log({isValidated},context.tenantId,context.userId,method,body.demoBypass,"validation")
       if (isValidated) {
         return Response.json(
           { message: "La Organización se validó exitosamente", domain },

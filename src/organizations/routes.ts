@@ -24,23 +24,6 @@ export function createOrganizationRouter(): Router {
   );
 
   router.post(
-    "/api/org/validation/dns",
-    async (req: Request, context): Promise<Response> => {
-      const rl = rateLimit(req);
-      if (rl) return rl;
-      if (!context) {
-        return Response.json({ error: "No autorizado" }, { status: 401 });
-      }
-      const result = await ownerRoleMiddleware(req, context);
-      if (result.errorResponse) {
-        return result.errorResponse;
-      }
-      return orgController.validateOrg(req, result.newContext);
-    },
-    true,
-  );
-
-  router.post(
     "/api/org/member/update",
     async (req: Request, context): Promise<Response> => {
       const rl = rateLimit(req);

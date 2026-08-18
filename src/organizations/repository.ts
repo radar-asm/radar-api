@@ -1,5 +1,5 @@
 // src/infra/repositories/SQLiteOrganizationRepository.ts
-import { Database } from "bun:sqlite";
+import { Database, type Changes } from "bun:sqlite";
 import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
 
 // mover el container eliminarlo y poner los exports a los pies, luego consumir el servicio aca
@@ -37,6 +37,28 @@ export class SQLiteOrganizationRepository {
     const newId = await this.create(domain, domain, uniqueToken);
     return Number(newId);
   }
+
+async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
+  const sql = `
+    SELECT 
+      o.id AS organization_id, 
+      o.root_domain, 
+      o.verified, 
+      to_rel.granted_role
+    FROM organizations o
+    INNER JOIN tenant_organizations to_rel ON o.id = to_rel.organization_id
+    WHERE o.root_domain = ? AND to_rel.user_id = ? AND to_rel.tenant_id = ?
+  `;
+
+  return this.db.prepare(sql).get(domain, userId, tenantId) as
+    | {
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
+    | undefined;
+}
 
   // 1. Vincular un Tenant como dueño/miembro de una Organización
   async linkTenant(

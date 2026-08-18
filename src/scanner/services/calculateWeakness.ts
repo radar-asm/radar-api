@@ -1,5 +1,5 @@
 import { CDN_PROVIDERS } from "../../const";
-import type { AnalyzedTarget, Fingerprint } from "../../types";
+import type { AnalyzedTarget, Fingerprint, SecurityHeaders } from "../../types";
 
 export function fingerprintServer(server: string | null): Fingerprint {
   if (!server) return { product: null, server: null, version: null };
@@ -23,7 +23,7 @@ export function fingerprintServer(server: string | null): Fingerprint {
 export function scoreWeakness(item: AnalyzedTarget): number {
   let score = 0;
 
-  const sec = item.http_intel?.security || {};
+  const sec:SecurityHeaders = item.http_intel?.security || {};
 
   if (!sec.hsts) score += 10;
   if (!sec.csp) score += 8;

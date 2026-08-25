@@ -4,11 +4,14 @@ import { scanController } from "../composition/container";
 export function createScannerRouter(): Router {
   const router = new Router();
 
-  router.get("/api/events", async (req): Promise<Response> => scanController.streamEvents(), true);
+
 
   // ==========================================
   // 🔒 RUTAS SCANNER (Autenticado)
   // ==========================================
+
+  router.get("/api/events", async (req, context): Promise<Response> => scanController.streamEvents(req, context), true);
+
   router.post(
     "/api/scan",
     async (req, context): Promise<Response> => scanController.startScan(req, context!),
@@ -33,7 +36,7 @@ export function createScannerRouter(): Router {
     true,
   );
 
-  router.post("/api/webhook", async (req): Promise<Response> => scanController.handleWebhook(req));
+  router.post("/api/webhook", async (req, context): Promise<Response> => scanController.handleWebhook(req, context));
 
   return router;
 }

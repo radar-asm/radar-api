@@ -4,49 +4,66 @@ import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
 import { type DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
+import { normalizeOrgDomain } from '../../helpers/normalizeOrgDomain';
 
 export class ScanController {
   constructor(
     private deltaService: DeltaEngineService,
     private scanService: ScanService,
     private apiEvents: EventEmitter,
-    private openConnections: Set<ReadableStreamDefaultController>,
+    private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
     private orgController: OrganizationController,
-  ) {}
+  ) { }
 
-  // POST /api/scan
-  // POST /api/scan
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       const body = (await req.json()) as { target?: string };
 
       if (!body.target || !context?.tenantId || !context?.userId) {
-        return new Response("Missing required fields", { status: 400 });
+        return Response.json(
+          {
+            error: "Bad Request",
+            message: "EMissing required fields",
+            requiresVerification: false
+          },
+          { status: 400 },
+        );
       }
+      const normalizedDomain = normalizeOrgDomain(body.target)
+      if (!normalizedDomain) {
 
+        return Response.json(
+          {
+            error: "Bad Request",
+            message: "El dominio se parseo incorrectamente",
+            requiresVerification: false,
+          },
+          { status: 400 },
+        );
+      }
       const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
       const org = await this.orgController.findOrgByDomain(body.target);
 
-      // CASO 1: Si no existe en el sistema O existe pero no ha sido verificada
+
+      console.log({ org })
       if (!org || !org.verified) {
         return Response.json(
           {
             error: "Forbidden",
             message: "La organización no existe o requiere verificación de propiedad.",
-            requiresVerification: true, // TRIGGER para abrir el Modal en el Frontend
+            requiresVerification: true,
           },
           { status: 403 },
         );
       }
 
-      // 1. Validar Pertenencia y Existencia en una sola llamada
+      console.log("query antes de find user organization by domain", body.target, context)
       const userOrg = await this.orgController.findUserOrganizationByDomain(
-        body.target,
+        normalizedDomain,
         context.userId,
-        context.tenantId
+        context.tenantId,
       );
-
-      // Si no se encuentra la relación usuario-org: Denegar
+      console.log("user organization:", userOrg)
       if (!userOrg) {
         return Response.json(
           {
@@ -58,11 +75,11 @@ export class ScanController {
         );
       }
 
-      // 3. Ejecutar el scan usando userOrg.organization_id (ID validado)
       const scanId = await this.scanService.startScan(
         context.tenantId,
         userOrg.organization_id,
         body.target,
+        context.userId,
       );
 
       const cmd = this.scanService.executeDockerScan(
@@ -79,7 +96,7 @@ export class ScanController {
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   };
-  // GET /api/scan/last
+
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context) {
       return new Response("Bad Request", { status: 400 });
@@ -93,28 +110,42 @@ export class ScanController {
   };
 
   // POST /api/webhook
-  handleWebhook = async (req: Request): Promise<Response> => {
+  handleWebhook = async (req: Request, context: AuthContext | undefined): Promise<Response> => {
     try {
       const url = new URL(req.url);
       const orgId = url.searchParams.get("org_id");
+      const tenantIdFromQuery = url.searchParams.get("tenant_id");
+      const tenantId = context?.tenantId ?? (tenantIdFromQuery ? Number(tenantIdFromQuery) : undefined);
       const numericOrgId = Number(orgId);
+      const numericTenantId = typeof tenantId === "number" ? Number(tenantId) : NaN;
+
+      if (isNaN(numericTenantId)) {
+        return new Response("Not authorized", { status: 401 });
+      }
 
       const body = (await req.json()) as RadarWebhookRequest;
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
-      if (isNaN(numericOrgId) || isNaN(numericScanId)) {
+      if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
         return new Response("Bad Request: Invalid ID format", { status: 400 });
       }
 
-      // CASO 1: Escaneo finalizado
       if (body.status === "completed" || body.event?.includes("finished")) {
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
             .then(async (): Promise<void> => {
+
               await this.deltaService.computeDelta(Number(scanId));
-              this.apiEvents.emit("radar_event", { ...body, status: "completed" });
+              const ownerUserId = await this.scanService.getScanOwnerUserId(Number(scanId));
+              console.log("[SCAN COMPLETED]")
+              this.apiEvents.emit("radar_event", {
+                ...body,
+                status: "completed",
+                tenantId: numericTenantId,
+                userId: ownerUserId,
+              });
             })
             .catch((err): void =>
               console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err),
@@ -133,9 +164,14 @@ export class ScanController {
         scoringTarget,
       } = sendToApiProccessedData(body);
 
-      // Emisión limpia al bus global de eventos
-      this.apiEvents.emit("radar_event", enrichedResponse);
-
+      // 🔒 3. Inyectamos tenantId y userId (si está disponible) en la data que emite el evento
+      const ownerUserId = await this.scanService.getScanOwnerUserId(Number(payload.scanId));
+      this.apiEvents.emit("radar_event", {
+        ...enrichedResponse,
+        tenantId: numericTenantId,
+        userId: ownerUserId,
+      });
+      console.log(`[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`);
       await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
         appStatus: statusCalculated,
@@ -147,37 +183,63 @@ export class ScanController {
       console.error("[ScanController.handleWebhook] Error:", error);
       return new Response("Bad Request", { status: 400 });
     }
-  }; // GET /api/events (SSE Stream)
-  // GET /api/events (SSE Stream)
-  streamEvents = (): Response => {
+  };
+
+  streamEvents = (req: Request, context: AuthContext | undefined): Response => {
+    if (!context?.tenantId || !context?.userId) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+
+    const userId = context.userId;
     let heartbeatTimer: Timer;
     let currentController: ReadableStreamDefaultController;
+
+    const cleanup = () => {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (currentController) {
+      this.removeTenantController(userId, currentController);
+    }
+  };
+
+  // 🚨 EL FIX: Escuchar la desconexión inmediata emitida por el navegador a nivel HTTP
+  req.signal.addEventListener("abort", () => {
+    console.log(`[STREAM-TRACE] Abort detectado para UserId: ${userId}. Limpiando socket...`);
+    cleanup();
+  });
 
     const stream = new ReadableStream({
       start: (controller): void => {
         currentController = controller;
-        // Solo registramos ESTA conexión en la lista activa
-        this.openConnections.add(controller);
-
-        // Handshake inicial de SSE
-        controller.enqueue(`data: {"status":"connected"}\n\n`);
-
-        // Heartbeat / Ping cada 5s para evitar timeout de proxies (Nginx/Cloudflare)
-        heartbeatTimer = setInterval((): void => {
+      const existingConnections = this.openConnections.get(userId);
+      if (existingConnections && existingConnections.size > 0) {
+        existingConnections.forEach((prevController) => {
           try {
-            controller.enqueue(":\n\n");
-          } catch {
-            clearInterval(heartbeatTimer);
-            this.openConnections.delete(controller);
+            prevController.close();
+          } catch (_) {
+            // Ya estaba cerrado
           }
+        });
+        existingConnections.clear();
+      } else {
+        this.openConnections.set(userId, new Set());
+      }
+      this.openConnections.get(userId)!.add(controller);
+      // 🚨 FIX 2: Log exacto de conexiones reales guardadas
+      const activeCount = this.openConnections.get(userId)?.size || 0;
+      console.log(`[STREAM-TRACE 2] Cliente SSE conectado. UserId: ${userId} | Conexiones activas: ${activeCount}`);
+
+      controller.enqueue(`data: {"status":"connected"}\n\n`);
+
+      heartbeatTimer = setInterval((): void => {
+        try {
+          controller.enqueue(":\n\n");
+        } catch {
+          cleanup();
+        }
         }, 5000);
       },
       cancel: (): void => {
-        if (heartbeatTimer) clearInterval(heartbeatTimer);
-        // LIMPIEZA ESPECÍFICA: Borra solo al cliente que cerró la conexión
-        if (currentController) {
-          this.openConnections.delete(currentController);
-        }
+       cleanup();
       },
     });
 
@@ -191,6 +253,20 @@ export class ScanController {
       },
     });
   };
+
+  private removeTenantController(
+    tenantOrUserId: number,
+    controller: ReadableStreamDefaultController,
+  ): void {
+    const controllers = this.openConnections.get(tenantOrUserId);
+    if (controllers) {
+      controllers.delete(controller);
+      if (controllers.size === 0) {
+        this.openConnections.delete(tenantOrUserId);
+      }
+    }
+  }
+
   getHostDetailById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");

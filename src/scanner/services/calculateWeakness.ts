@@ -23,7 +23,7 @@ export function fingerprintServer(server: string | null): Fingerprint {
 export function scoreWeakness(item: AnalyzedTarget): number {
   let score = 0;
 
-  const sec:SecurityHeaders = item.http_intel?.security || {};
+  const sec: SecurityHeaders = item.http_intel?.security || {};
 
   if (!sec.hsts) score += 10;
   if (!sec.csp) score += 8;

@@ -679,4 +679,42 @@ export class SQLiteScanRepository {
     // Retornamos el id que Bun y SQLite acaban de generar
     return Number(result.lastInsertRowid);
   }
+
+  async createScanWithOptionalUser(
+    tenantId: number,
+    organizationId: number,
+    targetRoot: string,
+    userId?: number,
+  ): Promise<number> {
+    // Intentamos primero insertar con user_id si se proporcionó
+    if (typeof userId === "number") {
+      try {
+        const sqlWithUser = `
+          INSERT INTO scans (tenant_id, organization_id, user_id, target_root, created_at, status)
+          VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 'running')
+        `;
+        const result = this.db.prepare(sqlWithUser).run(tenantId, organizationId, userId, targetRoot);
+        return Number(result.lastInsertRowid);
+      } catch (err) {
+        // Si la columna user_id no existe (es una base de datos vieja), caemos al insert sin user
+        console.warn("createScanWithOptionalUser: no se pudo insertar user_id, fallback sin user_id", err);
+      }
+    }
+
+    // Fallback: insertar sin user_id
+    return this.createScan(tenantId, organizationId, targetRoot);
+  }
+
+  async getScanOwnerUserId(scanId: number): Promise<number | null> {
+    try {
+      const row = this.db
+        .prepare("SELECT user_id FROM scans WHERE id = ?")
+        .get(scanId) as { user_id?: number } | undefined;
+      if (!row || typeof row.user_id !== "number") return null;
+      return Number(row.user_id);
+    } catch (err) {
+      // Si la columna user_id no existe, devolvemos null y seguimos operando por tenant
+      return null;
+    }
+  }
 }

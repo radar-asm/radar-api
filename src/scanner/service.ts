@@ -11,7 +11,7 @@ import type {
 } from "../types";
 
 export class ScanService {
-  constructor(private scanRepository: SQLiteScanRepository) {}
+  constructor(private scanRepository: SQLiteScanRepository) { }
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -336,8 +336,17 @@ export class ScanService {
       hosts,
     };
   }
-  async startScan(tenantId: number, orgId: number, target: string): Promise<number> {
-    const scanId = await this.scanRepository.createScan(tenantId, orgId, target);
+  async startScan(tenantId: number, orgId: number, target: string, userId?: number): Promise<number> {
+    const scanId = await this.scanRepository.createScanWithOptionalUser(
+      tenantId,
+      orgId,
+      target,
+      userId,
+    );
     return scanId;
+  }
+
+  async getScanOwnerUserId(scanId: number): Promise<number | null> {
+    return this.scanRepository.getScanOwnerUserId(scanId);
   }
 }

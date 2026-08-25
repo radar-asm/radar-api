@@ -73,11 +73,13 @@ CREATE TABLE IF NOT EXISTS tenant_organizations (
   CREATE TABLE IF NOT EXISTS scans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id INTEGER NOT NULL,
+    user_id INTEGER,
     organization_id INTEGER,
     status TEXT DEFAULT 'running',
     target_root TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
     FOREIGN KEY (organization_id) REFERENCES organizations(id)
   );
 

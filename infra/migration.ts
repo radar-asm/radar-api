@@ -7,6 +7,7 @@ export class DatabaseMigrator {
   public runAll() {
     console.log("[DB] Iniciando ciclo de verificación de infraestructura estática...");
     this.ensureClosedSchema();
+    this.ensureScansHasUserId();
     this.inspectAllTables();
   }
 
@@ -44,5 +45,27 @@ export class DatabaseMigrator {
       }
     });
     console.log("\n==================================================\n");
+  }
+
+  private ensureScansHasUserId() {
+    try {
+      const cols = this.db.prepare("PRAGMA table_info(scans);").all() as { name: string }[];
+      const hasUserId = cols.some((c) => c.name === "user_id");
+      if (!hasUserId) {
+        console.log("[DB MIGRATION] Columna 'user_id' ausente en 'scans'. Aplicando ALTER TABLE...");
+        try {
+          this.db.transaction(() => {
+            this.db.run("ALTER TABLE scans ADD COLUMN user_id INTEGER;");
+          })();
+          console.log("[DB MIGRATION] Columna 'user_id' añadida correctamente.");
+        } catch (err) {
+          console.error("[DB MIGRATION] Error al añadir columna 'user_id':", err);
+        }
+      } else {
+        console.log("[DB MIGRATION] Columna 'user_id' ya existe en 'scans'.");
+      }
+    } catch (e) {
+      console.error("[DB MIGRATION] No se pudo comprobar la estructura de 'scans':", e);
+    }
   }
 }

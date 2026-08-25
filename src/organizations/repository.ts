@@ -38,8 +38,8 @@ export class SQLiteOrganizationRepository {
     return Number(newId);
   }
 
-async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
-  const sql = `
+  async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
+    const sql = `
     SELECT 
       o.id AS organization_id, 
       o.root_domain, 
@@ -50,15 +50,15 @@ async findUserOrganizationByDomain(domain: string, userId: number, tenantId: num
     WHERE o.root_domain = ? AND to_rel.user_id = ? AND to_rel.tenant_id = ?
   `;
 
-  return this.db.prepare(sql).get(domain, userId, tenantId) as
-    | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
-    | undefined;
-}
+    return this.db.prepare(sql).get(domain, userId, tenantId) as
+      | {
+          organization_id: number;
+          root_domain: string;
+          verified: number;
+          granted_role: string;
+        }
+      | undefined;
+  }
 
   // 1. Vincular un Tenant como dueño/miembro de una Organización
   async linkTenant(

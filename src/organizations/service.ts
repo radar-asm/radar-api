@@ -1,4 +1,4 @@
-import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
+import type { AuthContext, GrantedRole, MemberDTO, OrganizationRow } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 import { emailService } from "../../helpers/emailService";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
@@ -13,7 +13,7 @@ export interface ValidateOwnershipParams {
 }
 
 export class OrganizationService {
-  constructor(private repo: SQLiteOrganizationRepository) {}
+  constructor(private repo: SQLiteOrganizationRepository) { }
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -78,12 +78,14 @@ export class OrganizationService {
 
     // 2. MODO DEMO / BYPASS CON DESLINDE DE RESPONSABILIDAD
     if (demoBypass) {
-      await this.repo.markAsVerified(org.id);
-      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+      const marked = await this.repo.markAsVerified(org.id);
+      const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+      console.log({ marked, linked })
       return true;
     }
-
-    // 3. VALIDACIÓN REAL SEGÚN EL MÉTODO ELEGIDO
+    //
+    // 3. VALIDACIÓN REAL SEGÚN EL MÉTODO ELEGIDO.
+    // 
     let isValid = false;
     if (method === "dns") {
       isValid = await this.validateDnsChallenge(normalizedDomain, org.verification_token!);
@@ -226,11 +228,11 @@ export class OrganizationService {
     return accepted;
   }
 
-  async findUserOrganizationByDomain(domain: string, userId: number, tenantId:number) {
+  async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
     const isUserFoundedInOrganization = await this.repo.findUserOrganizationByDomain(
       domain,
       userId,
-      tenantId
+      tenantId,
     );
     return isUserFoundedInOrganization;
   }

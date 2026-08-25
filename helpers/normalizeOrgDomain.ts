@@ -1,13 +1,13 @@
 import { parse } from "tldts";
 
-export const normalizeOrgDomain = (domain: string): string => {
-  const normalized = (domain ?? "").trim().toLowerCase();
-  if (!normalized) return "";
+export const normalizeOrgDomain = (input: string): string => {
+  if (!input) return "";
+  const parsed = parse(input, { allowPrivateDomains: true });
 
-  const parsed = parse(normalized.replace(/\/$/, ""));
-  const hostname = parsed.domain ?? parsed.hostname ?? "";
+  // parsed.domain siempre te devuelve el dominio raíz limpio
+  // Ej: "http://www.sub.domain.com.ar:8080/path" -> "domain.com.ar"
+  const rootDomain = parsed.domain || parsed.hostname || "";
 
-  if (!hostname) return "";
-
-  return hostname.replace(/^www\./, "").replace(/:\d+$/, "").replace(/\.$/, "");
+  // Solo quitamos 'www.' en caso de que quede un hostname residual
+  return rootDomain.replace(/^www\./, "").toLowerCase().trim();
 };

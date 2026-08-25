@@ -10,7 +10,7 @@ export class OrganizationController {
   constructor(
     private service: OrganizationService,
     private userService: UserService,
-  ) {}
+  ) { }
 
   async findOrgByDomain(domain: string): Promise<OrganizationRow | null> {
     try {
@@ -45,9 +45,9 @@ export class OrganizationController {
     }
   }
 
-  async findUserOrganizationByDomain(domain: string, userId: number,tenantId:number) {
+  async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
     try {
-      const user = await this.service.findUserOrganizationByDomain(domain, userId,tenantId);
+      const user = await this.service.findUserOrganizationByDomain(domain, userId, tenantId);
       return user;
     } catch (e) {
       /* handle error */
@@ -69,22 +69,32 @@ export class OrganizationController {
 
       if (!body.domain) {
         return Response.json(
-          { error: "Bad Request", message: "El campo 'domain' es obligatorio" },
-          { status: 400 },
+          {
+            error: "Bad Request",
+            message: "El campo 'domain' es obligatorio"
+          },
+          {
+            status: 400
+          },
         );
       }
 
       const domain = normalizeOrgDomain(body.domain);
       if (!domain) {
         return Response.json(
-          { error: "Bad Request", message: "Dominio inválido" },
-          { status: 400 },
+          {
+            error: "Bad Request",
+            message: "Dominio inválido"
+          },
+          {
+            status: 400
+          },
         );
       }
 
       const org = await this.findOrgByDomainOrCreate(domain);
       const method = body.method || "dns";
-console.log({org,domain},body.domain, "validation")
+      console.log({ org, domain }, body.domain, "validation post org creation");
       const isValidated = await this.service.validateOwnership({
         domain,
         tenantId: context.tenantId,
@@ -92,11 +102,23 @@ console.log({org,domain},body.domain, "validation")
         method,
         demoBypass: body.demoBypass || process.env.DEMO_MODE === "true",
       });
-console.log({isValidated},context.tenantId,context.userId,method,body.demoBypass,"validation")
+      console.log(
+        { isValidated },
+        context.tenantId,
+        context.userId,
+        method,
+        body.demoBypass,
+        "validation",
+      );
       if (isValidated) {
         return Response.json(
-          { message: "La Organización se validó exitosamente", domain },
-          { status: 200 },
+          {
+            message: "La Organización se validó exitosamente",
+            domain
+          },
+          {
+            status: 200
+          },
         );
       }
 
@@ -105,7 +127,9 @@ console.log({isValidated},context.tenantId,context.userId,method,body.demoBypass
           error: "Verification Failed",
           message: `No se pudo verificar el reto ${method.toUpperCase()} para ${domain}.`,
         },
-        { status: 400 },
+        {
+          status: 400
+        },
       );
     } catch (e) {
       console.error("[OrganizationController.validateOrg] Error:", e);
@@ -118,7 +142,13 @@ console.log({isValidated},context.tenantId,context.userId,method,body.demoBypass
 
     try {
       if (!context) {
-        return Response.json({ error: "No autenticado" }, { status: 401 });
+        return Response.json(
+          {
+            error: "No autenticado",
+            details: "No autenticado"
+          }, {
+          status: 401
+        });
       }
 
       const UpdateSchema = z.object({
@@ -129,8 +159,13 @@ console.log({isValidated},context.tenantId,context.userId,method,body.demoBypass
       const parsed = UpdateSchema.safeParse(await req.json());
       if (!parsed.success) {
         return Response.json(
-          { error: "Bad Request", details: parsed.error.flatten() },
-          { status: 400 },
+          {
+            error: "Bad Request",
+            details: parsed.error.flatten()
+          },
+          {
+            status: 400
+          },
         );
       }
 

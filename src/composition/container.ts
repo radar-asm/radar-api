@@ -1,6 +1,6 @@
 import { emailService } from "../../helpers/emailService";
 import { db } from "../../infra/db";
-import { apiEvents, openConnections } from "../../infra/events";
+import { apiEvents, userConnections } from "../../infra/events";
 import { DeltaController } from "../delta/deltaController";
 import { DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
@@ -34,6 +34,6 @@ export const scanController = new ScanController(
   deltaService,
   scanService,
   apiEvents,
-  openConnections,
+  userConnections,
   orgController,
 );

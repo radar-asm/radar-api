@@ -215,7 +215,7 @@ export class UserController {
     } catch (e) {
       /* handle error */
       console.error("[Tenant Organizations]", e);
-      return Response.json({ error: e.message || "Something Went Wrong" }, { status: 500 });
+      return Response.json({ error: "Something Went Wrong" }, { status: 500 });
     }
   }
 }

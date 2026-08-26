@@ -1,15 +1,14 @@
 import type { AnalyzedTarget, EventSubdomainAnalisys, OpenPort, Technology } from "../src/types";
 
 export function webhooknormalizer(payload:EventSubdomainAnalisys):AnalyzedTarget {
+  const schema =  payload.http_intel?.protocol ===1 ? "http":"https" // protocol viene como 1 para http y 2 para https
 
   return {
         scanId: payload.scanId,
         id: payload.id,
         host: payload.host,
         ip: payload.ip || "0.0.0.0",
-        url: payload.http_intel?.protocol
-          ? `http://${payload.host}`
-          : `https://${payload.host}`,
+        url: `${schema}://${payload.host}`,
         status_code: payload.http_intel?.status || 0,
         title: null,
         webserver: payload.webserver || payload.http_intel?.server || null,

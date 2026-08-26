@@ -4,6 +4,10 @@ import type { UserRow, UserSessionPayload } from "../types";
 export class SQLiteUserRepository {
   constructor(private db: Database) {}
 
+  private normalizeEmail(email: string): string {
+    return email.trim().toLowerCase();
+  }
+
   async createNewUser({
     tenant_id,
     email,
@@ -22,15 +26,16 @@ export class SQLiteUserRepository {
         ) VALUES (?, ?, ?)
       `;
 
-      const user_id = this.db.prepare(sql).run(tenant_id, email, password_hash);
+      // Normalización uniforme al crear
+      const cleanEmail = this.normalizeEmail(email);
+      const user_id = this.db.prepare(sql).run(tenant_id, cleanEmail, password_hash);
       return user_id.lastInsertRowid;
     } catch (e) {
-      console.error("[REPOSITORY ERROR] Error al crear usuario:", e);
+      console.error("[REPOSITORY ERROR] Error al crear usuario");
       throw e;
     }
   }
 
-  // 🟢 EL MÉTODO QUE FALTABA: Buscar por Email
   async findUserByEmail(email: string): Promise<UserRow | undefined> {
     try {
       const sql = `
@@ -45,10 +50,11 @@ export class SQLiteUserRepository {
         WHERE email = ?
       `;
 
-      const user = this.db.prepare(sql).get(email.trim().toLowerCase()) as UserRow | undefined;
+      const cleanEmail = this.normalizeEmail(email);
+      const user = this.db.prepare(sql).get(cleanEmail) as UserRow | undefined;
       return user;
     } catch (e) {
-      console.error(`[REPOSITORY ERROR] Error al buscar usuario por email (${email}):`, e);
+      console.error("[REPOSITORY ERROR] Error al buscar usuario por email");
       throw e;
     }
   }
@@ -58,7 +64,7 @@ export class SQLiteUserRepository {
       const sql = `UPDATE users SET status = 'active' WHERE id = ?`;
       this.db.prepare(sql).run(userId);
     } catch (e) {
-      console.error(`[REPOSITORY ERROR] Error al activar usuario (${userId}):`, e);
+      console.error(`[REPOSITORY ERROR] Error al activar usuario (${userId})`);
       throw e;
     }
   }
@@ -88,7 +94,7 @@ export class SQLiteUserRepository {
                   )
                   FROM tenant_organizations to_rel
                   JOIN organizations o ON to_rel.organization_id = o.id
-                  WHERE to_rel.tenant_id = u.tenant_id
+                  WHERE to_rel.tenant_id = u.tenant_id AND to_rel.user_id = u.id
               ), 
               '[]'
           ) AS associatedDomains
@@ -97,19 +103,19 @@ export class SQLiteUserRepository {
       WHERE u.id = ?;
     `;
 
-      // Ejecutamos la query en Bun:sqlite
       const row = this.db.prepare(sql).get(userId) as any | undefined;
 
       if (!row) return undefined;
 
-      // 🟢 CRUCIAL: Como 'associatedDomains' viene como un string JSON plano desde SQLite,
-      // lo parseamos a un objeto real de JS antes de pasarlo al Service/Controller.
       return {
         ...row,
-        associatedDomains: JSON.parse(row.associatedDomains),
+        associatedDomains:
+          typeof row.associatedDomains === "string" ? JSON.parse(row.associatedDomains) : [],
       };
     } catch (e) {
-      console.error("[REPOSITORY ERROR] Falló al construir el mapa de sesión del usuario:", e);
+      console.error(
+        `[REPOSITORY ERROR] Falló al construir el mapa de sesión del usuario ${userId}`,
+      );
       throw e;
     }
   }

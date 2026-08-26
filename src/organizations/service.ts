@@ -13,7 +13,7 @@ export interface ValidateOwnershipParams {
 }
 
 export class OrganizationService {
-  constructor(private repo: SQLiteOrganizationRepository) { }
+  constructor(private repo: SQLiteOrganizationRepository) {}
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -80,12 +80,12 @@ export class OrganizationService {
     if (demoBypass) {
       const marked = await this.repo.markAsVerified(org.id);
       const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-      console.log({ marked, linked })
+      console.log({ marked, linked });
       return true;
     }
     //
     // 3. VALIDACIÓN REAL SEGÚN EL MÉTODO ELEGIDO.
-    // 
+    //
     let isValid = false;
     if (method === "dns") {
       isValid = await this.validateDnsChallenge(normalizedDomain, org.verification_token!);

@@ -4,7 +4,7 @@ import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
 import { type DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
-import { normalizeOrgDomain } from '../../helpers/normalizeOrgDomain';
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 
 export class ScanController {
   constructor(
@@ -13,7 +13,7 @@ export class ScanController {
     private apiEvents: EventEmitter,
     private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
     private orgController: OrganizationController,
-  ) { }
+  ) {}
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
@@ -24,14 +24,13 @@ export class ScanController {
           {
             error: "Bad Request",
             message: "EMissing required fields",
-            requiresVerification: false
+            requiresVerification: false,
           },
           { status: 400 },
         );
       }
-      const normalizedDomain = normalizeOrgDomain(body.target)
+      const normalizedDomain = normalizeOrgDomain(body.target);
       if (!normalizedDomain) {
-
         return Response.json(
           {
             error: "Bad Request",
@@ -44,8 +43,7 @@ export class ScanController {
       const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
       const org = await this.orgController.findOrgByDomain(body.target);
 
-
-      console.log({ org })
+      console.log({ org });
       if (!org || !org.verified) {
         return Response.json(
           {
@@ -57,13 +55,13 @@ export class ScanController {
         );
       }
 
-      console.log("query antes de find user organization by domain", body.target, context)
+      console.log("query antes de find user organization by domain", body.target, context);
       const userOrg = await this.orgController.findUserOrganizationByDomain(
         normalizedDomain,
         context.userId,
         context.tenantId,
       );
-      console.log("user organization:", userOrg)
+      console.log("user organization:", userOrg);
       if (!userOrg) {
         return Response.json(
           {
@@ -115,7 +113,8 @@ export class ScanController {
       const url = new URL(req.url);
       const orgId = url.searchParams.get("org_id");
       const tenantIdFromQuery = url.searchParams.get("tenant_id");
-      const tenantId = context?.tenantId ?? (tenantIdFromQuery ? Number(tenantIdFromQuery) : undefined);
+      const tenantId =
+        context?.tenantId ?? (tenantIdFromQuery ? Number(tenantIdFromQuery) : undefined);
       const numericOrgId = Number(orgId);
       const numericTenantId = typeof tenantId === "number" ? Number(tenantId) : NaN;
 
@@ -136,10 +135,9 @@ export class ScanController {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
             .then(async (): Promise<void> => {
-
               await this.deltaService.computeDelta(Number(scanId));
               const ownerUserId = await this.scanService.getScanOwnerUserId(Number(scanId));
-              console.log("[SCAN COMPLETED]")
+              console.log("[SCAN COMPLETED]");
               this.apiEvents.emit("radar_event", {
                 ...body,
                 status: "completed",
@@ -171,7 +169,9 @@ export class ScanController {
         tenantId: numericTenantId,
         userId: ownerUserId,
       });
-      console.log(`[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`);
+      console.log(
+        `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
+      );
       await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
         appStatus: statusCalculated,
@@ -195,51 +195,53 @@ export class ScanController {
     let currentController: ReadableStreamDefaultController;
 
     const cleanup = () => {
-    if (heartbeatTimer) clearInterval(heartbeatTimer);
-    if (currentController) {
-      this.removeTenantController(userId, currentController);
-    }
-  };
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      if (currentController) {
+        this.removeTenantController(userId, currentController);
+      }
+    };
 
-  // 🚨 EL FIX: Escuchar la desconexión inmediata emitida por el navegador a nivel HTTP
-  req.signal.addEventListener("abort", () => {
-    console.log(`[STREAM-TRACE] Abort detectado para UserId: ${userId}. Limpiando socket...`);
-    cleanup();
-  });
+    // 🚨 EL FIX: Escuchar la desconexión inmediata emitida por el navegador a nivel HTTP
+    req.signal.addEventListener("abort", () => {
+      console.log(`[STREAM-TRACE] Abort detectado para UserId: ${userId}. Limpiando socket...`);
+      cleanup();
+    });
 
     const stream = new ReadableStream({
       start: (controller): void => {
         currentController = controller;
-      const existingConnections = this.openConnections.get(userId);
-      if (existingConnections && existingConnections.size > 0) {
-        existingConnections.forEach((prevController) => {
-          try {
-            prevController.close();
-          } catch (_) {
-            // Ya estaba cerrado
-          }
-        });
-        existingConnections.clear();
-      } else {
-        this.openConnections.set(userId, new Set());
-      }
-      this.openConnections.get(userId)!.add(controller);
-      // 🚨 FIX 2: Log exacto de conexiones reales guardadas
-      const activeCount = this.openConnections.get(userId)?.size || 0;
-      console.log(`[STREAM-TRACE 2] Cliente SSE conectado. UserId: ${userId} | Conexiones activas: ${activeCount}`);
-
-      controller.enqueue(`data: {"status":"connected"}\n\n`);
-
-      heartbeatTimer = setInterval((): void => {
-        try {
-          controller.enqueue(":\n\n");
-        } catch {
-          cleanup();
+        const existingConnections = this.openConnections.get(userId);
+        if (existingConnections && existingConnections.size > 0) {
+          existingConnections.forEach((prevController) => {
+            try {
+              prevController.close();
+            } catch (_) {
+              // Ya estaba cerrado
+            }
+          });
+          existingConnections.clear();
+        } else {
+          this.openConnections.set(userId, new Set());
         }
+        this.openConnections.get(userId)!.add(controller);
+        // 🚨 FIX 2: Log exacto de conexiones reales guardadas
+        const activeCount = this.openConnections.get(userId)?.size || 0;
+        console.log(
+          `[STREAM-TRACE 2] Cliente SSE conectado. UserId: ${userId} | Conexiones activas: ${activeCount}`,
+        );
+
+        controller.enqueue(`data: {"status":"connected"}\n\n`);
+
+        heartbeatTimer = setInterval((): void => {
+          try {
+            controller.enqueue(":\n\n");
+          } catch {
+            cleanup();
+          }
         }, 5000);
       },
       cancel: (): void => {
-       cleanup();
+        cleanup();
       },
     });
 

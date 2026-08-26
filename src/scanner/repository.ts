@@ -693,11 +693,16 @@ export class SQLiteScanRepository {
           INSERT INTO scans (tenant_id, organization_id, user_id, target_root, created_at, status)
           VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 'running')
         `;
-        const result = this.db.prepare(sqlWithUser).run(tenantId, organizationId, userId, targetRoot);
+        const result = this.db
+          .prepare(sqlWithUser)
+          .run(tenantId, organizationId, userId, targetRoot);
         return Number(result.lastInsertRowid);
       } catch (err) {
         // Si la columna user_id no existe (es una base de datos vieja), caemos al insert sin user
-        console.warn("createScanWithOptionalUser: no se pudo insertar user_id, fallback sin user_id", err);
+        console.warn(
+          "createScanWithOptionalUser: no se pudo insertar user_id, fallback sin user_id",
+          err,
+        );
       }
     }
 
@@ -707,9 +712,9 @@ export class SQLiteScanRepository {
 
   async getScanOwnerUserId(scanId: number): Promise<number | null> {
     try {
-      const row = this.db
-        .prepare("SELECT user_id FROM scans WHERE id = ?")
-        .get(scanId) as { user_id?: number } | undefined;
+      const row = this.db.prepare("SELECT user_id FROM scans WHERE id = ?").get(scanId) as
+        | { user_id?: number }
+        | undefined;
       if (!row || typeof row.user_id !== "number") return null;
       return Number(row.user_id);
     } catch (err) {

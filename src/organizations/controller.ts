@@ -10,7 +10,7 @@ export class OrganizationController {
   constructor(
     private service: OrganizationService,
     private userService: UserService,
-  ) { }
+  ) {}
 
   async findOrgByDomain(domain: string): Promise<OrganizationRow | null> {
     try {
@@ -71,10 +71,10 @@ export class OrganizationController {
         return Response.json(
           {
             error: "Bad Request",
-            message: "El campo 'domain' es obligatorio"
+            message: "El campo 'domain' es obligatorio",
           },
           {
-            status: 400
+            status: 400,
           },
         );
       }
@@ -84,10 +84,10 @@ export class OrganizationController {
         return Response.json(
           {
             error: "Bad Request",
-            message: "Dominio inválido"
+            message: "Dominio inválido",
           },
           {
-            status: 400
+            status: 400,
           },
         );
       }
@@ -114,10 +114,10 @@ export class OrganizationController {
         return Response.json(
           {
             message: "La Organización se validó exitosamente",
-            domain
+            domain,
           },
           {
-            status: 200
+            status: 200,
           },
         );
       }
@@ -128,7 +128,7 @@ export class OrganizationController {
           message: `No se pudo verificar el reto ${method.toUpperCase()} para ${domain}.`,
         },
         {
-          status: 400
+          status: 400,
         },
       );
     } catch (e) {
@@ -145,10 +145,12 @@ export class OrganizationController {
         return Response.json(
           {
             error: "No autenticado",
-            details: "No autenticado"
-          }, {
-          status: 401
-        });
+            details: "No autenticado",
+          },
+          {
+            status: 401,
+          },
+        );
       }
 
       const UpdateSchema = z.object({
@@ -161,10 +163,10 @@ export class OrganizationController {
         return Response.json(
           {
             error: "Bad Request",
-            details: parsed.error.flatten()
+            details: parsed.error.flatten(),
           },
           {
-            status: 400
+            status: 400,
           },
         );
       }

@@ -200,9 +200,10 @@ export class UserController {
 
       await this.userService.activateUser(userId);
       return Response.json({ message: "Cuenta verificada correctamente" }, { status: 200 });
-    } catch (error: any) {
-      console.error("[UserController.verifyEmail] Error:", error);
-      return Response.json({ error: error.message || "Invalid token" }, { status: 400 });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[UserController.verifyEmail] Error:", message);
+      return Response.json({ error: message || "Invalid token" }, { status: 400 });
     }
   }
   async getTenantOrganizations(req: Request, context: AuthContext): Promise<Response> {

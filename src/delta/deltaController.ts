@@ -4,7 +4,7 @@ import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
 
 export class DeltaController {
-  constructor(private deltaService: DeltaEngineService) {}
+  constructor(private deltaService: DeltaEngineService) { }
   getCustomDelta = async (req: Request, _context?: AuthContext): Promise<Response> => {
     try {
       const body: unknown = await req.json();
@@ -31,10 +31,30 @@ export class DeltaController {
       console.error("DELTA_CONTROLLER_ERROR", String(e));
       return new Response(JSON.stringify({ error: "Internal Server Error" }), {
         status: 500,
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json"
+        },
       });
     }
   };
+
+  getDeltaGlobalAnalytics = async (req: Request): Promise<Response> => {
+    try {
+      const delta = await this.deltaService.getDeltaGlobalAnalytics()
+      return new Response(JSON.stringify({ success: true, data: delta }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error("[HISTORIC_DELTA_ERROR]:", message);
+      // 🟢 Tip: e.message asegura que el error no viaje como un objeto vacío '{}'
+      return new Response(JSON.stringify({ error: message || "Internal Error" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
 
   getHistoricDelta = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
@@ -70,10 +90,12 @@ export class DeltaController {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
-    } catch (e: any) {
-      console.error("[HISTORIC_DELTA_ERROR]:", e);
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e);
+
+      console.error("[HISTORIC_DELTA_ERROR]:", message);
       // 🟢 Tip: e.message asegura que el error no viaje como un objeto vacío '{}'
-      return new Response(JSON.stringify({ error: e.message || "Internal Error" }), {
+      return new Response(JSON.stringify({ error: message || "Internal Error" }), {
         status: 500,
         headers: { "Content-Type": "application/json" },
       });

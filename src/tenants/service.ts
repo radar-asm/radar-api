@@ -1,5 +1,5 @@
 // src/tenants/service.ts
-import type { GrantedRole, OrganizationRow, TenantRow, TenantType } from "../types";
+import type { GrantedRole, TenantRow, TenantType } from "../types";
 import { SQLiteTenantRepository } from "./repository";
 
 export class TenantService {

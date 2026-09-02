@@ -183,7 +183,7 @@ describe("SQLiteTenantRepository.getMonthlyScanCount", () => {
     insert.run(tenantId, 1, "current-month-3.com", new Date().toISOString());
     insert.run(tenantId, 1, "old-month.com", "2000-01-01 00:00:00");
 
-    const count = repo.getMonthlyScanCount(tenantId);
+    const count =await repo.getMonthlyScanCount(tenantId);
 
     expect(count).toBe(3);
   });
@@ -207,7 +207,7 @@ describe("SQLiteTenantRepository.getMonthlyScanCount", () => {
     insert.run(tenantId, 1, "next-month-start.com", formatSQLiteDate(firstOfNextMonth));
     insert.run(tenantId, 1, "last-year-same-month.com", formatSQLiteDate(sameMonthLastYear));
 
-    const count = repo.getMonthlyScanCount(tenantId);
+    const count =await repo.getMonthlyScanCount(tenantId);
 
     expect(count).toBe(1);
   });
@@ -227,8 +227,8 @@ describe("SQLiteTenantRepository.getMonthlyScanCount", () => {
     insert.run(tenantA, 1, "a-trashed-scan.com", formatSQLiteDate(new Date()), formatSQLiteDate(new Date()));
     insert.run(tenantB, 1, "b-scan.com", null, formatSQLiteDate(new Date()));
 
-    const countA = repo.getMonthlyScanCount(tenantA);
-    const countB = repo.getMonthlyScanCount(tenantB);
+    const countA = await repo.getMonthlyScanCount(tenantA);
+    const countB = await repo.getMonthlyScanCount(tenantB);
 
     expect(countA).toBe(1);
     expect(countB).toBe(1);

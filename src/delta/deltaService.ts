@@ -1,8 +1,9 @@
 import { SQLiteScanRepository } from "../scanner/repository";
 import type { DeltaFilters } from "./deltaContract";
+import type { GlobalAnalyticsDTO, SQLiteDeltaRepository } from './deltaRepositorio';
 
 export class DeltaEngineService {
-  constructor(private scanRepository: SQLiteScanRepository) {}
+  constructor(private scanRepository: SQLiteScanRepository, private deltaRepository: SQLiteDeltaRepository) { }
   // disparado por el webhook para trackear cambios
   async computeDelta(currentScanId: number): Promise<void> {
     const scanInfo = this.scanRepository["db"]
@@ -189,5 +190,9 @@ export class DeltaEngineService {
   > {
     const res = await this.scanRepository.getRecentScansHistory(tenantId, targetRoot);
     return res;
+  }
+  async getDeltaGlobalAnalytics(): Promise<GlobalAnalyticsDTO> {
+    const res = await this.deltaRepository.getDeltaGlobalAnalytics()
+    return res
   }
 }

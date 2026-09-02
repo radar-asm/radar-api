@@ -1,12 +1,11 @@
 // src/infra/repositories/SQLiteOrganizationRepository.ts
 import { Database, type Changes } from "bun:sqlite";
-import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
+import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 
-// mover el container eliminarlo y poner los exports a los pies, luego consumir el servicio aca
+
 export class SQLiteOrganizationRepository {
-  constructor(private db: Database) {}
+  constructor(private db: Database) { }
 
-  // Buscar una organización por su dominio (ej: mercadolibre.com)
   async findByDomain(domain: string): Promise<OrganizationRow | null> {
     const sql = `
       SELECT id, name, root_domain as rootDomain, verification_token, verified 
@@ -19,14 +18,12 @@ export class SQLiteOrganizationRepository {
     return result;
   }
 
-  // Crear la organización si es nueva
   async create(name: string, domain: string, token: string): Promise<number | bigint> {
     const sql = `INSERT INTO organizations (name, root_domain,verification_token) VALUES (?, ?,?)`;
     const result = this.db.prepare(sql).run(name, domain, token);
     return result.lastInsertRowid;
   }
 
-  // El método inteligente: Buscar o Crear (Para usar en tu controlador de escaneos)
   async findOrCreate(domain: string): Promise<number> {
     const existing = (await this.findByDomain(domain)) as { id: number } | undefined;
     if (existing) {
@@ -38,26 +35,43 @@ export class SQLiteOrganizationRepository {
     return Number(newId);
   }
 
-  async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
+  async findUserOrganizationByDomain(
+    domain: string,
+    userId: number,
+    tenantId: number,
+  ): Promise<
+    | {
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
+    | undefined
+  > {
     const sql = `
-    SELECT 
-      o.id AS organization_id, 
-      o.root_domain, 
-      o.verified, 
-      to_rel.granted_role
-    FROM organizations o
-    INNER JOIN tenant_organizations to_rel ON o.id = to_rel.organization_id
-    WHERE o.root_domain = ? AND to_rel.user_id = ? AND to_rel.tenant_id = ?
-  `;
+      SELECT 
+        o.id AS organization_id, 
+        o.root_domain, 
+        o.verified, 
+        to_rel.granted_role
+      FROM organizations o
+      INNER JOIN tenant_organizations to_rel ON o.id = to_rel.organization_id
+      WHERE o.root_domain = ? 
+        AND to_rel.user_id = ? 
+        AND to_rel.tenant_id = ?
+      LIMIT 1;
+    `;
 
-    return this.db.prepare(sql).get(domain, userId, tenantId) as
+    const row = this.db.prepare(sql).get(domain, userId, tenantId) as
       | {
-          organization_id: number;
-          root_domain: string;
-          verified: number;
-          granted_role: string;
-        }
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
       | undefined;
+
+    return row ?? undefined;
   }
 
   // 1. Vincular un Tenant como dueño/miembro de una Organización
@@ -193,15 +207,15 @@ export class SQLiteOrganizationRepository {
     return Number(res.lastInsertRowid);
   }
 
-  async findInvitationByToken(token: string): Promise<any | null> {
+  async findInvitationByToken(token: string): Promise<InvitationRow | null> {
     const sql = `SELECT * FROM invitations WHERE token = ? LIMIT 1`;
-    const row = this.db.prepare(sql).get(token) as any | undefined;
+    const row = this.db.prepare(sql).get(token) as InvitationRow | undefined;
     return row ?? null;
   }
 
-  async findPendingInvitations(tenantId: number, organizationId: number): Promise<any[]> {
+  async findPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {
     const sql = `SELECT * FROM invitations WHERE tenant_id = ? AND organization_id = ? AND status = 'PENDING'`;
-    const rows = this.db.prepare(sql).all(tenantId, organizationId) as any[];
+    const rows = this.db.prepare(sql).all(tenantId, organizationId) as InvitationRow[];
     return rows;
   }
 

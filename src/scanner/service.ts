@@ -44,7 +44,7 @@ export class ScanService {
       tenantId,
     );
 
-    const hosts: any[] = rawTargets.map(
+    const hosts = rawTargets.map(
       (row: {
         id: number;
         scanId: number;

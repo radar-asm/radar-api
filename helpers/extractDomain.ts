@@ -1,4 +1,5 @@
 import { parse } from "tldts";
+import validator from "validator";
 
 /**
  * Extrae el dominio raíz a partir del email de un usuario.
@@ -9,20 +10,26 @@ export function extractRootDomain(email: string): string {
     throw new Error("Bad Email format");
   }
 
-  const parts = email.trim().split("@");
+  const trimmed = email.trim();
 
-  // Debe haber exactamente un '@' y tener un dominio después de la @
+  // 1. Validar sintaxis y seguridad del email usando validator
+  if (!validator.isEmail(trimmed)) {
+    throw new Error("Bad Email format");
+  }
+
+  const parts = trimmed.split("@");
+
   if (parts.length !== 2 || !parts[0] || !parts[1]) {
     throw new Error("Bad Email format");
   }
 
-  const rawDomain = parts[1].toLowerCase().trim();
+  const rawDomain = parts[1].toLowerCase();
 
-  // Parse con tldts manejando ccTLD, subdominios y dominios internacionales
+  // 2. Parse con tldts para determinar el dominio raíz (maneja ccTLDs como .com.ar)
   const parsed = parse(rawDomain, { allowPrivateDomains: true });
   const rootDomain = parsed.domain;
 
-  // Si no se puede determinar un dominio raíz válido (ej: sin TLD, IP o caracteres inválidos)
+  // Si no se pudo resolver un dominio raíz válido
   if (!rootDomain) {
     throw new Error("Bad Email format");
   }

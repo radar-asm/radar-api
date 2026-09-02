@@ -1,6 +1,26 @@
 import { Database } from "bun:sqlite";
 import type { GrantedRole, TenantRow, TenantType } from "../types";
 
+// 1. Interfaz para el resultado crudo de la SQL Query
+interface UserOrganizationRow {
+  organization_id: number;
+  organization_name: string;
+  root_domain: string;
+  verified: number;
+  granted_role: string;
+  last_scan_id: number | null;
+}
+
+// 2. Interfaz o Tipo para el DTO final retornado por la función
+export interface UserOrganizationDTO {
+  organization_id: number;
+  organization_name: string;
+  root_domain: string;
+  verified: number;
+  granted_role: GrantedRole;
+  last_scan_id: number | null;
+}
+
 export class SQLiteTenantRepository {
   constructor(private db: Database) {}
 
@@ -55,11 +75,11 @@ export class SQLiteTenantRepository {
   async getMonthlyScanCount(tenantId: number): Promise<number> {
     try {
       const sql = `
-        SELECT COUNT(*) AS total 
-        FROM scans 
-        WHERE tenant_id = ? 
-          AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')
-      `;
+      SELECT COUNT(*) AS total 
+      FROM scans 
+      WHERE tenant_id = ? 
+        AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')
+    `;
 
       const result = this.db.prepare(sql).get(tenantId) as { total: number } | undefined;
       return result ? result.total : 0;
@@ -69,7 +89,7 @@ export class SQLiteTenantRepository {
     }
   }
 
-  async getUserOrganizations(tenantId: number, userId: number) {
+  async getUserOrganizations(tenantId: number, userId: number): Promise<UserOrganizationDTO[]> {
     const query = `
     SELECT 
       o.id AS organization_id,
@@ -90,16 +110,18 @@ export class SQLiteTenantRepository {
     ORDER BY o.name ASC
   `;
 
-    // Ojo con el orden de los parámetros: pasamos tenantId 2 veces (una para la subquery y otra para el WHERE)
-    const rows = this.db.prepare(query).all(tenantId, tenantId, userId) as any[];
+    // Casteamos el resultado de SQLite directamente a la interfaz de la fila
+    const rows = this.db.prepare(query).all(tenantId, tenantId, userId) as UserOrganizationRow[];
 
-    return rows.map((row: any) => ({
-      organization_id: row.organization_id,
-      organization_name: row.organization_name,
-      root_domain: row.root_domain,
-      verified: row.verified,
-      granted_role: row.granted_role as GrantedRole,
-      last_scan_id: row.last_scan_id ?? null, // Retorna number o null si nunca se escaneó
-    }));
+    return rows.map(
+      (row): UserOrganizationDTO => ({
+        organization_id: row.organization_id,
+        organization_name: row.organization_name,
+        root_domain: row.root_domain,
+        verified: row.verified,
+        granted_role: row.granted_role as GrantedRole,
+        last_scan_id: row.last_scan_id ?? null,
+      }),
+    );
   }
 }

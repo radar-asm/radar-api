@@ -194,7 +194,7 @@ export class ScanController {
     let heartbeatTimer: Timer;
     let currentController: ReadableStreamDefaultController;
 
-    const cleanup = () => {
+    const cleanup = (): void => {
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (currentController) {
         this.removeTenantController(userId, currentController);
@@ -202,7 +202,7 @@ export class ScanController {
     };
 
     // 🚨 EL FIX: Escuchar la desconexión inmediata emitida por el navegador a nivel HTTP
-    req.signal.addEventListener("abort", () => {
+    req.signal.addEventListener("abort", (): void => {
       console.log(`[STREAM-TRACE] Abort detectado para UserId: ${userId}. Limpiando socket...`);
       cleanup();
     });
@@ -212,7 +212,7 @@ export class ScanController {
         currentController = controller;
         const existingConnections = this.openConnections.get(userId);
         if (existingConnections && existingConnections.size > 0) {
-          existingConnections.forEach((prevController) => {
+          existingConnections.forEach((prevController): void => {
             try {
               prevController.close();
             } catch (_) {

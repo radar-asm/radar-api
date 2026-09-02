@@ -286,23 +286,36 @@ describe("SQLiteTenantRepository integration", () => {
     expect(count).toBe(1);
   });
 
-  test("getMonthlyScanCount counts only current-month scans and handles missing tenant", async () => {
-    const db = createDatabase();
-    const repo = new SQLiteTenantRepository(db);
+test("getMonthlyScanCount counts only current-month scans and handles missing tenant", async () => {
+  const db = createDatabase();
+  const repo = new SQLiteTenantRepository(db);
 
-    const tenantId = await repo.createTenant({ name: "Tenant I", tenantType: "company_internal" });
-    const currentDate = new Date();
-    const currentMonth = formatDate(currentDate);
-    const lastYear = formatDate(new Date(Date.UTC(currentDate.getUTCFullYear() - 1, currentDate.getUTCMonth(), currentDate.getUTCDate(), 12, 0, 0)));
-    const previousMonth = formatDate(new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth() - 1, currentDate.getUTCDate(), 12, 0, 0)));
+  const tenantId = await repo.createTenant({ name: "Tenant I", tenantType: "company_internal" });
+  
+  const now = new Date();
+  const currentMonth = now.toISOString();
+  
+  // Mes pasado
+  const prevDate = new Date();
+  prevDate.setUTCMonth(prevDate.getUTCMonth() - 1);
+  const previousMonth = prevDate.toISOString();
 
-    const insert = db.prepare("INSERT INTO scans (tenant_id, organization_id, target_root, created_at) VALUES (?, ?, ?, ?)");
-    insert.run(tenantId, null, "current1.com", currentMonth);
-    insert.run(tenantId, null, "current2.com", currentMonth);
-    insert.run(tenantId, null, "lastyear.com", lastYear);
-    insert.run(tenantId, null, "prevmonth.com", previousMonth);
+  // Año pasado
+  const lastYearDate = new Date();
+  lastYearDate.setUTCFullYear(lastYearDate.getUTCFullYear() - 1);
+  const lastYear = lastYearDate.toISOString();
 
-    expect(repo.getMonthlyScanCount(tenantId)).toBe(2);
-    expect(repo.getMonthlyScanCount(9999)).toBe(0);
-  });
+  const insert = db.prepare(
+    "INSERT INTO scans (tenant_id, organization_id, target_root, created_at) VALUES (?, ?, ?, ?)"
+  );
+  
+  insert.run(tenantId, null, "current1.com", currentMonth);
+  insert.run(tenantId, null, "current2.com", currentMonth);
+  insert.run(tenantId, null, "lastyear.com", lastYear);
+  insert.run(tenantId, null, "prevmonth.com", previousMonth);
+
+  // Await obligatorio por ser un método asíncrono
+  expect(await repo.getMonthlyScanCount(tenantId)).toBe(2);
+  expect(await repo.getMonthlyScanCount(9999)).toBe(0);
+});
 });

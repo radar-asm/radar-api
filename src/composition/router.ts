@@ -115,8 +115,9 @@ export class Router {
         Object.entries(headers).forEach(([k, v]): void => response.headers.set(k, v));
       }
       return response;
-    } catch (error: any) {
-      console.error(`[Router Error]:`, error.message);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[Router Error]:`, message);
       return new Response("Internal Server Error", { status: 500, headers });
     }
   }

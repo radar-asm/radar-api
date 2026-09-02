@@ -103,7 +103,7 @@ export class SQLiteUserRepository {
       WHERE u.id = ?;
     `;
 
-      const row = this.db.prepare(sql).get(userId) as any | undefined;
+      const row = this.db.prepare(sql).get(userId) as UserSessionPayload | undefined;
 
       if (!row) return undefined;
 

@@ -239,10 +239,10 @@ export interface InvitationRow {
   organization_id: number;
   email: string;
   token: string;
-  role: string;
-  status: "PENDING" | "ACCEPTED" | "REJECTED" | "REVOKED";
+  role: "viewer" | "internal_owner" | "external_auditor" | string;
   invited_by: number | null;
-  accepted: number;
+  status: "PENDING" | "ACCEPTED" | "EXPIRED" | string;
+  accepted: number; // 0 o 1 (BOOLEAN en SQLite)
   accepted_by: number | null;
   expires_at: string | null;
   created_at: string;
@@ -327,4 +327,28 @@ export interface FrontendAnalyzedTarget
 
   whois: WhoisIntel;
   whois_raw: string | null;
+}
+
+export interface LandingStatsDTO {
+  globalMetrics: {
+    totalScansExecuted: number;
+    totalDomainsAnalyzed: number;
+    totalIpsMapped: number;
+  };
+  securityPosture: {
+    missingSecurityHeadersPercentage: number; // hsts, csp, xfo en 0
+    exposedDatabasesPercentage: number;       // puertos 3306, 5432, 27017, etc.
+    unencryptedServicesPercentage: number;    // HTTP, FTP, Telnet expuestos
+    proxyOrCloudHostedPercentage: number;     // isProxy / isCloud en 1
+  };
+  geoDistribution: Array<{
+    country: string;
+    totalIps: number;
+    proxyCount: number;
+  }>;
+  topExposedPorts: Array<{
+    port: number;
+    service: string;
+    count: number;
+  }>;
 }

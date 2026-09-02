@@ -45,12 +45,24 @@ export class OrganizationController {
     }
   }
 
-  async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
+  async findUserOrganizationByDomain(
+    domain: string,
+    userId: number,
+    tenantId: number,
+  ): Promise<
+    | {
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
+    | null
+    | undefined
+  > {
     try {
       const user = await this.service.findUserOrganizationByDomain(domain, userId, tenantId);
       return user;
     } catch (e) {
-      /* handle error */
       console.error("[OrganizationController Error]:", e);
       return null;
     }
@@ -183,7 +195,14 @@ export class OrganizationController {
       return Response.json({ body: updated }, { status: 200 });
     } catch (e) {
       console.error("[OrganizationController.updateMember] Error:", e);
-      return Response.json({ error: "Algo salió mal" }, { status: 500 });
+      return Response.json(
+        {
+          error: "Algo salió mal",
+        },
+        {
+          status: 500,
+        },
+      );
     }
   }
 
@@ -204,7 +223,14 @@ export class OrganizationController {
     const allowedRoles: GrantedRole[] = ["external_auditor", "viewer", "banned"];
 
     if (!context) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
+      return Response.json(
+        {
+          error: "No autenticado ",
+        },
+        {
+          status: 401,
+        },
+      );
     }
 
     try {
@@ -350,18 +376,10 @@ export class OrganizationController {
         return Response.json({ error: "Invalid or expired token" }, { status: 400 });
       }
       return Response.json({ message: "Invitación aceptada" }, { status: 200 });
-    } catch (error: any) {
-      console.error("[OrganizationController.acceptInvite] Error:", error);
-      if (error.name === "NotFoundError") {
-        return Response.json({ error: "Invitación no encontrada" }, { status: 404 });
-      }
-      if (error.name === "ForbiddenError") {
-        return Response.json({ error: "Forbidden", message: error.message }, { status: 403 });
-      }
-      if (error.name === "InvalidStateError") {
-        return Response.json({ error: "Conflict", message: error.message }, { status: 409 });
-      }
-      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[OrganizationController.acceptInvite] Error:", message);
+      return Response.json({ error: message });
     }
   }
 
@@ -427,18 +445,10 @@ export class OrganizationController {
       if (!user) return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
       await this.service.rejectInvitation(parsed.data.token, user.email);
       return Response.json({ message: "Invitación rechazada" }, { status: 200 });
-    } catch (error: any) {
-      console.error("[OrganizationController.rejectInvite] Error:", error);
-      if (error.name === "NotFoundError") {
-        return Response.json({ error: "Invitación no encontrada" }, { status: 404 });
-      }
-      if (error.name === "ForbiddenError") {
-        return Response.json({ error: "Forbidden", message: error.message }, { status: 403 });
-      }
-      if (error.name === "InvalidStateError") {
-        return Response.json({ error: "Conflict", message: error.message }, { status: 409 });
-      }
-      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[OrganizationController.rejectInvite] Error:", message);
+      return Response.json({ error: message });
     }
   }
 }

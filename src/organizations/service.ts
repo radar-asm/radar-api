@@ -1,4 +1,4 @@
-import type { AuthContext, GrantedRole, MemberDTO, OrganizationRow } from "../types";
+import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 import { emailService } from "../../helpers/emailService";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
@@ -10,6 +10,24 @@ export interface ValidateOwnershipParams {
   userId: number;
   method: "dns" | "http";
   demoBypass?: boolean;
+}
+interface DnsAnswer {
+  name: string;
+  type: number;
+  TTL: number;
+  data: string;
+}
+
+// Interfaz para la respuesta completa de Cloudflare DoH
+interface CloudflareDnsResponse {
+  Status: number;
+  TC: boolean;
+  RD: boolean;
+  RA: boolean;
+  AD: boolean;
+  CD: boolean;
+  Question?: Array<{ name: string; type: number }>;
+  Answer?: DnsAnswer[];
 }
 
 export class OrganizationService {
@@ -42,7 +60,7 @@ export class OrganizationService {
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) return false;
-      const json: any = await res.json();
+      const json = (await res.json()) as CloudflareDnsResponse;
       const answers = json.Answer || [];
       for (const a of answers) {
         const data = typeof a.data === "string" ? a.data : String(a.data);
@@ -167,7 +185,7 @@ export class OrganizationService {
     return { id: Number(id), token };
   }
 
-  async listPendingInvitations(tenantId: number, organizationId: number): Promise<any[]> {
+  async listPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {
     const rows = await this.repo.findPendingInvitations(tenantId, organizationId);
     return rows;
   }
@@ -228,7 +246,19 @@ export class OrganizationService {
     return accepted;
   }
 
-  async findUserOrganizationByDomain(domain: string, userId: number, tenantId: number) {
+  async findUserOrganizationByDomain(
+    domain: string,
+    userId: number,
+    tenantId: number,
+  ): Promise<
+    | {
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
+    | undefined
+  > {
     const isUserFoundedInOrganization = await this.repo.findUserOrganizationByDomain(
       domain,
       userId,

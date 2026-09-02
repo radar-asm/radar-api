@@ -18,39 +18,40 @@ export function requireOrgRole(
     req: Request,
     context: AuthContext | undefined,
   ): Promise<RequireOrgRoleResult> => {
-    
+
     // 1. Validar autenticación previa
     if (!context || !context.userId) {
       return {
         errorResponse: Response.json(
-          { error: "No autenticado", message: "Contexto de usuario inexistente" },
+          {
+            error: "No autenticado",
+            message: "Contexto de usuario inexistente"
+          },
           { status: 401 }
         ),
       };
     }
 
-    // 2. Extraer orgId sin consumir el Stream del Body principal.
-    // Puede venir desde query params, body o header auxiliar.
     let rawOrgId: unknown;
 
-  try {
-  const url = new URL(req.url);
-  rawOrgId = url.searchParams.get("orgId") ?? undefined;
+    try {
+      const url = new URL(req.url);
+      rawOrgId = url.searchParams.get("orgId") ?? undefined;
 
-  const rawJson = await req.clone().json().catch(() => ({}));
+      const rawJson = await req.clone().json().catch(() => ({}));
 
-  // Zod parsea el 'unknown' de forma segura
-  const result = BodySchema.safeParse(rawJson);
-  
-  if (result.success && result.data.orgId) {
-    rawOrgId = result.data.orgId; // TypeScript ya sabe que es string
-  }
+      // Zod parsea el 'unknown' de forma segura
+      const result = BodySchema.safeParse(rawJson);
 
-  const headerOrgId = req.headers.get("x-org-id");
-  if (headerOrgId) rawOrgId = headerOrgId;
-} catch {
-  rawOrgId = rawOrgId ?? undefined;
-}
+      if (result.success && result.data.orgId) {
+        rawOrgId = result.data.orgId; // TypeScript ya sabe que es string
+      }
+
+      const headerOrgId = req.headers.get("x-org-id");
+      if (headerOrgId) rawOrgId = headerOrgId;
+    } catch {
+      rawOrgId = rawOrgId ?? undefined;
+    }
 
     const numericOrgId = typeof rawOrgId === "string" ? Number(rawOrgId) : Number(rawOrgId);
 

@@ -88,7 +88,7 @@ describe("SQLiteOrganizationRepository - Security & Logical Edge Cases Audit", (
   describe("Multi-Tenant Isolation & Access Control Boundaries", () => {
     test("`findUserOrganizationByDomain` debe rechazar acceso si el usuario no pertenece al tenant indicado", async () => {
       const orgId = await repo.create("Empresa Test", "empresa.com", "token-1");
-      
+
       // Usuario 10 vinculado a Tenant 1
       await repo.linkTenant(1, Number(orgId), 10, "internal_owner");
 

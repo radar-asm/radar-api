@@ -12,6 +12,19 @@ export class OrganizationController {
     private userService: UserService,
   ) {}
 
+  async findOrg(req: Request): Promise<Response> {
+    try {
+      const body = (await req.json()) as { domain: string };
+      const domain = body.domain;
+      const org = this.findOrgByDomainOrCreate(domain);
+      if (!org) {
+        return Response.json({ error: "Not Found" }, { status: 404 });
+      }
+      return Response.json({ success: "ok", data: org });
+    } catch (e) {
+      return Response.json({ error: "something went wrong" }, { status: 500 });
+    }
+  }
   async findOrgByDomain(domain: string): Promise<OrganizationRow | null> {
     try {
       if (!domain) return null;
@@ -112,7 +125,7 @@ export class OrganizationController {
         tenantId: context.tenantId,
         userId: context.userId,
         method,
-        demoBypass: body.demoBypass || process.env.DEMO_MODE === "true",
+        demoBypass: false,
       });
       console.log(
         { isValidated },

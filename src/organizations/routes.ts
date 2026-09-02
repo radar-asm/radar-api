@@ -10,6 +10,18 @@ export function createOrganizationRouter(): Router {
   const ownerRoleMiddleware = requireOrgRole(["internal_owner"]);
   const rateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
 
+ router.post(
+    "/api/org",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) {
+        return Response.json({ error: "No autorizado" }, { status: 401 });
+      }
+      return orgController.findOrg(req);
+    },
+    true,
+  );
   router.post(
     "/api/org/validation",
     async (req: Request, context): Promise<Response> => {

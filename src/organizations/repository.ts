@@ -2,9 +2,8 @@
 import { Database, type Changes } from "bun:sqlite";
 import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 
-
 export class SQLiteOrganizationRepository {
-  constructor(private db: Database) { }
+  constructor(private db: Database) {}
 
   async findByDomain(domain: string): Promise<OrganizationRow | null> {
     const sql = `
@@ -41,11 +40,11 @@ export class SQLiteOrganizationRepository {
     tenantId: number,
   ): Promise<
     | {
-      organization_id: number;
-      root_domain: string;
-      verified: number;
-      granted_role: string;
-    }
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
     | undefined
   > {
     const sql = `
@@ -64,11 +63,11 @@ export class SQLiteOrganizationRepository {
 
     const row = this.db.prepare(sql).get(domain, userId, tenantId) as
       | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+          organization_id: number;
+          root_domain: string;
+          verified: number;
+          granted_role: string;
+        }
       | undefined;
 
     return row ?? undefined;

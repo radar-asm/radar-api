@@ -5,7 +5,7 @@ import { DeltaController } from "../delta/deltaController";
 import { DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
 import { SQLiteOrganizationRepository } from "../organizations/repository";
-import { SQLiteDeltaRepository } from '../delta/deltaRepositorio';
+import { SQLiteDeltaRepository } from "../delta/deltaRepositorio";
 import { OrganizationService } from "../organizations/service";
 import { ScanController } from "../scanner/controller";
 import { SQLiteScanRepository } from "../scanner/repository";
@@ -16,7 +16,7 @@ import { SQLiteUserRepository } from "../users/repository";
 import { UserService } from "../users/service";
 
 const tenantRepository = new SQLiteTenantRepository(db);
-const deltaRepository = new SQLiteDeltaRepository(db)
+const deltaRepository = new SQLiteDeltaRepository(db);
 const userRepository = new SQLiteUserRepository(db);
 export const orgRepository = new SQLiteOrganizationRepository(db);
 export const orgService = new OrganizationService(orgRepository);

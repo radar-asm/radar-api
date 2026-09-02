@@ -4,7 +4,7 @@ import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
 
 export class DeltaController {
-  constructor(private deltaService: DeltaEngineService) { }
+  constructor(private deltaService: DeltaEngineService) {}
   getCustomDelta = async (req: Request, _context?: AuthContext): Promise<Response> => {
     try {
       const body: unknown = await req.json();
@@ -32,7 +32,7 @@ export class DeltaController {
       return new Response(JSON.stringify({ error: "Internal Server Error" }), {
         status: 500,
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
         },
       });
     }
@@ -40,7 +40,7 @@ export class DeltaController {
 
   getDeltaGlobalAnalytics = async (req: Request): Promise<Response> => {
     try {
-      const delta = await this.deltaService.getDeltaGlobalAnalytics()
+      const delta = await this.deltaService.getDeltaGlobalAnalytics();
       return new Response(JSON.stringify({ success: true, data: delta }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -54,7 +54,7 @@ export class DeltaController {
         headers: { "Content-Type": "application/json" },
       });
     }
-  }
+  };
 
   getHistoricDelta = async (req: Request, context: AuthContext): Promise<Response> => {
     try {

@@ -4,7 +4,10 @@ import { deltaController } from "../composition/container";
 export function createDeltaRouter(): Router {
   const router = new Router();
 
-  router.get("/api/delta/global", async (req): Promise<Response> => deltaController.getDeltaGlobalAnalytics(req))
+  router.get(
+    "/api/delta/global",
+    async (req): Promise<Response> => deltaController.getDeltaGlobalAnalytics(req),
+  );
   // ==========================================
   // 🔒 RUTAS DELTAS (Autenticado + Premium)
   // ==========================================

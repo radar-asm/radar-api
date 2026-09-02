@@ -54,7 +54,7 @@ export class SQLiteDeltaRepository {
   private lastFetchTime: number = 0;
   private readonly cacheTTLMs: number = 10 * 60 * 1000; // 10 minutos
 
-  constructor(private db: Database) { }
+  constructor(private db: Database) {}
 
   private readonly LATEST_TARGETS_CTE = `
     WITH latest_targets AS (
@@ -140,10 +140,10 @@ export class SQLiteDeltaRepository {
     };
 
     const criticalPortsPercentage = parseFloat(
-      ((postureRaw.targetsWithCriticalPorts * 100) / totalTargetsCount).toFixed(1)
+      ((postureRaw.targetsWithCriticalPorts * 100) / totalTargetsCount).toFixed(1),
     );
     const insecureHeadersPercentage = parseFloat(
-      ((postureRaw.targetsWithInsecureHeaders * 100) / totalTargetsCount).toFixed(1)
+      ((postureRaw.targetsWithInsecureHeaders * 100) / totalTargetsCount).toFixed(1),
     );
 
     // 3. Puertos Expuestos

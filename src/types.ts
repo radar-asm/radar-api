@@ -337,9 +337,9 @@ export interface LandingStatsDTO {
   };
   securityPosture: {
     missingSecurityHeadersPercentage: number; // hsts, csp, xfo en 0
-    exposedDatabasesPercentage: number;       // puertos 3306, 5432, 27017, etc.
-    unencryptedServicesPercentage: number;    // HTTP, FTP, Telnet expuestos
-    proxyOrCloudHostedPercentage: number;     // isProxy / isCloud en 1
+    exposedDatabasesPercentage: number; // puertos 3306, 5432, 27017, etc.
+    unencryptedServicesPercentage: number; // HTTP, FTP, Telnet expuestos
+    proxyOrCloudHostedPercentage: number; // isProxy / isCloud en 1
   };
   geoDistribution: Array<{
     country: string;

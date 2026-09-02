@@ -108,7 +108,6 @@ export class UserController {
 
       const tenant = await this.userService.getTenantById(user.tenant_id);
 
-      console.log("TENANT:", tenant);
       if (user.status !== "active") {
         return Response.json(
           { error: "Usuario no validado", message: "Confirma tu email para iniciar sesión." },

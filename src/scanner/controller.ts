@@ -54,14 +54,11 @@ export class ScanController {
           { status: 403 },
         );
       }
-
-      console.log("query antes de find user organization by domain", body.target, context);
       const userOrg = await this.orgController.findUserOrganizationByDomain(
         normalizedDomain,
         context.userId,
         context.tenantId,
       );
-      console.log("user organization:", userOrg);
       if (!userOrg) {
         return Response.json(
           {

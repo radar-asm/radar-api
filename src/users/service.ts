@@ -17,7 +17,7 @@ export class UserService {
     private tenantRepo: SQLiteTenantRepository,
     private userRepo: SQLiteUserRepository,
     private orgRepo: SQLiteOrganizationRepository,
-  ) {}
+  ) { }
 
   async registerUser({
     email,
@@ -73,10 +73,7 @@ export class UserService {
 
   async findUserByEmail(email: string): Promise<UserRow | undefined> {
     const isUser = await this.userRepo.findUserByEmail(email);
-    if (isUser) {
-      return isUser;
-    }
-    return isUser;
+    return isUser
   }
   async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     const tenant = await this.tenantRepo.getTenantById(tenantId);

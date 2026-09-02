@@ -80,7 +80,7 @@ export interface WebMetadata {
   cdn: number | null;
 }
 
-export interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain {}
+export interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain { }
 
 export interface SearchSploitResult {
   Title: string;
@@ -222,6 +222,7 @@ export interface UserRow {
   password_hash: string;
   role: UserRole;
   status: UserStatus;
+  tenant_type: TenantType
 }
 
 // 1. Definimos el tipo exacto que escupe esta query concreta
@@ -254,6 +255,7 @@ export type AuthContext = {
   role: UserRole;
   planTier: "free" | "premium";
   userStatus: UserStatus;
+  tenant_type: TenantType
 };
 
 export type OrgAuthContext = AuthContext & {

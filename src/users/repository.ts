@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import type { UserRow, UserSessionPayload } from "../types";
 
 export class SQLiteUserRepository {
-  constructor(private db: Database) {}
+  constructor(private db: Database) { }
 
   private normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
@@ -39,22 +39,24 @@ export class SQLiteUserRepository {
   async findUserByEmail(email: string): Promise<UserRow | undefined> {
     try {
       const sql = `
-        SELECT 
-          id, 
-          tenant_id, 
-          email, 
-          password_hash, 
-          role, 
-          status 
-        FROM users 
-        WHERE email = ?
-      `;
+      SELECT 
+        u.id, 
+        u.tenant_id, 
+        u.email, 
+        u.password_hash, 
+        u.role, 
+        u.status,
+        t.tenant_type
+      FROM users u
+      INNER JOIN tenants t ON u.tenant_id = t.id
+      WHERE u.email = ?
+    `;
 
       const cleanEmail = this.normalizeEmail(email);
       const user = this.db.prepare(sql).get(cleanEmail) as UserRow | undefined;
       return user;
     } catch (e) {
-      console.error("[REPOSITORY ERROR] Error al buscar usuario por email");
+      console.error("[REPOSITORY ERROR] Error al buscar usuario por email", e);
       throw e;
     }
   }

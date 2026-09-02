@@ -10,7 +10,7 @@ export class OrganizationController {
   constructor(
     private service: OrganizationService,
     private userService: UserService,
-  ) {}
+  ) { }
 
   async findOrg(req: Request): Promise<Response> {
     try {
@@ -25,6 +25,7 @@ export class OrganizationController {
       return Response.json({ error: "something went wrong" }, { status: 500 });
     }
   }
+
   async findOrgByDomain(domain: string): Promise<OrganizationRow | null> {
     try {
       if (!domain) return null;
@@ -36,6 +37,7 @@ export class OrganizationController {
       return null;
     }
   }
+
   async findOrgByDomainOrCreate(inputTarget: string): Promise<number | null> {
     if (!inputTarget) return null;
 
@@ -64,11 +66,11 @@ export class OrganizationController {
     tenantId: number,
   ): Promise<
     | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
     | null
     | undefined
   > {
@@ -80,6 +82,7 @@ export class OrganizationController {
       return null;
     }
   }
+
   async validateOrg(req: Request, context: AuthContext | undefined): Promise<Response> {
     if (!context?.userId || !context?.tenantId) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
@@ -98,9 +101,7 @@ export class OrganizationController {
             error: "Bad Request",
             message: "El campo 'domain' es obligatorio",
           },
-          {
-            status: 400,
-          },
+          { status: 400 },
         );
       }
 
@@ -111,15 +112,12 @@ export class OrganizationController {
             error: "Bad Request",
             message: "Dominio inválido",
           },
-          {
-            status: 400,
-          },
+          { status: 400 },
         );
       }
 
       const org = await this.findOrgByDomainOrCreate(domain);
       const method = body.method || "dns";
-      console.log({ org, domain }, body.domain, "validation post org creation");
       const isValidated = await this.service.validateOwnership({
         domain,
         tenantId: context.tenantId,
@@ -127,23 +125,14 @@ export class OrganizationController {
         method,
         demoBypass: false,
       });
-      console.log(
-        { isValidated },
-        context.tenantId,
-        context.userId,
-        method,
-        body.demoBypass,
-        "validation",
-      );
+
       if (isValidated) {
         return Response.json(
           {
             message: "La Organización se validó exitosamente",
             domain,
           },
-          {
-            status: 200,
-          },
+          { status: 200 },
         );
       }
 
@@ -152,9 +141,7 @@ export class OrganizationController {
           error: "Verification Failed",
           message: `No se pudo verificar el reto ${method.toUpperCase()} para ${domain}.`,
         },
-        {
-          status: 400,
-        },
+        { status: 400 },
       );
     } catch (e) {
       console.error("[OrganizationController.validateOrg] Error:", e);
@@ -163,36 +150,27 @@ export class OrganizationController {
   }
 
   async updateMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    // 1. Definición de roles permitidos para este endpoint
     const allowedRoles: GrantedRole[] = ["internal_owner", "external_auditor", "viewer", "banned"];
 
     try {
       if (!context) {
-        return Response.json(
-          {
-            error: "No autenticado",
-            details: "No autenticado",
-          },
-          {
-            status: 401,
-          },
-        );
+        return Response.json({ error: "No autenticado" }, { status: 401 });
       }
 
+      // 2. Uso de allowedRoles dentro de Zod
       const UpdateSchema = z.object({
         targetUserId: z.number().int().positive(),
-        newRole: z.enum(["internal_owner", "external_auditor", "viewer", "banned"]),
+        newRole: z.string().refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
+          message: `El rol debe ser uno de los siguientes: ${allowedRoles.join(", ")}`,
+        }),
       });
 
       const parsed = UpdateSchema.safeParse(await req.json());
       if (!parsed.success) {
         return Response.json(
-          {
-            error: "Bad Request",
-            details: parsed.error.flatten(),
-          },
-          {
-            status: 400,
-          },
+          { error: "Bad Request", details: parsed.error.flatten() },
+          { status: 400 },
         );
       }
 
@@ -202,20 +180,13 @@ export class OrganizationController {
         context.tenantId,
         context.orgId,
         targetUserId,
-        newRole as GrantedRole,
+        newRole,
       );
 
       return Response.json({ body: updated }, { status: 200 });
     } catch (e) {
       console.error("[OrganizationController.updateMember] Error:", e);
-      return Response.json(
-        {
-          error: "Algo salió mal",
-        },
-        {
-          status: 500,
-        },
-      );
+      return Response.json({ error: "Algo salió mal" }, { status: 500 });
     }
   }
 
@@ -232,26 +203,24 @@ export class OrganizationController {
       return Response.json({ error: "Algo salió mal" }, { status: 500 });
     }
   }
+
   async addMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    // 1. Definición de roles permitidos para este endpoint
     const allowedRoles: GrantedRole[] = ["external_auditor", "viewer", "banned"];
 
     if (!context) {
-      return Response.json(
-        {
-          error: "No autenticado ",
-        },
-        {
-          status: 401,
-        },
-      );
+      return Response.json({ error: "No autenticado" }, { status: 401 });
     }
 
     try {
+      // 2. Uso de allowedRoles dinámico en el Schema
       const AddSchema = z
         .object({
           orgId: z.number().int().positive(),
           email: z.string().email(),
-          role: z.enum(["internal_owner", "external_auditor", "viewer", "banned"]),
+          role: z.string().refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
+            message: `El rol debe ser uno de los siguientes: ${allowedRoles.join(", ")}`,
+          }),
         })
         .strict();
 
@@ -278,12 +247,21 @@ export class OrganizationController {
           { status: 404 },
         );
       }
+      if (targetUser.tenant_type !== "mssp_auditor") {
+        return Response.json(
+          {
+            error: "Forbidden",
+            message: "Solo se pueden agregar usuarios con cuenta de tipo MSSP Auditor a otras organizaciones."
+          },
+          { status: 403 },
+        );
+      }
 
       const added = await this.service.addMember(
         context.tenantId,
         context.orgId,
         targetUser.id,
-        parsed.data.role as GrantedRole,
+        parsed.data.role,
         context.userId,
       );
 
@@ -305,17 +283,21 @@ export class OrganizationController {
   }
 
   async inviteMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    // 1. Roles estrictos asignables mediante invitación (No podés invitar a alguien como owner directo)
     const allowedRoles: GrantedRole[] = ["external_auditor", "viewer"];
 
     if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
 
+    // 2. Uso de allowedRoles en Zod
     const InviteSchema = z
       .object({
         orgId: z.number().int().positive(),
         email: z.string().email(),
-        role: z.enum(["internal_owner", "external_auditor", "viewer", "banned"]),
+        role: z.string().refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
+          message: `Solo se permite invitar con los siguientes roles: ${allowedRoles.join(", ")}`,
+        }),
       })
       .strict();
 
@@ -335,12 +317,30 @@ export class OrganizationController {
         );
       }
       const invitedEmail = parsed.data.email.trim().toLowerCase();
+      const targetUser = await this.userService.findUserByEmail(invitedEmail);
+      if (!targetUser) {
+        return Response.json(
+          { error: "Usuario no encontrado", message: "No existe ningún usuario registrado con ese email." },
+          { status: 404 },
+        );
+      }
+
+      // BLOQUEO TAREA 1: Solo cuentas auditoras pueden ser invitadas
+      if (targetUser.tenant_type !== "mssp_auditor") {
+        return Response.json(
+          {
+            error: "Forbidden",
+            message: "No se pueden enviar invitaciones a cuentas corporativas estándar. El usuario debe ser un MSSP Auditor."
+          },
+          { status: 403 },
+        );
+      }
 
       const created = await this.service.createInvitation(
         context.tenantId,
         context.orgId,
         invitedEmail,
-        parsed.data.role as GrantedRole,
+        parsed.data.role,
         context.userId,
       );
 
@@ -348,7 +348,6 @@ export class OrganizationController {
         return Response.json({ error: "No se pudo crear la invitación." }, { status: 500 });
       }
 
-      // Send invitation email with accept link
       try {
         const acceptUrl = `${process.env.APP_URL || `http://localhost:${process.env.PORT || 8080}`}/api/org/invite/accept?token=${created.token}`;
         await emailService.sendInvitationEmail(invitedEmail, created.token, acceptUrl);
@@ -365,7 +364,7 @@ export class OrganizationController {
 
   async acceptInvite(
     req: Request,
-    context: import("../types").AuthContext | undefined,
+    context: AuthContext | undefined,
   ): Promise<Response> {
     if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
@@ -392,7 +391,7 @@ export class OrganizationController {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[OrganizationController.acceptInvite] Error:", message);
-      return Response.json({ error: message });
+      return Response.json({ error: message }, { status: 400 });
     }
   }
 
@@ -440,7 +439,7 @@ export class OrganizationController {
 
   async rejectInvite(
     req: Request,
-    context: import("../types").AuthContext | undefined,
+    context: AuthContext | undefined,
   ): Promise<Response> {
     if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
 
@@ -461,7 +460,7 @@ export class OrganizationController {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[OrganizationController.rejectInvite] Error:", message);
-      return Response.json({ error: message });
+      return Response.json({ error: message }, { status: 400 });
     }
   }
 }

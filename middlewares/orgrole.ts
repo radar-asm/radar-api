@@ -1,6 +1,6 @@
 
 import z from 'zod';
-import type { AuthContext, GrantedRole, RequireOrgRoleResult } from "../src/types";
+import type { AuthContext, GrantedRole, RequireOrgRoleResult, TenantType } from "../src/types";
 
 const BodySchema = z.object({
   orgId: z.union([z.string(), z.number()]).optional(),
@@ -10,6 +10,32 @@ type OrgRepository = {
   getMemberRole(userId: number, orgId: number): Promise<{ grantedRole: GrantedRole; orgDomain: string; organizationId: number } | null>;
 };
 
+export function requireTenantType(allowedTypes: TenantType[]) {
+  return (req: Request, context: AuthContext | undefined) => {
+    if (!context || !context.userId) {
+      return {
+        errorResponse: Response.json(
+          { error: "No autenticado", message: "Contexto de usuario inexistente" },
+          { status: 401 }
+        ),
+      };
+    }
+
+    if (!allowedTypes.includes(context.tenant_type)) {
+      return {
+        errorResponse: Response.json(
+          { error: "No tenés permisos globales para realizar esta acción." },
+          { status: 403 }
+        ),
+      };
+    }
+
+    return { newContext: context };
+  };
+}
+
+
+export const requireCompanyInternal = requireTenantType(["company_internal"]);
 export function requireOrgRole(
   allowedRoles: GrantedRole[],
   orgRepo?: OrgRepository,

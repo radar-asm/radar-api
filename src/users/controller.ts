@@ -119,6 +119,7 @@ export class UserController {
         userId: user.id,
         tenantId: user.tenant_id,
         role: user.role,
+        tenant_type: tenant?.tenant_type,
         planTier: tenant?.plan_tier || "free",
         userStatus: user.status,
         purpose: "session",
@@ -135,7 +136,11 @@ export class UserController {
           token: jwt,
           tokenType: "Bearer",
           expiresIn: JWT_SESSION_EXPIRATION_SECONDS,
-          user: { email: user.email, role: user.role },
+          user: { 
+            email: user.email,
+            role: user.role ,
+            tenant_type: tenant?.tenant_type
+           },
         }),
         {
           status: 200,

@@ -1,6 +1,6 @@
 import { jwtVerify } from "jose";
 import { JWT_SECRET } from "../src/auth";
-import type { UserRole, UserStatus } from "../src/types";
+import type { TenantType, UserRole, UserStatus } from "../src/types";
 
 function isValidPlanTier(value: unknown): value is "free" | "premium" {
   return value === "free" || value === "premium";
@@ -23,6 +23,7 @@ export async function requireAuth(req: Request): Promise<{
     userId: number;
     tenantId: number;
     role: UserRole;
+    tenant_type:TenantType;
     planTier: "free" | "premium";
     userStatus: UserStatus;
   };
@@ -47,7 +48,8 @@ export async function requireAuth(req: Request): Promise<{
     if (payload.purpose !== "session") {
       throw new Error("Invalid token purpose");
     }
-
+ 
+    const tenant_type = payload.tenant_type;
     const userId = payload.userId;
     const tenantId = payload.tenantId;
     const role = payload.role;
@@ -85,6 +87,7 @@ export async function requireAuth(req: Request): Promise<{
         role,
         planTier,
         userStatus,
+        tenant_type
       },
     };
   } catch (e) {

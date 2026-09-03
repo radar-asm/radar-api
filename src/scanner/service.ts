@@ -121,6 +121,7 @@ export class ScanService {
     organizationId: number,
     network: string,
     scanId: number,
+    isOsintMode: boolean,
   ): string {
     const cleanTarget = target.trim().toLowerCase();
     const webhookUrl = `http://radar-api:8080/api/webhook?tenant_id=${tenantId}&org_id=${organizationId}`;
@@ -138,7 +139,8 @@ export class ScanService {
       `SCAN_ID=${scanId}`,
       "-e",
       "IS_DOCKER=false",
-      // "-v",
+      "-e",
+      `IS_OSINT=${isOsintMode}`,
       "--entrypoint",
       "bun",
       "chmod351/radar:latest",

@@ -266,4 +266,22 @@ export class OrganizationService {
     );
     return isUserFoundedInOrganization;
   }
+
+  async findOrCreateUnverifiedOrg(
+    domain: string,
+    tenantId: number,
+    userId: number,
+  ): Promise<number> {
+    const org = await this.repo.findByDomain(domain);
+
+    let orgId: number;
+
+    if (org) {
+      orgId = org.id;
+    } else {
+      orgId = this.repo.createUnverifiedOrg(domain);
+    }
+    this.repo.linkTenantOrganization(tenantId, orgId, userId, "external_auditor");
+    return orgId;
+  }
 }

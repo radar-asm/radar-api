@@ -17,72 +17,96 @@ export class ScanController {
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
-      const body = (await req.json()) as { target?: string };
+      const body = (await req.json()) as { target?: string; isOsintMode?: boolean };
 
       if (!body.target || !context?.tenantId || !context?.userId) {
         return Response.json(
-          {
-            error: "Bad Request",
-            message: "EMissing required fields",
-            requiresVerification: false,
-          },
+          { error: "Bad Request", message: "Faltan campos obligatorios" },
           { status: 400 },
         );
       }
+
       const normalizedDomain = normalizeOrgDomain(body.target);
       if (!normalizedDomain) {
         return Response.json(
-          {
-            error: "Bad Request",
-            message: "El dominio se parseo incorrectamente",
-            requiresVerification: false,
-          },
+          { error: "Bad Request", message: "Dominio inválido" },
           { status: 400 },
         );
       }
-      const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
-      const org = await this.orgController.findOrgByDomain(body.target);
 
-      console.log({ org });
-      if (!org || !org.verified) {
-        return Response.json(
-          {
-            error: "Forbidden",
-            message: "La organización no existe o requiere verificación de propiedad.",
-            requiresVerification: true,
-          },
-          { status: 403 },
+      const isOsint = !!body.isOsintMode;
+      let targetOrgId: number;
+
+      // ====================
+      // FLUJO 1: MODO OSINT
+      // ====================
+      if (isOsint) {
+        // Busca la Org por dominio; si no existe, la crea con verified = 0
+        // y la asocia al tenant actual en tenant_organizations.
+        const unverifiedOrg = await this.orgController.findOrCreateUnverifiedOrg(
+          normalizedDomain,
+          context.tenantId,
+          context.userId,
         );
+        if (!unverifiedOrg)
+          return Response.json({ error: "Internal Server Error" }, { status: 500 });
+        targetOrgId = unverifiedOrg;
       }
-      const userOrg = await this.orgController.findUserOrganizationByDomain(
-        normalizedDomain,
-        context.userId,
-        context.tenantId,
-      );
-      if (!userOrg) {
-        return Response.json(
-          {
-            error: "Forbidden",
-            message: "No perteneces a esta organización o el objetivo no ha sido registrado.",
-            requiresVerification: false,
-          },
-          { status: 403 },
+      // =======================
+      // FLUJO 2: MODO COMPLETO
+      // =======================
+      else {
+        const org = await this.orgController.findOrgByDomain(body.target);
+        if (!org || !org.verified) {
+          return Response.json(
+            {
+              error: "Forbidden",
+              message: "La organización no existe o requiere verificación de propiedad.",
+              requiresVerification: true,
+            },
+            { status: 403 },
+          );
+        }
+
+        const userOrg = await this.orgController.findUserOrganizationByDomain(
+          normalizedDomain,
+          context.userId,
+          context.tenantId,
         );
+
+        if (!userOrg) {
+          return Response.json(
+            {
+              error: "Forbidden",
+              message: "No pertenecés a esta organización o el objetivo no ha sido registrado.",
+              requiresVerification: false,
+            },
+            { status: 403 },
+          );
+        }
+
+        targetOrgId = userOrg.organization_id;
       }
 
+      // ==========================================
+      // EJECUCIÓN DEL ESCANEO (Común para ambos)
+      // ==========================================
       const scanId = await this.scanService.startScan(
         context.tenantId,
-        userOrg.organization_id,
+        targetOrgId,
         body.target,
         context.userId,
       );
+
+      const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
 
       const cmd = this.scanService.executeDockerScan(
         body.target,
         context.tenantId,
-        userOrg.organization_id,
+        targetOrgId,
         dockerNetwork,
         scanId,
+        isOsint,
       );
 
       return Response.json({ status: "processing", target: body.target, cmd });
@@ -91,7 +115,6 @@ export class ScanController {
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   };
-
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context) {
       return new Response("Bad Request", { status: 400 });

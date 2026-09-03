@@ -10,7 +10,7 @@ export class OrganizationController {
   constructor(
     private service: OrganizationService,
     private userService: UserService,
-  ) { }
+  ) {}
 
   async findOrg(req: Request): Promise<Response> {
     try {
@@ -66,11 +66,11 @@ export class OrganizationController {
     tenantId: number,
   ): Promise<
     | {
-      organization_id: number;
-      root_domain: string;
-      verified: number;
-      granted_role: string;
-    }
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
     | null
     | undefined
   > {
@@ -161,15 +161,20 @@ export class OrganizationController {
       // 2. Uso de allowedRoles dentro de Zod
       const UpdateSchema = z.object({
         targetUserId: z.number().int().positive(),
-        newRole: z.string().refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
-          message: `El rol debe ser uno de los siguientes: ${allowedRoles.join(", ")}`,
-        }),
+        newRole: z
+          .string()
+          .refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
+            message: `El rol debe ser uno de los siguientes: ${allowedRoles.join(", ")}`,
+          }),
       });
 
       const parsed = UpdateSchema.safeParse(await req.json());
       if (!parsed.success) {
         return Response.json(
-          { error: "Bad Request", details: parsed.error.flatten() },
+          {
+            error: "Bad Request",
+            details: parsed.error.flatten(),
+          },
           { status: 400 },
         );
       }
@@ -218,9 +223,11 @@ export class OrganizationController {
         .object({
           orgId: z.number().int().positive(),
           email: z.string().email(),
-          role: z.string().refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
-            message: `El rol debe ser uno de los siguientes: ${allowedRoles.join(", ")}`,
-          }),
+          role: z
+            .string()
+            .refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
+              message: `El rol debe ser uno de los siguientes: ${allowedRoles.join(", ")}`,
+            }),
         })
         .strict();
 
@@ -251,7 +258,8 @@ export class OrganizationController {
         return Response.json(
           {
             error: "Forbidden",
-            message: "Solo se pueden agregar usuarios con cuenta de tipo MSSP Auditor a otras organizaciones."
+            message:
+              "Solo se pueden agregar usuarios con cuenta de tipo MSSP Auditor a otras organizaciones.",
           },
           { status: 403 },
         );
@@ -295,9 +303,11 @@ export class OrganizationController {
       .object({
         orgId: z.number().int().positive(),
         email: z.string().email(),
-        role: z.string().refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
-          message: `Solo se permite invitar con los siguientes roles: ${allowedRoles.join(", ")}`,
-        }),
+        role: z
+          .string()
+          .refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
+            message: `Solo se permite invitar con los siguientes roles: ${allowedRoles.join(", ")}`,
+          }),
       })
       .strict();
 
@@ -320,7 +330,10 @@ export class OrganizationController {
       const targetUser = await this.userService.findUserByEmail(invitedEmail);
       if (!targetUser) {
         return Response.json(
-          { error: "Usuario no encontrado", message: "No existe ningún usuario registrado con ese email." },
+          {
+            error: "Usuario no encontrado",
+            message: "No existe ningún usuario registrado con ese email.",
+          },
           { status: 404 },
         );
       }
@@ -330,7 +343,8 @@ export class OrganizationController {
         return Response.json(
           {
             error: "Forbidden",
-            message: "No se pueden enviar invitaciones a cuentas corporativas estándar. El usuario debe ser un MSSP Auditor."
+            message:
+              "No se pueden enviar invitaciones a cuentas corporativas estándar. El usuario debe ser un MSSP Auditor.",
           },
           { status: 403 },
         );
@@ -362,10 +376,7 @@ export class OrganizationController {
     }
   }
 
-  async acceptInvite(
-    req: Request,
-    context: AuthContext | undefined,
-  ): Promise<Response> {
+  async acceptInvite(req: Request, context: AuthContext | undefined): Promise<Response> {
     if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
@@ -436,11 +447,21 @@ export class OrganizationController {
       return Response.json({ error: "Internal Server Error" }, { status: 500 });
     }
   }
+  async findOrCreateUnverifiedOrg(
+    domain: string,
+    tenantId: number,
+    userId: number,
+  ): Promise<number | null> {
+    try {
+      const res = await this.service.findOrCreateUnverifiedOrg(domain, tenantId, userId);
+      return res;
+    } catch (e) {
+      console.log(e);
+      return null;
+    }
+  }
 
-  async rejectInvite(
-    req: Request,
-    context: AuthContext | undefined,
-  ): Promise<Response> {
+  async rejectInvite(req: Request, context: AuthContext | undefined): Promise<Response> {
     if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
 
     const RejectSchema = z.object({ token: z.string().min(5) }).strict();

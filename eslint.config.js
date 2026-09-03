@@ -17,7 +17,7 @@ export default tseslint.config(
     rules: {
       "prettier/prettier": "error",
       // Apagamos esto para que no te trabe el build si usás un 'any' estratégico con respuestas dinámicas de red
-      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/no-explicit-any": "error",
       // Permite dejar variables declaradas sin usar si empiezan con guion bajo (ej: _req, _next)
       "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
       // Te permite usar console.log, console.error y console.warn para el debugging en Docker

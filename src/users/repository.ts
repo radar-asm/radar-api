@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import type { UserRow, UserSessionPayload } from "../types";
 
 export class SQLiteUserRepository {
-  constructor(private db: Database) { }
+  constructor(private db: Database) {}
 
   private normalizeEmail(email: string): string {
     return email.trim().toLowerCase();

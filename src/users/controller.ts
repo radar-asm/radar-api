@@ -136,11 +136,11 @@ export class UserController {
           token: jwt,
           tokenType: "Bearer",
           expiresIn: JWT_SESSION_EXPIRATION_SECONDS,
-          user: { 
+          user: {
             email: user.email,
-            role: user.role ,
-            tenant_type: tenant?.tenant_type
-           },
+            role: user.role,
+            tenant_type: tenant?.tenant_type,
+          },
         }),
         {
           status: 200,

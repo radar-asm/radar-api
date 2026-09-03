@@ -1,5 +1,4 @@
-// src/infra/repositories/SQLiteOrganizationRepository.ts
-import { Database, type Changes } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 
 export class SQLiteOrganizationRepository {
@@ -234,5 +233,29 @@ export class SQLiteOrganizationRepository {
     const sql = `UPDATE invitations SET status = 'REVOKED' WHERE id = ? AND status = 'PENDING'`;
     const res = this.db.prepare(sql).run(invitationId);
     return res.changes > 0;
+  }
+  createUnverifiedOrg(domain: string): number {
+    const insertSql = `
+      INSERT INTO organizations (name, root_domain, verified) 
+      VALUES (?, ?, 0)
+    `;
+    const result = this.db.prepare(insertSql).run(domain, domain);
+    return Number(result.lastInsertRowid);
+  }
+
+  /**
+   * Vincula la organización con el tenant y usuario si no existe la relación
+   */
+  linkTenantOrganization(
+    tenantId: number,
+    orgId: number,
+    userId: number,
+    role: string = "external_auditor",
+  ): void {
+    const linkSql = `
+      INSERT OR IGNORE INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
+      VALUES (?, ?, ?, ?)
+    `;
+    this.db.prepare(linkSql).run(tenantId, orgId, userId, role);
   }
 }

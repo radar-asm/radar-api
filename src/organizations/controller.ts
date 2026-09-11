@@ -16,7 +16,8 @@ export class OrganizationController {
     try {
       const body = (await req.json()) as { domain: string };
       const domain = body.domain;
-      const org = this.findOrgByDomainOrCreate(domain);
+      const org = await this.findOrgByDomainOrCreate(domain);
+      console.log(org);
       if (!org) {
         return Response.json({ error: "Not Found" }, { status: 404 });
       }
@@ -117,6 +118,15 @@ export class OrganizationController {
       }
 
       const org = await this.findOrgByDomainOrCreate(domain);
+      if (!org) {
+        return Response.json(
+          {
+            error: "Bad Request",
+            message: "No se pudo crear  o encontrar la organizacion",
+          },
+          { status: 500 },
+        );
+      }
       const method = body.method || "dns";
       const isValidated = await this.service.validateOwnership({
         domain,
@@ -291,14 +301,12 @@ export class OrganizationController {
   }
 
   async inviteMember(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
-    // 1. Roles estrictos asignables mediante invitación (No podés invitar a alguien como owner directo)
     const allowedRoles: GrantedRole[] = ["external_auditor", "viewer"];
 
     if (!context) {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
 
-    // 2. Uso de allowedRoles en Zod
     const InviteSchema = z
       .object({
         orgId: z.number().int().positive(),

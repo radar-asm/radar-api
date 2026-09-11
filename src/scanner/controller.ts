@@ -37,12 +37,7 @@ export class ScanController {
       const isOsint = !!body.isOsintMode;
       let targetOrgId: number;
 
-      // ====================
-      // FLUJO 1: MODO OSINT
-      // ====================
       if (isOsint) {
-        // Busca la Org por dominio; si no existe, la crea con verified = 0
-        // y la asocia al tenant actual en tenant_organizations.
         const unverifiedOrg = await this.orgController.findOrCreateUnverifiedOrg(
           normalizedDomain,
           context.tenantId,
@@ -52,12 +47,10 @@ export class ScanController {
           return Response.json({ error: "Internal Server Error" }, { status: 500 });
         targetOrgId = unverifiedOrg;
       }
-      // =======================
-      // FLUJO 2: MODO COMPLETO
-      // =======================
+
       else {
         const org = await this.orgController.findOrgByDomain(body.target);
-        if (!org || !org.verified) {
+        if (!org?.verified) {
           return Response.json(
             {
               error: "Forbidden",
@@ -67,13 +60,13 @@ export class ScanController {
             { status: 403 },
           );
         }
-
+console.log(org)
         const userOrg = await this.orgController.findUserOrganizationByDomain(
           normalizedDomain,
           context.userId,
           context.tenantId,
         );
-
+console.log(userOrg)
         if (!userOrg) {
           return Response.json(
             {

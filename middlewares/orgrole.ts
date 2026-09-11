@@ -62,25 +62,24 @@ export function requireOrgRole(
 
     try {
       const url = new URL(req.url);
-      rawOrgId = url.searchParams.get("orgId") ?? undefined;
-
+const param = url.searchParams.get("orgId");
+rawOrgId = param !== null && param !== "" ? Number(param) : undefined;
+console.log({rawOrgId})
       const rawJson = await req.clone().json().catch(() => ({}));
 
       // Zod parsea el 'unknown' de forma segura
       const result = BodySchema.safeParse(rawJson);
 
-      if (result.success && result.data.orgId) {
+      if (result.success && result.data.orgId && rawOrgId===undefined) {
         rawOrgId = result.data.orgId; // TypeScript ya sabe que es string
       }
-
-      const headerOrgId = req.headers.get("x-org-id");
-      if (headerOrgId) rawOrgId = headerOrgId;
     } catch {
       rawOrgId = rawOrgId ?? undefined;
     }
 
     const numericOrgId = typeof rawOrgId === "string" ? Number(rawOrgId) : Number(rawOrgId);
 
+    console.log({numericOrgId})
     if (rawOrgId == null || Number.isNaN(numericOrgId) || numericOrgId <= 0) {
       return {
         errorResponse: Response.json(

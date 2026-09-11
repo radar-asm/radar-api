@@ -1,6 +1,39 @@
 import { Database } from "bun:sqlite";
 import type { ASNIntel, AnalyzedTarget } from "../types";
+type TargetBaseRow = {
+  id: number;
+  host: string;
+  ip: string;
+  title: string;
+  statusCode: number;
+  webserver: string;
+  appStatus: number;
+  priority: number;
+  cdn: number;
+  rootDomain: string | null;
+  hsts: number;
+  csp: number;
+  xfo: number;
+  nosniff: number;
+};
 
+// 2. Tipo limpio que exige tu contrato de aplicación
+export type TargetBaseInfo = {
+  id: number;
+  host: string;
+  ip: string;
+  title: string;
+  statusCode: number;
+  webserver: string;
+  appStatus: number;
+  priority: number;
+  cdn: boolean;
+  rootDomain: string;
+  hsts: boolean;
+  csp: boolean;
+  xfo: boolean;
+  nosniff: boolean;
+};
 export class SQLiteScanRepository {
   constructor(private db: Database) {}
 
@@ -61,7 +94,7 @@ export class SQLiteScanRepository {
         .run(
           target.ip || "0.0.0.0",
           target.url || null,
-          target.status_code || null,
+          target.status_code ?? null,
           target.title || null,
           target.webserver || null,
           target.cdn ?? 0,
@@ -207,57 +240,68 @@ export class SQLiteScanRepository {
     }>;
   }
 
-  async findTargetsMetadataByScanId(
-    scanId: number,
-    tenantId: number,
-  ): Promise<
-    {
-      id: number;
-      scanId: number;
-      target: string;
-      ip: string;
-      status: string;
-      priority: number;
-      webserver: string;
-      hsts: boolean;
-      csp: boolean;
-      xfo: boolean;
-      nosniff: boolean;
-      open_ports_raw: string;
-      http_stack_raw: string;
-      url: string | null;
-    }[]
-  > {
-    const query = `
-        SELECT 
-          t.id as id,
-          t.scan_id as scanId, t.host as target, t.ip, t.scan_status as status,
-          t.priority, t.webserver, t.hsts, t.csp, t.xfo, t.nosniff,
-          COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as open_ports_raw,
-          COALESCE((SELECT json_group_array(json_object('name', h.name, 'version', h.version)) FROM http_stack h WHERE h.target_id = t.id), '[]') as http_stack_raw
-        FROM targets t
-        INNER JOIN scans s ON t.scan_id = s.id
-        WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
-    `;
+async findTargetsMetadataByScanId(
+  scanId: number,
+  tenantId: number,
+): Promise<
+  {
+    id: number;
+    scanId: number;
+    target: string;
+    ip: string;
+    status: string;
+    statusCode: number;
+    url: string | null;
+    priority: number;
+    webserver: string;
+    hsts: boolean;
+    csp: boolean;
+    xfo: boolean;
+    nosniff: boolean;
+    open_ports_raw: string;
+    http_stack_raw: string;
+  }[]
+> {
+  const query = `
+    SELECT 
+      t.id as id,
+      t.scan_id as scanId, 
+      t.host as target, 
+      t.ip, 
+      COALESCE(t.status_code, 0) as statusCode,
+      t.url as url,
+      t.scan_status as status,
+      t.priority, 
+      COALESCE(t.webserver, 'Desconocido') as webserver, 
+      t.hsts, 
+      t.csp, 
+      t.xfo, 
+      t.nosniff,
+      COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as open_ports_raw,
+      COALESCE((SELECT json_group_array(json_object('name', h.name, 'version', h.version)) FROM http_stack h WHERE h.target_id = t.id), '[]') as http_stack_raw
+    FROM targets t
+    INNER JOIN scans s ON t.scan_id = s.id
+    WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
+  `;
 
-    return this.db.query(query).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
-      id: number;
-      scanId: number;
-      url: string;
-      target: string;
-      ip: string;
-      status: string;
-      priority: number;
-      webserver: string;
-      hsts: boolean;
-      csp: boolean;
-      xfo: boolean;
-      nosniff: boolean;
-      open_ports_raw: string;
-      http_stack_raw: string;
-    }>;
-  }
-
+  return this.db.query(query).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
+    id: number;
+    scanId: number;
+    target: string;
+    ip: string;
+    statusCode: number;
+    url: string | null;
+    status: string;
+    priority: number;
+    webserver: string;
+    hsts: boolean;
+    csp: boolean;
+    xfo: boolean;
+    nosniff: boolean;
+    open_ports_raw: string;
+    http_stack_raw: string;
+  }>;
+}
   async countAssetsInPreviousScan(
     target: string,
     currentScanId: number,
@@ -441,52 +485,50 @@ export class SQLiteScanRepository {
     }[];
   }
 
-  async getTargetBaseInfo(
-    targetId: number,
-    tenantId: number,
-  ): Promise<{
-    id: number;
-    host: string;
-    ip: string;
-    title: string;
-    statusCode: number;
-    webserver: string;
-    appStatus: number;
-    priority: number;
-    cdn: boolean;
-    rootDomain: string;
-    hsts: boolean;
-    csp: boolean;
-    xfo: boolean;
-    nosniff: boolean;
-  }> {
-    const sql = `
-      SELECT 
-        t.id, t.host, t.ip, t.title, t.status_code as statusCode, t.webserver,
-        t.app_status as appStatus, t.priority, t.cdn, t.root_domain as rootDomain,
-        t.hsts, t.csp, t.xfo, t.nosniff
-      FROM targets t
-      INNER JOIN scans s ON t.scan_id = s.id
-      WHERE t.id = $targetId AND s.tenant_id = $tenantId;
-    `;
-    return this.db.query(sql).get({ $targetId: targetId, $tenantId: tenantId }) as {
-      id: number;
-      host: string;
-      ip: string;
-      title: string;
-      statusCode: number;
-      webserver: string;
-      appStatus: number;
-      priority: number;
-      cdn: boolean;
-      rootDomain: string;
-      hsts: boolean;
-      csp: boolean;
-      xfo: boolean;
-      nosniff: boolean;
-    };
-  }
 
+
+async getTargetBaseInfo(
+  targetId: number, 
+  tenantId: number
+): Promise<TargetBaseInfo | null> {
+  const sql = `
+    SELECT 
+      t.id,
+      t.host,
+      t.ip,
+      COALESCE(t.title, '') as title,
+      COALESCE(t.status_code, 0) as statusCode,
+      COALESCE(t.webserver, 'Desconocido') as webserver,
+      COALESCE(t.app_status, 0) as appStatus,
+      COALESCE(t.priority, 0) as priority,
+      COALESCE(t.cdn, 0) as cdn,
+      COALESCE(t.root_domain, '') as rootDomain,
+      COALESCE(t.hsts, 0) as hsts,
+      COALESCE(t.csp, 0) as csp,
+      COALESCE(t.xfo, 0) as xfo,
+      COALESCE(t.nosniff, 0) as nosniff
+    FROM targets t
+    INNER JOIN scans s ON t.scan_id = s.id
+    WHERE t.id = $targetId AND s.tenant_id = $tenantId
+    LIMIT 1;
+  `;
+
+  // Se pasa el tipo genérico a .get<TargetBaseRow>()
+  const row = this.db.query(sql).get({ $targetId: targetId, $tenantId: tenantId }) as TargetBaseRow | null;
+
+  if (!row) return null;
+
+  // Normalización estricta de tipos (0/1 -> boolean)
+  return {
+    ...row,
+    rootDomain: row.rootDomain || row.host.split('.').slice(-2).join('.'),
+    cdn: Boolean(row.cdn),
+    hsts: Boolean(row.hsts),
+    csp: Boolean(row.csp),
+    xfo: Boolean(row.xfo),
+    nosniff: Boolean(row.nosniff),
+  };
+}
   async getPortsByTarget(targetId: number): Promise<
     Array<{
       port: number;

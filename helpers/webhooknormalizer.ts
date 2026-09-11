@@ -1,59 +1,75 @@
 import type { AnalyzedTarget, EventSubdomainAnalisys, OpenPort, Technology } from "../src/types";
 
-export function webhooknormalizer(payload:EventSubdomainAnalisys):AnalyzedTarget {
-  const schema =  payload.http_intel?.protocol ===1 ? "http":"https" // protocol viene como 1 para http y 2 para https
+export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarget {
+  const httpStatus = payload.http_intel?.status || payload.status_code || 0;
+  
+  // Determinar protocolo seguro
+  let schema = "http";
+  if (payload.http_intel?.protocol === 2 || payload.url?.startsWith("https")) {
+    schema = "https";
+  }
+
+  // Fallback de Server Banner
+  const detectedServer = payload.webserver || payload.http_intel?.server || "Desconocido";
 
   return {
-        scanId: payload.scanId,
-        id: payload.id,
-        host: payload.host,
-        ip: payload.ip || "0.0.0.0",
-        url: `${schema}://${payload.host}`,
-        status_code: payload.http_intel?.status || 0,
-        title: null,
-        webserver: payload.webserver || payload.http_intel?.server || null,
-        cdn: null,
-        priority: 0,
-        infra_type: 0,
-        action: payload?.total_stages_executed||0,
-        asn: null,
-        asn_owner: null,
-        country: null,
-        http_intel: payload.http_intel || {
-          protocol: null,
-          status: 0,
-          security: { hsts: false, csp: false, xfo: false, nosniff: false },
-          server: payload.webserver,
-          poweredBy: null,
-          cookies: false,
-          attempts: [],
-        },
-        http_stack: [] as Technology[],
-        open_ports: payload.open_ports || ([] as OpenPort[]),
-        vulnerabilities: [],
-        infra_status: null,
-        app_status: 0,
-        whois: {
-          registrar: null,
-          creationDate: null,
-          expirationDate: null,
-          nameServers: [],
-          status: [],
-          emails: null,
-          raw: "",
-        },
-        query: null,
-        hosting: false,
-        proxy: false,
-        reverse: null,
-        asname: null,
-        as: null,
-        org: null,
-        regionName: null,
-        status: null,
-        message: null,
-        isProxy: false,
-        isCloud: false,
-        whois_raw: null,
+    scanId: payload.scanId,
+    id: payload.id,
+    host: payload.host,
+    ip: payload.ip || "0.0.0.0",
+    url: payload.url || `${schema}://${payload.host}`,
+    status_code: httpStatus,
+    title: payload.title || null,
+    webserver: detectedServer,
+    cdn: payload.cdn ?? null,
+    priority: 0,
+    infra_type: 0,
+    action: payload?.total_stages_executed || 0,
+    
+    // Preservar datos de red BGP / Infraestructura
+    asn: payload.asn || null,
+    asn_owner: payload.asn_owner || null,
+    country: payload.country || null,
+    asname: payload.asn_owner || null,
+    
+    http_intel: {
+      protocol: payload.http_intel?.protocol ?? null,
+      status: httpStatus,
+      security: payload.http_intel?.security || { hsts: false, csp: false, xfo: false, nosniff: false },
+      server: detectedServer,
+      poweredBy: payload.http_intel?.poweredBy || null,
+      cookies: payload.http_intel?.cookies || false,
+      attempts: payload.http_intel?.attempts || [],
+      error: payload.http_intel?.error || null,
+    },
+    
+    http_stack: (payload.http_stack as Technology[]) || [],
+    open_ports: (payload.open_ports as OpenPort[]) || [],
+    vulnerabilities: payload.vulnerabilities || [],
+    infra_status: null,
+    app_status: payload.app_status || 0,
+    
+    whois: payload.whois || {
+      registrar: null,
+      creationDate: null,
+      expirationDate: null,
+      nameServers: [],
+      status: [],
+      emails: null,
+      raw: "",
+    },
+    
+    query: payload.ip || null,
+    hosting: false,
+    proxy: false,
+    reverse: null,
+    as: payload.asn || null,
+    org: payload.asn_owner || null,
+    regionName: null,
+    status: null,
+    message: null,
+    isProxy: false,
+    isCloud: false,
+    whois_raw: payload.whois_raw || null,
   };
 }

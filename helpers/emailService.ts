@@ -16,7 +16,7 @@ export class EmailService {
   }
 
   async sendVerificationEmail(email: string, token: string): Promise<void> {
-    const verificationUrl = `${serverUrl}/api/user/verify?token=${token}`;
+    const verificationUrl = `${serverUrl}/validation?token=${token}`;
 
     const mailOptions = {
       from: `"Radar Security" <no-reply@radar.security>`,
@@ -45,7 +45,7 @@ export class EmailService {
   }
 
   async sendInvitationEmail(email: string, token: string, acceptUrl?: string): Promise<void> {
-    const url = acceptUrl || `${serverUrl}/api/org/invite/accept?token=${token}`;
+    const url = acceptUrl || `${serverUrl}/validation?token=${token}`;
     const mailOptions = {
       from: `"Radar Security" <no-reply@radar.security>`,
       to: email,

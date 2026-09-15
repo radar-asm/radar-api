@@ -46,9 +46,8 @@ export class ScanController {
         if (!unverifiedOrg)
           return Response.json({ error: "Internal Server Error" }, { status: 500 });
         targetOrgId = unverifiedOrg;
-      }
-
-      else {
+      } else {
+        // 1. Verificar si la organización global está validada (DNS/HTTP challenge)
         const org = await this.orgController.findOrgByDomain(body.target);
         if (!org?.verified) {
           return Response.json(
@@ -60,18 +59,19 @@ export class ScanController {
             { status: 403 },
           );
         }
-console.log(org)
+
+        // 2. Verificar membresía del usuario en la org
         const userOrg = await this.orgController.findUserOrganizationByDomain(
           normalizedDomain,
           context.userId,
           context.tenantId,
         );
-console.log(userOrg)
+        console.log({ userOrg });
         if (!userOrg) {
           return Response.json(
             {
               error: "Forbidden",
-              message: "No pertenecés a esta organización o el objetivo no ha sido registrado.",
+              message: "No pertenecés a esta organización.",
               requiresVerification: false,
             },
             { status: 403 },
@@ -261,8 +261,11 @@ console.log(userOrg)
     return new Response(stream, {
       headers: {
         "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
+        "Cache-Control": "no-cache, no-transform",
+        "Content-Encoding": "identity",
         Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+        "X-Content-Type-Options": "nosniff",
         "Access-Control-Allow-Origin": "http://localhost:3000",
         "Access-Control-Allow-Credentials": "true",
       },

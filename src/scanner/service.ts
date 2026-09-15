@@ -4,7 +4,6 @@ import type {
   ASNIntel,
   AnalyzedTarget,
   FrontendAnalyzedTarget,
-  HttpIntel,
   OpenPort,
   RadarReport,
   Technology,
@@ -43,65 +42,65 @@ export class ScanService {
       lastScan.scanId,
       tenantId,
     );
-console.log({rawTargets})
- const hosts = rawTargets.map(
-  (row: {
-    id: number;
-    scanId: number;
-    status: string;
-    target: string;
-    ip: string;
-    priority: number;
-    webserver: string;
-    statusCode?: number; // 👈 Agregar el campo desde la DB
-    hsts: boolean;
-    csp: boolean;
-    xfo: boolean;
-    nosniff: boolean;
-    open_ports_raw: string;
-    http_stack_raw: string;
-  }) => {
-    // Manejo de JSON.parse seguro por si vienen vacíos
-    const openPorts = row.open_ports_raw ? JSON.parse(row.open_ports_raw) : [];
-    const httpStack = row.http_stack_raw ? JSON.parse(row.http_stack_raw) : [];
-    const realStatusCode = row.statusCode ?? 0;
-    console.log(realStatusCode,row.statusCode,row.status) 
+    console.log({ rawTargets });
+    const hosts = rawTargets.map(
+      (row: {
+        id: number;
+        scanId: number;
+        status: string;
+        target: string;
+        ip: string;
+        priority: number;
+        webserver: string;
+        statusCode?: number; // 👈 Agregar el campo desde la DB
+        hsts: boolean;
+        csp: boolean;
+        xfo: boolean;
+        nosniff: boolean;
+        open_ports_raw: string;
+        http_stack_raw: string;
+      }) => {
+        // Manejo de JSON.parse seguro por si vienen vacíos
+        const openPorts = row.open_ports_raw ? JSON.parse(row.open_ports_raw) : [];
+        const httpStack = row.http_stack_raw ? JSON.parse(row.http_stack_raw) : [];
+        const realStatusCode = row.statusCode ?? 0;
+        console.log(realStatusCode, row.statusCode, row.status);
 
-    return {
-      id: row.id,
-      scanId: row.scanId,
-      status: row.status ? row.status.toLowerCase() : "idle",
-      host: row.target,
-      ip: row.ip,
-      priority: row.priority,
-      webserver: row.webserver || "Desconocido",
-      open_ports: openPorts,
-      http_intel: {
-        protocol: 1,
-        status: realStatusCode, 
-        security: {
-          hsts: Boolean(row.hsts),
-          csp: Boolean(row.csp),
-          xfo: Boolean(row.xfo),
-          nosniff: Boolean(row.nosniff),
-        },
-        cookies: false,
-        server: row.webserver || "Desconocido",
-        poweredBy: httpStack[0]?.name || null,
-        attempts: [
-          {
-            method: "GET",
-            header: null,
+        return {
+          id: row.id,
+          scanId: row.scanId,
+          status: row.status ? row.status.toLowerCase() : "idle",
+          host: row.target,
+          ip: row.ip,
+          priority: row.priority,
+          webserver: row.webserver || "Desconocido",
+          open_ports: openPorts,
+          http_intel: {
+            protocol: 1,
             status: realStatusCode,
-            size: 0,
-            timestamp: new Date().toISOString(),
+            security: {
+              hsts: Boolean(row.hsts),
+              csp: Boolean(row.csp),
+              xfo: Boolean(row.xfo),
+              nosniff: Boolean(row.nosniff),
+            },
+            cookies: false,
+            server: row.webserver || "Desconocido",
+            poweredBy: httpStack[0]?.name || null,
+            attempts: [
+              {
+                method: "GET",
+                header: null,
+                status: realStatusCode,
+                size: 0,
+                timestamp: new Date().toISOString(),
+              },
+            ],
+            error: null,
           },
-        ],
-        error: null,
+        };
       },
-    };
-  },
-);
+    );
     return {
       scanId: lastScan.scanId,
       createdAt: lastScan.createdAt,
@@ -196,7 +195,7 @@ console.log({rawTargets})
     console.info(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
 
-   async getHostDetailById(
+  async getHostDetailById(
     targetId: number,
     tenantId: number,
   ): Promise<{
@@ -252,41 +251,41 @@ console.log({rawTargets})
     }[];
     sharedInfra: { host: string }[];
   } | null> {
-   const rawTarget = await this.scanRepository.getTargetBaseInfo(targetId, tenantId);
-   console.log(rawTarget)
-  if (!rawTarget) return null;
+    const rawTarget = await this.scanRepository.getTargetBaseInfo(targetId, tenantId);
+    console.log(rawTarget);
+    if (!rawTarget) return null;
 
-  // Autogenerar rootDomain si la DB devolvió NULL
-  const rootDomain = rawTarget.rootDomain || rawTarget.host.split('.').slice(-2).join('.');
+    // Autogenerar rootDomain si la DB devolvió NULL
+    const rootDomain = rawTarget.rootDomain || rawTarget.host.split(".").slice(-2).join(".");
 
-  const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
-    this.scanRepository.getPortsByTarget(targetId),
-    this.scanRepository.getHttpStackByTarget(targetId),
-    this.scanRepository.getInfraByIp(rawTarget.ip, tenantId),
-    this.scanRepository.getWhoisByRootDomain(rootDomain, tenantId),
-    this.scanRepository.getRecentChangesByHost(rawTarget.host, tenantId),
-    this.scanRepository.getRelatedHostsByIp(rawTarget.ip, targetId, tenantId),
-  ]);
+    const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
+      this.scanRepository.getPortsByTarget(targetId),
+      this.scanRepository.getHttpStackByTarget(targetId),
+      this.scanRepository.getInfraByIp(rawTarget.ip, tenantId),
+      this.scanRepository.getWhoisByRootDomain(rootDomain, tenantId),
+      this.scanRepository.getRecentChangesByHost(rawTarget.host, tenantId),
+      this.scanRepository.getRelatedHostsByIp(rawTarget.ip, targetId, tenantId),
+    ]);
 
-  return {
-    target: {
-      ...rawTarget,
-      statusCode: Number(rawTarget.statusCode),
-      rootDomain,
-      cdn: Boolean(rawTarget.cdn),
-      hsts: Boolean(rawTarget.hsts),
-      csp: Boolean(rawTarget.csp),
-      xfo: Boolean(rawTarget.xfo),
-      nosniff: Boolean(rawTarget.nosniff),
-    },
-    ports: ports || [],
-    httpStack: httpStack || [],
-    infra: infra || null,
-    whois: whois || null,
-    recentChanges: recentChanges || [],
-    sharedInfra: sharedInfra || [],
-  };  }
-
+    return {
+      target: {
+        ...rawTarget,
+        statusCode: Number(rawTarget.statusCode),
+        rootDomain,
+        cdn: Boolean(rawTarget.cdn),
+        hsts: Boolean(rawTarget.hsts),
+        csp: Boolean(rawTarget.csp),
+        xfo: Boolean(rawTarget.xfo),
+        nosniff: Boolean(rawTarget.nosniff),
+      },
+      ports: ports || [],
+      httpStack: httpStack || [],
+      infra: infra || null,
+      whois: whois || null,
+      recentChanges: recentChanges || [],
+      sharedInfra: sharedInfra || [],
+    };
+  }
 
   async getScanHostsForDelta(scanId: number, tenantId: number): Promise<RadarReport> {
     const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId, tenantId);

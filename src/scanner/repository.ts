@@ -240,29 +240,29 @@ export class SQLiteScanRepository {
     }>;
   }
 
-async findTargetsMetadataByScanId(
-  scanId: number,
-  tenantId: number,
-): Promise<
-  {
-    id: number;
-    scanId: number;
-    target: string;
-    ip: string;
-    status: string;
-    statusCode: number;
-    url: string | null;
-    priority: number;
-    webserver: string;
-    hsts: boolean;
-    csp: boolean;
-    xfo: boolean;
-    nosniff: boolean;
-    open_ports_raw: string;
-    http_stack_raw: string;
-  }[]
-> {
-  const query = `
+  async findTargetsMetadataByScanId(
+    scanId: number,
+    tenantId: number,
+  ): Promise<
+    {
+      id: number;
+      scanId: number;
+      target: string;
+      ip: string;
+      status: string;
+      statusCode: number;
+      url: string | null;
+      priority: number;
+      webserver: string;
+      hsts: boolean;
+      csp: boolean;
+      xfo: boolean;
+      nosniff: boolean;
+      open_ports_raw: string;
+      http_stack_raw: string;
+    }[]
+  > {
+    const query = `
     SELECT 
       t.id as id,
       t.scan_id as scanId, 
@@ -284,24 +284,24 @@ async findTargetsMetadataByScanId(
     WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
   `;
 
-  return this.db.query(query).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
-    id: number;
-    scanId: number;
-    target: string;
-    ip: string;
-    statusCode: number;
-    url: string | null;
-    status: string;
-    priority: number;
-    webserver: string;
-    hsts: boolean;
-    csp: boolean;
-    xfo: boolean;
-    nosniff: boolean;
-    open_ports_raw: string;
-    http_stack_raw: string;
-  }>;
-}
+    return this.db.query(query).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
+      id: number;
+      scanId: number;
+      target: string;
+      ip: string;
+      statusCode: number;
+      url: string | null;
+      status: string;
+      priority: number;
+      webserver: string;
+      hsts: boolean;
+      csp: boolean;
+      xfo: boolean;
+      nosniff: boolean;
+      open_ports_raw: string;
+      http_stack_raw: string;
+    }>;
+  }
   async countAssetsInPreviousScan(
     target: string,
     currentScanId: number,
@@ -485,13 +485,8 @@ async findTargetsMetadataByScanId(
     }[];
   }
 
-
-
-async getTargetBaseInfo(
-  targetId: number, 
-  tenantId: number
-): Promise<TargetBaseInfo | null> {
-  const sql = `
+  async getTargetBaseInfo(targetId: number, tenantId: number): Promise<TargetBaseInfo | null> {
+    const sql = `
     SELECT 
       t.id,
       t.host,
@@ -513,22 +508,24 @@ async getTargetBaseInfo(
     LIMIT 1;
   `;
 
-  // Se pasa el tipo genérico a .get<TargetBaseRow>()
-  const row = this.db.query(sql).get({ $targetId: targetId, $tenantId: tenantId }) as TargetBaseRow | null;
+    // Se pasa el tipo genérico a .get<TargetBaseRow>()
+    const row = this.db
+      .query(sql)
+      .get({ $targetId: targetId, $tenantId: tenantId }) as TargetBaseRow | null;
 
-  if (!row) return null;
+    if (!row) return null;
 
-  // Normalización estricta de tipos (0/1 -> boolean)
-  return {
-    ...row,
-    rootDomain: row.rootDomain || row.host.split('.').slice(-2).join('.'),
-    cdn: Boolean(row.cdn),
-    hsts: Boolean(row.hsts),
-    csp: Boolean(row.csp),
-    xfo: Boolean(row.xfo),
-    nosniff: Boolean(row.nosniff),
-  };
-}
+    // Normalización estricta de tipos (0/1 -> boolean)
+    return {
+      ...row,
+      rootDomain: row.rootDomain || row.host.split(".").slice(-2).join("."),
+      cdn: Boolean(row.cdn),
+      hsts: Boolean(row.hsts),
+      csp: Boolean(row.csp),
+      xfo: Boolean(row.xfo),
+      nosniff: Boolean(row.nosniff),
+    };
+  }
   async getPortsByTarget(targetId: number): Promise<
     Array<{
       port: number;

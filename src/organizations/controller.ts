@@ -89,6 +89,7 @@ export class OrganizationController {
       return Response.json({ error: "No autenticado" }, { status: 401 });
     }
 
+    console.log("validateOrg controller");
     try {
       const body = (await req.json()) as {
         domain?: string;
@@ -105,7 +106,7 @@ export class OrganizationController {
           { status: 400 },
         );
       }
-
+      console.log("normalizando el dominio");
       const domain = normalizeOrgDomain(body.domain);
       if (!domain) {
         return Response.json(
@@ -124,10 +125,12 @@ export class OrganizationController {
             error: "Bad Request",
             message: "No se pudo crear  o encontrar la organizacion",
           },
-          { status: 500 },
+          { status: 400 },
         );
       }
+      console.log("organizacion encontrada o creada id:", org);
       const method = body.method || "dns";
+      console.log("metodo seleccionado para validacion de ornwership:", method);
       const isValidated = await this.service.validateOwnership({
         domain,
         tenantId: context.tenantId,

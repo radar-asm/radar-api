@@ -42,7 +42,8 @@ export class OrganizationService {
       if (!res.ok) return false;
       const remoteToken = (await res.text()).trim();
       return remoteToken === expectedToken;
-    } catch {
+    } catch (e) {
+      console.log(e);
       return false;
     }
   }
@@ -55,16 +56,19 @@ export class OrganizationService {
   private async validateDnsChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
       const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`;
+        console.log("cloudflare url:",url)
       const res = await fetch(url, {
         headers: { Accept: "application/dns-json", "User-Agent": "Radar-Security-Scanner/1.0" },
         signal: AbortSignal.timeout(5000),
       });
+      console.log({res})
       if (!res.ok) return false;
       const json = (await res.json()) as CloudflareDnsResponse;
       const answers = json.Answer || [];
       for (const a of answers) {
         const data = typeof a.data === "string" ? a.data : String(a.data);
         const txt = data.replace(/^"|"$/g, "").trim();
+        console.log("backend txt:",txt)
         if (txt === expectedToken) return true;
       }
       return false;
@@ -81,44 +85,47 @@ export class OrganizationService {
 
   async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
     const { domain, tenantId, userId, method, demoBypass } = params;
-    const normalizedDomain = normalizeOrgDomain(domain) || domain;
+    try {
+      // 1. Buscamos o creamos la organización
+      const org = await this.repo.findByDomain(domain);
+      console.log({ org });
+      if (!org) return false;
+      console.log("organizacion data:", org);
+      // Si ya está verificada, simplemente vinculamos al tenant/usuario
+      if (org.verified) {
+        console.log("linkeando organizacion a tenant");
+        await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+        return true;
+      }
 
-    // 1. Buscamos o creamos la organización
-    const org = await this.repo.findByDomain(normalizedDomain);
-    console.log({ org });
-    if (!org) return false;
+      // 2. MODO DEMO / BYPASS CON DESLINDE DE RESPONSABILIDAD
+/*       if (demoBypass) { */
+        /* const marked = await this.repo.markAsVerified(org.id); */
+        /* const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner"); */
+        /* console.log({ marked, linked }); */
+        /* return true; */
+      /* } */
 
-    // Si ya está verificada, simplemente vinculamos al tenant/usuario
-    if (org.verified) {
-      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-      return true;
+      let isValid = false;
+      if (method === "dns") {
+        isValid = await this.validateDnsChallenge(domain, org.verification_token!);
+        console.log({ isValid });
+      } else if (method === "http") {
+        console.log("por validar el challenge http")
+        isValid = await this.validateChallenge(domain, org.verification_token!);
+        console.log({ isValid });
+      }
+
+      if (isValid) {
+        await this.repo.markAsVerified(org.id);
+        await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
+        return true;
+      }
+
+      return false;
+    } catch (e) {
+      throw new Error("something went wrong");
     }
-
-    // 2. MODO DEMO / BYPASS CON DESLINDE DE RESPONSABILIDAD
-    if (demoBypass) {
-      const marked = await this.repo.markAsVerified(org.id);
-      const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-      console.log({ marked, linked });
-      return true;
-    }
-    //
-    // 3. VALIDACIÓN REAL SEGÚN EL MÉTODO ELEGIDO.
-    //
-    let isValid = false;
-    if (method === "dns") {
-      isValid = await this.validateDnsChallenge(normalizedDomain, org.verification_token!);
-      console.log({ isValid });
-    } else if (method === "http") {
-      isValid = await this.validateChallenge(normalizedDomain, org.verification_token!);
-    }
-
-    if (isValid) {
-      await this.repo.markAsVerified(org.id);
-      await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-      return true;
-    }
-
-    return false;
   }
 
   async updateMemberRole(
@@ -274,14 +281,11 @@ export class OrganizationService {
   ): Promise<number> {
     const org = await this.repo.findByDomain(domain);
 
-    let orgId: number;
-
     if (org) {
-      orgId = org.id;
-    } else {
-      orgId = this.repo.createUnverifiedOrg(domain);
+      return org.id;
     }
-    this.repo.linkTenantOrganization(tenantId, orgId, userId, "external_auditor");
-    return orgId;
+
+    // Se crea la organización global sin asignarla a ningún miembro
+    return this.repo.createUnverifiedOrg(domain);
   }
 }

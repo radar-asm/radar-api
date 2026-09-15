@@ -120,7 +120,7 @@ export class UserController {
         tenantId: user.tenant_id,
         role: user.role,
         tenant_type: tenant?.tenant_type,
-        planTier: tenant?.plan_tier || "free",
+        planTier: tenant?.plan_tier || "premium",
         userStatus: user.status,
         purpose: "session",
       })

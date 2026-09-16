@@ -1,5 +1,5 @@
 import * as nodemailer from "nodemailer";
-const serverUrl = process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`;
+const serverUrl = process.env.FRONTEND_URL || `http://localhost:${process.env.PORT || 3000}`;
 export class EmailService {
   private transporter;
 

@@ -17,5 +17,5 @@ Bun.serve({
 });
 
 
-console.log(`🚀 API Orquestadora corriendo de forma modular en el puerto http://localhost:${PORT}/api/scan/last`);
+console.log(`${process.env.PUBLIC_API_URL || `http://localhost:${process.env.PORT || 8080}`}`);
 

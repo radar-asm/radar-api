@@ -374,7 +374,7 @@ export class OrganizationController {
       }
 
       try {
-        const acceptUrl = `${process.env.APP_URL || `http://localhost:${process.env.PORT || 8080}`}/api/org/invite/accept?token=${created.token}`;
+        const acceptUrl = `${process.env.FRONTEND_URL || `http://localhost:${process.env.PORT || 8080}`}/api/org/invite/accept?token=${created.token}`;
         await emailService.sendInvitationEmail(invitedEmail, created.token, acceptUrl);
       } catch (e) {
         console.error("[OrganizationController.inviteMember] Failed to send invite email", e);

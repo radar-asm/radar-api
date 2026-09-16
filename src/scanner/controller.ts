@@ -6,6 +6,7 @@ import { type DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { createHmac } from "node:crypto";
+import { ALLOWED_ORIGIN } from "../composition/router";
 
 export class ScanController {
   constructor(
@@ -94,7 +95,7 @@ export class ScanController {
 
       const workerUrl = process.env.RADAR_WORKER_URL;
       const workerSecret = process.env.RADAR_WORKER_SECRET;
-      const publicApiUrl = process.env.PUBLIC_API_URL || process.env.APP_URL;
+      const publicApiUrl = process.env.PUBLIC_API_URL || process.env.FRONTEND_URL;
 
       if (!workerUrl || !workerSecret || !publicApiUrl) {
         console.error("[ScanController.startScan] Worker configuration is incomplete");
@@ -210,7 +211,14 @@ export class ScanController {
 
       // 🔒 3. Inyectamos tenantId y userId (si está disponible) en la data que emite el evento
       const ownerUserId = await this.scanService.getScanOwnerUserId(Number(payload.scanId));
-      this.apiEvents.emit("radar_event", {
+ const savedResults= await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
+        priority: priorityCalculated,
+        appStatus: statusCalculated,
+        isServerTrustful: !!isTrustful,
+      });
+
+   console.log(savedResults)
+    this.apiEvents.emit("radar_event", {
         ...enrichedResponse,
         tenantId: numericTenantId,
         userId: ownerUserId,
@@ -218,11 +226,7 @@ export class ScanController {
       console.log(
         `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
       );
-      await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
-        priority: priorityCalculated,
-        appStatus: statusCalculated,
-        isServerTrustful: !!isTrustful,
-      });
+
 
       return new Response("OK", { status: 200 });
     } catch (error) {
@@ -299,7 +303,7 @@ export class ScanController {
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
-        "Access-Control-Allow-Origin": "http://localhost:3000",
+        "Access-Control-Allow-Origin":ALLOWED_ORIGIN ,
         "Access-Control-Allow-Credentials": "true",
       },
     });

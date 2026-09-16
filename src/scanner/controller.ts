@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import { type DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
+import { createHmac } from "node:crypto";
 
 export class ScanController {
   constructor(
@@ -91,18 +92,50 @@ export class ScanController {
         context.userId,
       );
 
-      const dockerNetwork = process.env.RADAR_NETWORK || "bridge";
+      const workerUrl = process.env.RADAR_WORKER_URL;
+      const workerSecret = process.env.RADAR_WORKER_SECRET;
+      const publicApiUrl = process.env.PUBLIC_API_URL || process.env.APP_URL;
 
-      const cmd = this.scanService.executeDockerScan(
-        body.target,
-        context.tenantId,
-        targetOrgId,
-        dockerNetwork,
+      if (!workerUrl || !workerSecret || !publicApiUrl) {
+        console.error("[ScanController.startScan] Worker configuration is incomplete");
+        return Response.json({ error: "Scan worker is not configured" }, { status: 503 });
+      }
+
+      const workerPayload = {
+        target: body.target,
+        tenantId: context.tenantId,
+        organizationId: targetOrgId,
         scanId,
-        isOsint,
-      );
+        isOsintMode: isOsint,
+        webhookUrl: `${publicApiUrl.replace(/\/$/, "")}/api/webhook?tenant_id=${context.tenantId}&org_id=${targetOrgId}`,
+      };
+      const serializedPayload = JSON.stringify(workerPayload);
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const signature = createHmac("sha256", workerSecret)
+        .update(`${timestamp}.${serializedPayload}`)
+        .digest("hex");
 
-      return Response.json({ status: "processing", target: body.target, cmd });
+      const workerResponse = await fetch(`${workerUrl.replace(/\/$/, "")}/api/scan`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Radar-Timestamp": timestamp,
+          "X-Radar-Signature": signature,
+        },
+        body: serializedPayload,
+        signal: AbortSignal.timeout(10_000),
+      });
+      console.log({workerResponse})
+
+      if (!workerResponse.ok) {
+        const workerError = await workerResponse.text();
+        console.error(
+          `[ScanController.startScan] Worker rejected scan (${workerResponse.status}): ${workerError}`,
+        );
+        return Response.json({ error: "Unable to dispatch scan to worker" }, { status: 502 });
+      }
+
+      return Response.json({ status: "processing", target: body.target, scanId });
     } catch (e) {
       console.error("[ScanController.startScan] Error:", e);
       return Response.json({ error: "Internal Server Error" }, { status: 500 });

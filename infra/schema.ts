@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS tenant_organizations (
     hosting INTEGER DEFAULT 0,       -- Acoplado dinámicamente (Boolean 0/1)
     isCloud INTEGER DEFAULT 0,       -- Acoplado dinámicamente (Boolean 0/1)
     isProxy INTEGER DEFAULT 0,       -- Acoplado dinámicamente (Boolean 0/1)
+    ip_api_enriched INTEGER DEFAULT 0,
+    ip_api_enriched_at DATETIME,
     last_updated DATETIME DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (scan_id, ip),
     FOREIGN KEY(scan_id) REFERENCES scans(id)
@@ -122,6 +124,7 @@ CREATE TABLE IF NOT EXISTS targets (
   url TEXT,
   root_domain TEXT,
   title TEXT,
+  whois_raw TEXT,
   infra_type INTEGER,
   query TEXT,
   webserver TEXT,
@@ -136,6 +139,10 @@ CREATE TABLE IF NOT EXISTS targets (
   priority INTEGER DEFAULT 0,
   app_status INTEGER DEFAULT 0,
   is_server_trustful INTEGER DEFAULT 1,
+  analysis_phase INTEGER DEFAULT 0,
+  analysis_state TEXT DEFAULT 'partial',
+  analysis_confidence TEXT DEFAULT 'low',
+  evidence_json TEXT,
   
   -- Solo dos claves foráneas simples e independientes:
   FOREIGN KEY(root_domain) REFERENCES whois_data(root_domain),

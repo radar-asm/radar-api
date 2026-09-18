@@ -1,10 +1,12 @@
 import { Database } from "bun:sqlite";
 import type { ASNIntel, AnalyzedTarget } from "../types";
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 type TargetBaseRow = {
   id: number;
   host: string;
   ip: string;
   title: string;
+  whoisRaw: string | null;
   statusCode: number;
   webserver: string;
   appStatus: number;
@@ -15,6 +17,10 @@ type TargetBaseRow = {
   csp: number;
   xfo: number;
   nosniff: number;
+  analysisPhase: number;
+  analysisState: string;
+  analysisConfidence: string;
+  evidenceJson: string | null;
 };
 
 // 2. Tipo limpio que exige tu contrato de aplicación
@@ -23,19 +29,87 @@ export type TargetBaseInfo = {
   host: string;
   ip: string;
   title: string;
+  whoisRaw: string | null;
   statusCode: number;
   webserver: string;
   appStatus: number;
   priority: number;
-  cdn: boolean;
+  cdn: number;
   rootDomain: string;
   hsts: boolean;
   csp: boolean;
   xfo: boolean;
   nosniff: boolean;
+  analysisPhase: number;
+  analysisState: string;
+  analysisConfidence: string;
+  evidenceJson: string | null;
+};
+
+export type FinalizationTarget = {
+  id: number;
+  scanId: number;
+  host: string;
+  ip: string;
+  statusCode: number;
+  title: string | null;
+  webserver: string | null;
+  cdn: number;
+  infraType: number;
+  priority: number;
+  appStatus: number;
+  hsts: number;
+  csp: number;
+  xfo: number;
+  nosniff: number;
+  analysisPhase: number;
+  analysisState: string;
+  analysisConfidence: string;
+  evidenceJson: string | null;
+  openPortsJson: string;
+  httpStackJson: string;
+  infraCloud: boolean;
+  infraProxy: boolean;
 };
 export class SQLiteScanRepository {
-  constructor(private db: Database) {}
+  constructor(private db: Database) {
+    this.ensureAnalysisColumns();
+  }
+
+  private ensureAnalysisColumns(): void {
+    const columns = [
+      ["action", "INTEGER DEFAULT 0"],
+      ["whois_raw", "TEXT"],
+      ["ip_api_enriched", "INTEGER DEFAULT 0"],
+      ["ip_api_enriched_at", "DATETIME"],
+      ["analysis_phase", "INTEGER DEFAULT 0"],
+      ["analysis_state", "TEXT DEFAULT 'partial'"],
+      ["analysis_confidence", "TEXT DEFAULT 'low'"],
+      ["evidence_json", "TEXT"],
+    ] as const;
+    const existing = this.db.prepare("PRAGMA table_info(targets);").all() as { name: string }[];
+    const existingNames = new Set(existing.map((column) => column.name));
+
+    for (const [name, definition] of columns) {
+      if (!existingNames.has(name)) {
+        this.db.run(`ALTER TABLE targets ADD COLUMN ${name} ${definition};`);
+      }
+    }
+
+    const infrastructureColumns = [
+      ["ip_api_enriched", "INTEGER DEFAULT 0"],
+      ["ip_api_enriched_at", "DATETIME"],
+    ] as const;
+    const infrastructure = this.db
+      .prepare("PRAGMA table_info(infrastructure);")
+      .all() as { name: string }[];
+    const infrastructureNames = new Set(infrastructure.map((column) => column.name));
+    for (const [name, definition] of infrastructureColumns) {
+      if (infrastructure.length > 0 && !infrastructureNames.has(name)) {
+        this.db.run(`ALTER TABLE infrastructure ADD COLUMN ${name} ${definition};`);
+      }
+    }
+  }
 
   async saveUpdateByWebhook(
     scanId: number | bigint,
@@ -43,50 +117,116 @@ export class SQLiteScanRepository {
     priority: number,
     appStatus: number,
     isServerTrustful: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const numericScanId = Number(scanId);
     const host = target.host;
     const trustfulValue = isServerTrustful ? 1 : 0;
+    const analysisPhase = target.analysis_phase ?? 2;
+    const analysisState = target.analysis_state ?? "partial";
+    const analysisConfidence = target.analysis_confidence ?? "low";
+    const evidenceJson = target.evidence ? JSON.stringify(target.evidence) : null;
+      const rootDomain = normalizeOrgDomain(target.host);
+      const whoisRaw = target.whois_raw || target.whois?.raw || null;
+      const hasWhois = Boolean(
+        whoisRaw ||
+          target.whois?.registrar ||
+          target.whois?.creationDate ||
+          target.whois?.expirationDate ||
+          target.whois?.nameServers?.length ||
+          target.whois?.emails,
+      );
 
     // 1. Verificar existencia del target base
     let existing = this.db
-      .prepare("SELECT id FROM targets WHERE scan_id = ? AND host = ?")
-      .get(numericScanId, host) as { id: number } | undefined;
+      .prepare(
+        "SELECT id, analysis_phase as analysisPhase FROM targets WHERE scan_id = ? AND host = ?",
+      )
+      .get(numericScanId, host) as { id: number; analysisPhase: number } | undefined;
 
     // Si no existe (raro si usás registerHost antes, pero fallback seguro), lo creamos plano
     if (!existing) {
       const insertQuery = `
-      INSERT INTO targets (scan_id, host, ip, priority, scan_status) 
-      VALUES (?, ?, ?, ?, 'DISCOVERED')
+      INSERT INTO targets (
+        scan_id, host, ip, priority, scan_status,
+        analysis_phase, analysis_state, analysis_confidence, evidence_json
+      )
+      VALUES (?, ?, ?, ?, 'DISCOVERED', ?, ?, ?, ?)
     `;
-      this.db.prepare(insertQuery).run(numericScanId, host, target.ip || "0.0.0.0", priority);
+      this.db
+        .prepare(insertQuery)
+        .run(
+          numericScanId,
+          host,
+          target.ip || "0.0.0.0",
+          priority,
+          analysisPhase,
+          analysisState,
+          analysisConfidence,
+          evidenceJson,
+        );
 
       existing = this.db
-        .prepare("SELECT id FROM targets WHERE scan_id = ? AND host = ?")
-        .get(numericScanId, host) as { id: number };
+        .prepare(
+          "SELECT id, analysis_phase as analysisPhase FROM targets WHERE scan_id = ? AND host = ?",
+        )
+        .get(numericScanId, host) as { id: number; analysisPhase: number };
     }
 
     const targetId = existing.id;
+    if (analysisPhase < (existing.analysisPhase ?? 0)) return false;
 
     // 2. EJECUTAR TRANSACCIÓN DE PERSISTENCIA MULTICAPA (Inmune a bloqueos con WAL)
 
     const transaction = this.db.transaction((): void => {
       // A. Actualizar datos base del Target (Fase 2 y 3 fusionadas)
+      if (hasWhois && rootDomain) {
+        const whois = target.whois;
+        this.db
+          .prepare(`
+            INSERT INTO whois_data (
+              root_domain, registrar, creationDate, expirationDate, nameServers, raw, emails
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(root_domain) DO UPDATE SET
+              registrar = COALESCE(NULLIF(excluded.registrar, ''), whois_data.registrar),
+              creationDate = COALESCE(NULLIF(excluded.creationDate, ''), whois_data.creationDate),
+              expirationDate = COALESCE(NULLIF(excluded.expirationDate, ''), whois_data.expirationDate),
+              nameServers = COALESCE(NULLIF(excluded.nameServers, '[]'), whois_data.nameServers),
+              raw = COALESCE(NULLIF(excluded.raw, ''), whois_data.raw),
+              emails = COALESCE(NULLIF(excluded.emails, ''), whois_data.emails)
+          `)
+          .run(
+            rootDomain,
+            whois?.registrar || "",
+            whois?.creationDate || "",
+            whois?.expirationDate || "",
+            JSON.stringify(whois?.nameServers || []),
+            whoisRaw || "",
+            typeof whois?.emails === "string" ? whois.emails : JSON.stringify(whois?.emails || []),
+          );
+      }
+
       const updateTargetQuery = `
         UPDATE targets 
         SET 
           ip = COALESCE(?, ip),
           url = COALESCE(?, url),
+          root_domain = COALESCE(?, root_domain),
           status_code = ?,
           title = COALESCE(?, title),
+          whois_raw = COALESCE(?, whois_raw),
           webserver = COALESCE(?, webserver),
           cdn = COALESCE(?, cdn),
+          action = ?,
           priority = ?, 
           app_status = ?, 
           is_server_trustful = ?,
           hsts = ?, csp = ?, xfo = ?, nosniff = ?,
-          scan_status = 'COMPLETED'
-        WHERE id = ?
+          analysis_phase = ?,
+          analysis_state = ?,
+          analysis_confidence = ?,
+          evidence_json = COALESCE(?, evidence_json),
+          scan_status = CASE WHEN ? >= 3 THEN 'COMPLETED' ELSE 'PARTIAL' END
+        WHERE id = ? AND ? >= COALESCE(analysis_phase, 0)
       `;
 
       this.db
@@ -94,10 +234,13 @@ export class SQLiteScanRepository {
         .run(
           target.ip || "0.0.0.0",
           target.url || null,
+          rootDomain || null,
           target.status_code ?? null,
           target.title || null,
+          whoisRaw,
           target.webserver || null,
           target.cdn ?? 0,
+          target.action ?? 0,
           priority,
           appStatus,
           trustfulValue,
@@ -105,7 +248,13 @@ export class SQLiteScanRepository {
           target.http_intel?.security?.csp ? 1 : 0,
           target.http_intel?.security?.xfo ? 1 : 0,
           target.http_intel?.security?.nosniff ? 1 : 0,
+          analysisPhase,
+          analysisState,
+          analysisConfidence,
+          evidenceJson,
+          analysisPhase,
           targetId,
+          analysisPhase,
         );
 
       // B. Actualizar Capa de Infraestructura (ASN, País) si vienen en el payload (Fase 2)
@@ -161,6 +310,7 @@ export class SQLiteScanRepository {
 
     // Ejecuta de forma atómica todo el bloque en un único flush de disco
     transaction();
+    return true;
   }
 
   async findLastScanByTarget(
@@ -216,7 +366,11 @@ export class SQLiteScanRepository {
         t.scan_id as scanId,
         t.scan_status as status,
         t.host, t.ip, t.priority, t.webserver,
-        t.status_code as statusCode, t.cdn, t.hsts, t.csp, t.xfo, t.nosniff
+        t.status_code as statusCode, t.cdn, t.hsts, t.csp, t.xfo, t.nosniff,
+        COALESCE(t.analysis_phase, 0) as analysisPhase,
+        COALESCE(t.analysis_state, 'partial') as analysisState,
+        COALESCE(t.analysis_confidence, 'low') as analysisConfidence,
+        t.evidence_json as evidenceJson
       FROM targets t
       INNER JOIN scans s ON t.scan_id = s.id
       WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
@@ -237,6 +391,10 @@ export class SQLiteScanRepository {
       csp: number;
       xfo: number;
       nosniff: number;
+      analysisPhase: number;
+      analysisState: string;
+      analysisConfidence: string;
+      evidenceJson: string | null;
     }>;
   }
 
@@ -258,6 +416,10 @@ export class SQLiteScanRepository {
       csp: boolean;
       xfo: boolean;
       nosniff: boolean;
+      analysisPhase: number;
+      analysisState: string;
+      analysisConfidence: string;
+      evidenceJson: string | null;
       open_ports_raw: string;
       http_stack_raw: string;
     }[]
@@ -277,6 +439,10 @@ export class SQLiteScanRepository {
       t.csp, 
       t.xfo, 
       t.nosniff,
+      COALESCE(t.analysis_phase, 0) as analysisPhase,
+      COALESCE(t.analysis_state, 'partial') as analysisState,
+      COALESCE(t.analysis_confidence, 'low') as analysisConfidence,
+      t.evidence_json as evidenceJson,
       COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as open_ports_raw,
       COALESCE((SELECT json_group_array(json_object('name', h.name, 'version', h.version)) FROM http_stack h WHERE h.target_id = t.id), '[]') as http_stack_raw
     FROM targets t
@@ -298,6 +464,10 @@ export class SQLiteScanRepository {
       csp: boolean;
       xfo: boolean;
       nosniff: boolean;
+      analysisPhase: number;
+      analysisState: string;
+      analysisConfidence: string;
+      evidenceJson: string | null;
       open_ports_raw: string;
       http_stack_raw: string;
     }>;
@@ -336,11 +506,69 @@ export class SQLiteScanRepository {
         AND t.ip IS NOT NULL 
         AND t.ip != '0.0.0.0' 
         AND t.ip != ''
-        AND i.ip IS NULL
+        AND COALESCE(i.ip_api_enriched, 0) = 0
       GROUP BY t.ip
     `;
     const rows = this.db.prepare(query).all(scanId) as { ip: string }[];
     return rows.map((row): string => row.ip);
+  }
+
+  async getTargetsForFinalization(scanId: number): Promise<FinalizationTarget[]> {
+    const sql = `
+      SELECT
+        t.id, t.scan_id as scanId, t.host, t.ip,
+        COALESCE(t.status_code, 0) as statusCode,
+        t.title, t.webserver, COALESCE(t.cdn, 0) as cdn,
+        COALESCE(t.infra_type, 0) as infraType,
+        COALESCE(t.priority, 0) as priority,
+        COALESCE(t.app_status, 0) as appStatus,
+        COALESCE(t.hsts, 0) as hsts, COALESCE(t.csp, 0) as csp,
+        COALESCE(t.xfo, 0) as xfo, COALESCE(t.nosniff, 0) as nosniff,
+        COALESCE(t.analysis_phase, 0) as analysisPhase,
+        COALESCE(t.analysis_state, 'partial') as analysisState,
+        COALESCE(t.analysis_confidence, 'low') as analysisConfidence,
+        t.evidence_json as evidenceJson,
+        COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as openPortsJson,
+        COALESCE((SELECT json_group_array(json_object('name', h.name, 'version', h.version)) FROM http_stack h WHERE h.target_id = t.id), '[]') as httpStackJson,
+        COALESCE(i.isCloud, 0) as infraCloud,
+        COALESCE(i.isProxy, 0) as infraProxy
+      FROM targets t
+      LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
+      WHERE t.scan_id = ?
+    `;
+    return this.db.prepare(sql).all(scanId) as FinalizationTarget[];
+  }
+
+  async finalizeScan(
+    scanId: number,
+    updates: Array<{
+      id: number;
+      infraType: number;
+      priority: number;
+      analysisPhase: number;
+      analysisState: string;
+    }>,
+  ): Promise<void> {
+    const transaction = this.db.transaction((): void => {
+      const updateTarget = this.db.prepare(`
+        UPDATE targets
+        SET infra_type = ?, priority = ?, analysis_phase = ?, analysis_state = ?,
+            scan_status = 'COMPLETED'
+        WHERE id = ? AND scan_id = ?
+      `);
+      for (const update of updates) {
+        updateTarget.run(
+          update.infraType,
+          update.priority,
+          update.analysisPhase,
+          update.analysisState,
+          update.id,
+          scanId,
+        );
+      }
+      this.db.prepare("UPDATE scans SET status = 'completed' WHERE id = ?").run(scanId);
+    });
+    transaction();
   }
 
   async propagateIpIntelligence(scanId: number, ip: string, data: ASNIntel): Promise<void> {
@@ -348,8 +576,8 @@ export class SQLiteScanRepository {
       .prepare("SELECT 1 FROM infrastructure WHERE scan_id = ? AND ip = ?")
       .get(scanId, ip);
 
-    const asn = data.as || null;
-    const asn_owner = data.asname || null;
+    const asn = data.as?.match(/^AS\d+/i)?.[0] || data.as || null;
+    const asn_owner = data.as || data.asname || null;
     const org = data.org || null;
     const country = data.country || null;
     const asname = data.asname || null;
@@ -361,7 +589,7 @@ export class SQLiteScanRepository {
     if (exists) {
       const updateQuery = `
         UPDATE infrastructure 
-        SET asn = ?, asn_owner = ?, org = ?, country = ?, asname = ?, region = ?, hosting = ?, isCloud = ?, isProxy = ?, reverse = ?, last_updated = CURRENT_TIMESTAMP
+        SET asn = ?, asn_owner = ?, org = ?, country = ?, asname = ?, region = ?, hosting = ?, isCloud = ?, isProxy = ?, reverse = ?, ip_api_enriched = 1, ip_api_enriched_at = CURRENT_TIMESTAMP, last_updated = CURRENT_TIMESTAMP
         WHERE scan_id = ? AND ip = ?
       `;
       this.db
@@ -383,8 +611,8 @@ export class SQLiteScanRepository {
     } else {
       const insertQuery = `
         INSERT INTO infrastructure (
-          scan_id, ip, asn, asn_owner, org, country, asname, region, hosting, isCloud, isProxy, reverse
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          scan_id, ip, asn, asn_owner, org, country, asname, region, hosting, isCloud, isProxy, reverse, ip_api_enriched, ip_api_enriched_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
       `;
       this.db
         .prepare(insertQuery)
@@ -492,6 +720,7 @@ export class SQLiteScanRepository {
       t.host,
       t.ip,
       COALESCE(t.title, '') as title,
+      t.whois_raw as whoisRaw,
       COALESCE(t.status_code, 0) as statusCode,
       COALESCE(t.webserver, 'Desconocido') as webserver,
       COALESCE(t.app_status, 0) as appStatus,
@@ -501,7 +730,11 @@ export class SQLiteScanRepository {
       COALESCE(t.hsts, 0) as hsts,
       COALESCE(t.csp, 0) as csp,
       COALESCE(t.xfo, 0) as xfo,
-      COALESCE(t.nosniff, 0) as nosniff
+      COALESCE(t.nosniff, 0) as nosniff,
+      COALESCE(t.analysis_phase, 0) as analysisPhase,
+      COALESCE(t.analysis_state, 'partial') as analysisState,
+      COALESCE(t.analysis_confidence, 'low') as analysisConfidence,
+      t.evidence_json as evidenceJson
     FROM targets t
     INNER JOIN scans s ON t.scan_id = s.id
     WHERE t.id = $targetId AND s.tenant_id = $tenantId
@@ -519,7 +752,7 @@ export class SQLiteScanRepository {
     return {
       ...row,
       rootDomain: row.rootDomain || row.host.split(".").slice(-2).join("."),
-      cdn: Boolean(row.cdn),
+      cdn: Number(row.cdn),
       hsts: Boolean(row.hsts),
       csp: Boolean(row.csp),
       xfo: Boolean(row.xfo),
@@ -585,31 +818,40 @@ export class SQLiteScanRepository {
     country: string;
     asname: string;
     region: string;
+    hosting: boolean;
     isCloud: boolean;
     isProxy: boolean;
     reverse: string;
     lastUpdated: string;
-  }> {
+  } | null> {
     const sql = `
       SELECT 
         i.asn, i.asn_owner as asnOwner, i.org, i.country, i.asname, i.region,
-        i.isCloud, i.isProxy, i.reverse, i.last_updated as lastUpdated
+        i.hosting, i.isCloud, i.isProxy, i.reverse, i.last_updated as lastUpdated
       FROM infrastructure i
       INNER JOIN scans s ON i.scan_id = s.id
       WHERE i.ip = $ip AND s.tenant_id = $tenantId
       ORDER BY i.last_updated DESC LIMIT 1;
     `;
-    return this.db.query(sql).get({ $ip: ip, $tenantId: tenantId }) as {
+    const row = this.db.query(sql).get({ $ip: ip, $tenantId: tenantId }) as {
       asn: string;
       asnOwner: string;
       org: string;
       country: string;
       asname: string;
       region: string;
+      hosting: boolean;
       isCloud: boolean;
       isProxy: boolean;
       reverse: string;
       lastUpdated: string;
+    } | null;
+    if (!row) return null;
+    return {
+      ...row,
+      hosting: Boolean(row.hosting),
+      isCloud: Boolean(row.isCloud),
+      isProxy: Boolean(row.isProxy),
     };
   }
 
@@ -623,21 +865,43 @@ export class SQLiteScanRepository {
     expirationDate: string;
     nameServers: string[];
     emails: string[];
-  }> {
+    raw: string;
+  } | null> {
     const sql = `
-      SELECT w.registrar, w.creationDate, w.expirationDate, w.nameServers, w.emails
+      SELECT w.registrar, w.creationDate, w.expirationDate, w.nameServers, w.emails, w.raw
       FROM whois_data w
       INNER JOIN targets t ON w.root_domain = t.root_domain
       INNER JOIN scans s ON t.scan_id = s.id
       WHERE w.root_domain = $rootDomain AND s.tenant_id = $tenantId 
       LIMIT 1;
     `;
-    return this.db.query(sql).get({ $rootDomain: rootDomain, $tenantId: tenantId }) as {
+    const row = this.db.query(sql).get({ $rootDomain: rootDomain, $tenantId: tenantId }) as {
       registrar: string;
       creationDate: string;
       expirationDate: string;
-      nameServers: string[];
-      emails: string[];
+      nameServers: string | null;
+      emails: string | null;
+      raw: string | null;
+    } | null;
+    if (!row) return null;
+
+    const parseList = (value: string | null): string[] => {
+      if (!value) return [];
+      try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed.map(String) : [value];
+      } catch {
+        return [value];
+      }
+    };
+
+    return {
+      registrar: row.registrar || "",
+      creationDate: row.creationDate || "",
+      expirationDate: row.expirationDate || "",
+      nameServers: parseList(row.nameServers),
+      emails: parseList(row.emails),
+      raw: row.raw || "",
     };
   }
 
@@ -760,5 +1024,18 @@ export class SQLiteScanRepository {
       // Si la columna user_id no existe, devolvemos null y seguimos operando por tenant
       return null;
     }
+  }
+
+  async belongsToTenantAndOrganization(
+    scanId: number,
+    tenantId: number,
+    organizationId: number,
+  ): Promise<boolean> {
+    const row = this.db
+      .prepare(
+        "SELECT 1 as valid FROM scans WHERE id = ? AND tenant_id = ? AND organization_id = ? LIMIT 1",
+      )
+      .get(scanId, tenantId, organizationId) as { valid: number } | undefined;
+    return row?.valid === 1;
   }
 }

@@ -50,7 +50,21 @@ export interface HttpIntel {
   poweredBy: string | null;
   cookies: boolean;
   attempts: BypassAttempt[];
+  headers?: Record<string, string>;
   error?: string | null;
+}
+
+export type AnalysisPhase = 2 | 3;
+export type AnalysisState = "partial" | "complete" | "failed";
+export type AnalysisConfidence = "low" | "medium" | "high";
+
+export interface AnalysisEvidence {
+  dns: boolean;
+  asn: boolean;
+  http: boolean;
+  whois: boolean;
+  nmap: boolean;
+  whatweb: boolean;
 }
 
 export interface Fingerprint {
@@ -102,6 +116,10 @@ export interface AnalyzedTarget
   // Datos de Red e Infraestructura
   scanId: number | bigint;
   id: number | bigint;
+  analysis_phase?: AnalysisPhase;
+  analysis_state?: AnalysisState;
+  analysis_confidence?: AnalysisConfidence;
+  evidence?: AnalysisEvidence;
   asn_owner: string | null;
 
   // Datos de Fase 3 (Opcionales hasta que pase por la fase)
@@ -160,6 +178,9 @@ export interface EventPhaseEnd {
   status: "completed";
   total_stages_executed: number;
   total_subdomains_found: number;
+  analysis_phase?: AnalysisPhase;
+  analysis_state?: AnalysisState;
+  analysis_confidence?: AnalysisConfidence;
 }
 
 export interface EventSubdomainAnalisys extends AnalyzedTarget {
@@ -172,7 +193,7 @@ export interface EventPublisher {
 
 export interface RadarWebhookRequest {
   event: string;
-  status: "process" | "completed";
+  status: "process" | "processing" | "success" | "completed";
   payload: EventSubdomainAnalisys | EventPhaseEnd;
 }
 
@@ -291,6 +312,10 @@ export interface SavedAnalyzedTarget {
   title: string | null;
   webserver: string | null;
   cdn: number | null;
+  analysis_phase?: AnalysisPhase;
+  analysis_state?: AnalysisState;
+  analysis_confidence?: AnalysisConfidence;
+  evidence?: AnalysisEvidence;
   http_intel: HttpIntel;
   http_stack_raw: string;
   open_ports_raw: string;
@@ -315,6 +340,10 @@ export interface FrontendAnalyzedTarget
   // Datos de Red e Infraestructura
   scanId: number | bigint;
   id: number | bigint;
+  analysis_phase?: AnalysisPhase;
+  analysis_state?: AnalysisState;
+  analysis_confidence?: AnalysisConfidence;
+  evidence?: AnalysisEvidence;
   asn_owner: string | null;
 
   // Datos de Fase 3 (Opcionales hasta que pase por la fase)

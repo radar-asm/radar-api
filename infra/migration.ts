@@ -8,6 +8,8 @@ export class DatabaseMigrator {
     console.log("[DB] Iniciando ciclo de verificación de infraestructura estática...");
     this.ensureClosedSchema();
     this.ensureScansHasUserId();
+    this.ensureTargetAnalysisColumns();
+    this.ensureInfrastructureEnrichmentColumns();
     this.inspectAllTables();
   }
 
@@ -66,6 +68,58 @@ export class DatabaseMigrator {
       }
     } catch (e) {
       console.error("[DB MIGRATION] No se pudo comprobar la estructura de 'scans':", e);
+    }
+  }
+
+  private ensureTargetAnalysisColumns() {
+    const columns = [
+      ["action", "INTEGER DEFAULT 0"],
+      ["whois_raw", "TEXT"],
+      ["ip_api_enriched", "INTEGER DEFAULT 0"],
+      ["ip_api_enriched_at", "DATETIME"],
+      ["analysis_phase", "INTEGER DEFAULT 0"],
+      ["analysis_state", "TEXT DEFAULT 'partial'"],
+      ["analysis_confidence", "TEXT DEFAULT 'low'"],
+      ["evidence_json", "TEXT"],
+    ] as const;
+
+    try {
+      const existing = this.db
+        .prepare("PRAGMA table_info(targets);")
+        .all() as { name: string }[];
+      const existingNames = new Set(existing.map((column) => column.name));
+
+      for (const [name, definition] of columns) {
+        if (!existingNames.has(name)) {
+          this.db.run(`ALTER TABLE targets ADD COLUMN ${name} ${definition};`);
+          console.log(`[DB MIGRATION] Columna '${name}' añadida en 'targets'.`);
+        }
+      }
+    } catch (error) {
+      console.error("[DB MIGRATION] No se pudieron añadir columnas de análisis:", error);
+    }
+  }
+
+  private ensureInfrastructureEnrichmentColumns() {
+    const columns = [
+      ["ip_api_enriched", "INTEGER DEFAULT 0"],
+      ["ip_api_enriched_at", "DATETIME"],
+    ] as const;
+
+    try {
+      const existing = this.db
+        .prepare("PRAGMA table_info(infrastructure);")
+        .all() as { name: string }[];
+      const existingNames = new Set(existing.map((column) => column.name));
+
+      for (const [name, definition] of columns) {
+        if (!existingNames.has(name)) {
+          this.db.run(`ALTER TABLE infrastructure ADD COLUMN ${name} ${definition};`);
+          console.log(`[DB MIGRATION] Columna '${name}' añadida en 'infrastructure'.`);
+        }
+      }
+    } catch (error) {
+      console.error("[DB MIGRATION] No se pudieron añadir columnas de enriquecimiento IP:", error);
     }
   }
 }

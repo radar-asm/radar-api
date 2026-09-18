@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
 import { type SQLiteScanRepository } from "./repository";
+import { SENSORS } from "../const";
+import { calculatePriority } from "./services/calculatePriority";
+import { refineInfraExposure } from "./services/refineExposure";
 import type {
   ASNIntel,
   AnalyzedTarget,
@@ -7,6 +10,10 @@ import type {
   OpenPort,
   RadarReport,
   Technology,
+  AnalysisEvidence,
+  AnalysisConfidence,
+  AnalysisPhase,
+  AnalysisState,
 } from "../types";
 
 export class ScanService {
@@ -16,7 +23,7 @@ export class ScanService {
     scanId: number | bigint,
     target: AnalyzedTarget,
     analysis: { priority: number; appStatus: number; isServerTrustful: boolean },
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.scanRepository.saveUpdateByWebhook(
       scanId,
       target,
@@ -57,6 +64,10 @@ export class ScanService {
         csp: boolean;
         xfo: boolean;
         nosniff: boolean;
+        analysisPhase: number;
+        analysisState: string;
+        analysisConfidence: string;
+        evidenceJson: string | null;
         open_ports_raw: string;
         http_stack_raw: string;
       }) => {
@@ -73,6 +84,10 @@ export class ScanService {
           host: row.target,
           ip: row.ip,
           priority: row.priority,
+          analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,
+          analysis_state: row.analysisState as AnalysisState,
+          analysis_confidence: row.analysisConfidence as AnalysisConfidence,
+          evidence: row.evidenceJson ? JSON.parse(row.evidenceJson) : undefined,
           webserver: row.webserver || "Desconocido",
           open_ports: openPorts,
           http_intel: {
@@ -97,6 +112,7 @@ export class ScanService {
               },
             ],
             error: null,
+            headers: {},
           },
         };
       },
@@ -195,6 +211,74 @@ export class ScanService {
     console.info(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
 
+  async finalizeScan(scanId: number): Promise<void> {
+    const rows = await this.scanRepository.getTargetsForFinalization(scanId);
+    const updates = rows.map((row) => {
+      const openPorts = JSON.parse(row.openPortsJson) as OpenPort[];
+      const httpStack = JSON.parse(row.httpStackJson) as Technology[];
+      const target = {
+        scanId: row.scanId,
+        id: row.id,
+        host: row.host,
+        ip: row.ip,
+        url: row.host,
+        status_code: row.statusCode,
+        title: row.title,
+        webserver: row.webserver,
+        cdn: row.cdn,
+        priority: row.priority,
+        infra_type: row.infraType,
+        action: 3,
+        asn: null,
+        asn_owner: null,
+        country: null,
+        http_intel: {
+          protocol: 1,
+          status: row.statusCode,
+          security: {
+            hsts: Boolean(row.hsts),
+            csp: Boolean(row.csp),
+            xfo: Boolean(row.xfo),
+            nosniff: Boolean(row.nosniff),
+          },
+          server: row.webserver,
+          poweredBy: null,
+          cookies: false,
+          attempts: [],
+        },
+        http_stack: httpStack,
+        open_ports: openPorts,
+        vulnerabilities: [],
+        infra_status: null,
+        app_status: row.appStatus,
+        whois: {
+          registrar: null,
+          creationDate: null,
+          expirationDate: null,
+          nameServers: [],
+          status: [],
+          emails: null,
+          raw: "",
+        },
+        whois_raw: null,
+      } as unknown as AnalyzedTarget;
+
+      const refined = row.infraCloud
+        ? { ...target, infra_type: SENSORS.INFRA_TYPE.CLOUD }
+        : refineInfraExposure(target);
+
+      return {
+        id: row.id,
+        infraType: refined.infra_type,
+        priority: calculatePriority(refined),
+        analysisPhase: row.analysisPhase,
+        analysisState: row.analysisState,
+      };
+    });
+
+    await this.scanRepository.finalizeScan(scanId, updates);
+  }
+
   async getHostDetailById(
     targetId: number,
     tenantId: number,
@@ -208,7 +292,12 @@ export class ScanService {
       webserver: string;
       appStatus: number;
       priority: number;
-      cdn: boolean;
+      cdn: number;
+      analysis_phase: AnalysisPhase;
+      analysis_state: AnalysisState;
+      analysis_confidence: AnalysisConfidence;
+      evidence?: AnalysisEvidence;
+      whois_raw: string | null;
       rootDomain: string;
       hsts: boolean;
       csp: boolean;
@@ -230,10 +319,12 @@ export class ScanService {
       country: string;
       asname: string;
       region: string;
+      hosting: boolean;
       isCloud: boolean;
       isProxy: boolean;
       reverse: string;
       lastUpdated: string;
+      scope: "ip";
     } | null;
     whois: {
       registrar: string;
@@ -241,7 +332,9 @@ export class ScanService {
       expirationDate: string;
       nameServers: string[];
       emails: string[];
+      raw: string;
     } | null;
+    whois_raw: string | null;
     recentChanges: {
       changeType: number;
       fieldChanged: string | null;
@@ -249,7 +342,8 @@ export class ScanService {
       newValue: string | null;
       createdAt: string;
     }[];
-    sharedInfra: { host: string }[];
+    sharedInfra: { host: string; relation: "same_ip"; dataSource: "ip_proximity" }[];
+    proximityNotice: string;
   } | null> {
     const rawTarget = await this.scanRepository.getTargetBaseInfo(targetId, tenantId);
     console.log(rawTarget);
@@ -257,6 +351,15 @@ export class ScanService {
 
     // Autogenerar rootDomain si la DB devolvió NULL
     const rootDomain = rawTarget.rootDomain || rawTarget.host.split(".").slice(-2).join(".");
+    const {
+      analysisPhase,
+      analysisState,
+      analysisConfidence,
+      evidenceJson,
+      whoisRaw,
+      ...targetBase
+    } =
+      rawTarget;
 
     const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
       this.scanRepository.getPortsByTarget(targetId),
@@ -269,10 +372,15 @@ export class ScanService {
 
     return {
       target: {
-        ...rawTarget,
+        ...targetBase,
         statusCode: Number(rawTarget.statusCode),
         rootDomain,
-        cdn: Boolean(rawTarget.cdn),
+        cdn: Number(rawTarget.cdn),
+        analysis_phase: analysisPhase === 3 ? 3 : 2,
+        analysis_state: analysisState as AnalysisState,
+        analysis_confidence: analysisConfidence as AnalysisConfidence,
+        ...(evidenceJson ? { evidence: JSON.parse(evidenceJson) } : {}),
+        whois_raw: whoisRaw,
         hsts: Boolean(rawTarget.hsts),
         csp: Boolean(rawTarget.csp),
         xfo: Boolean(rawTarget.xfo),
@@ -280,10 +388,17 @@ export class ScanService {
       },
       ports: ports || [],
       httpStack: httpStack || [],
-      infra: infra || null,
+      infra: infra ? { ...infra, scope: "ip" as const } : null,
       whois: whois || null,
+      whois_raw: whoisRaw,
       recentChanges: recentChanges || [],
-      sharedInfra: sharedInfra || [],
+      sharedInfra: (sharedInfra || []).map((item) => ({
+        ...item,
+        relation: "same_ip" as const,
+        dataSource: "ip_proximity" as const,
+      })),
+      proximityNotice:
+        "La infraestructura y los hosts relacionados se asocian por proximidad de IP; no implican que hayan sido escaneados como el host principal.",
     };
   }
 
@@ -293,9 +408,8 @@ export class ScanService {
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
     const hosts: Partial<FrontendAnalyzedTarget>[] = rawTargets
-      .filter((row): row is NonNullable<typeof row> => Boolean(row)) // Limpia elementos null/undefined si los hubiera
+      .filter((row): row is NonNullable<typeof row> => Boolean(row))
       .map((row): Partial<FrontendAnalyzedTarget> => {
-        // Parseo seguro de open_ports
         const openPorts: OpenPort[] = row.open_ports_raw
           ? typeof row.open_ports_raw === "string"
             ? JSON.parse(row.open_ports_raw)
@@ -317,9 +431,12 @@ export class ScanService {
           ip: row.ip as string,
           url: (row.url as string) || (row.target as string),
           priority: row.priority as number,
+          analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,
+          analysis_state: row.analysisState as AnalysisState,
+          analysis_confidence: row.analysisConfidence as AnalysisConfidence,
+          evidence: row.evidenceJson ? JSON.parse(row.evidenceJson) : undefined,
           webserver: (row.webserver as string) || "Desconocido",
-          open_ports: openPorts, // Usa la constante ya parseada arriba
-          // Estructura de HttpIntel
+          open_ports: openPorts,
           http_intel: {
             protocol: 1,
             status: 200,
@@ -364,5 +481,13 @@ export class ScanService {
 
   async getScanOwnerUserId(scanId: number): Promise<number | null> {
     return this.scanRepository.getScanOwnerUserId(scanId);
+  }
+
+  async belongsToTenantAndOrganization(
+    scanId: number,
+    tenantId: number,
+    organizationId: number,
+  ): Promise<boolean> {
+    return this.scanRepository.belongsToTenantAndOrganization(scanId, tenantId, organizationId);
   }
 }

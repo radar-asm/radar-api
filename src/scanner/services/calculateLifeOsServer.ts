@@ -1,6 +1,14 @@
 import { STATUS_WEIGHTS } from "../../const";
 import type { AnalyzedTarget } from "../../types";
 
+/**
+ * Estima si un host está vivo y cuánto valor aporta su respuesta HTTP al riesgo.
+ *
+ * @description
+ * - QUÉ: Representa la evidencia de disponibilidad y exposición observable del servidor.
+ * - CÓMO: Normaliza el status, aplica pesos específicos y usa rangos conservadores para códigos no catalogados.
+ * - PARA QUÉ: Evita priorizar activos inaccesibles y alimenta la clasificación final de riesgo.
+ */
 export function scoreLifeOfServer(item: AnalyzedTarget): number {
   const rawStatus = item.http_intel?.status ?? item.status_code;
 

@@ -3,7 +3,6 @@ import { type SQLiteUserRepository } from "./repository";
 import { type SQLiteOrganizationRepository } from "../organizations/repository";
 import type {
   GrantedRole,
-  OrganizationRow,
   TenantRow,
   TenantType,
   UserRow,
@@ -58,7 +57,7 @@ export class UserService {
             Number(tenantId),
             Number(orgId),
             userId,
-            "internal_owner",
+            "viewer",
           );
 
           return { tenantId, orgId };

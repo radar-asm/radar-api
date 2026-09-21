@@ -11,6 +11,7 @@ export interface ValidateOwnershipParams {
   method: "dns" | "http";
   demoBypass?: boolean;
 }
+
 interface DnsAnswer {
   name: string;
   type: number;
@@ -83,6 +84,14 @@ export class OrganizationService {
     return org;
   }
 
+  /**
+   * Verifica que el solicitante controle el dominio y vincula la organización al tenant.
+   *
+   * @description
+   * - QUÉ: Representa la prueba de ownership necesaria para administrar una organización.
+   * - CÓMO: Reutiliza organizaciones verificadas o compara un token publicado por DNS o HTTP antes de marcar y vincular.
+   * - PARA QUÉ: Impide reclamar dominios ajenos y habilita el alcance organizacional del tenant.
+   */
   async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
     const { domain, tenantId, userId, method, demoBypass } = params;
     try {
@@ -128,6 +137,14 @@ export class OrganizationService {
     }
   }
 
+  /**
+   * Cambia el rol de un miembro dentro del límite de tenant y organización.
+   *
+   * @description
+   * - QUÉ: Representa una mutación controlada de privilegios de membresía.
+   * - CÓMO: Delega la actualización al repositorio usando tenant, organización, usuario y nuevo rol.
+   * - PARA QUÉ: Mantiene actualizado quién puede consultar o administrar los recursos organizacionales.
+   */
   async updateMemberRole(
     tenantId: number,
     organizationId: number,
@@ -142,6 +159,14 @@ export class OrganizationService {
     );
     return updatedUserRole;
   }
+  /**
+   * Agrega un usuario existente como miembro de una organización.
+   *
+   * @description
+   * - QUÉ: Representa la incorporación de un auditor o colaborador a un ámbito organizacional.
+   * - CÓMO: Persiste la relación con tenant, rol y autor de la invitación para conservar trazabilidad.
+   * - PARA QUÉ: Habilita el trabajo compartido sin perder aislamiento ni auditoría de permisos.
+   */
   async addMember(
     tenantId: number,
     organizationId: number,
@@ -163,6 +188,14 @@ export class OrganizationService {
     return members;
   }
 
+  /**
+   * Crea una invitación temporal para sumar un usuario a una organización.
+   *
+   * @description
+   * - QUÉ: Representa una autorización pendiente de aceptación para una dirección de email.
+   * - CÓMO: Genera un token con vencimiento, persiste su rol y origen, y envía el correo de forma no bloqueante.
+   * - PARA QUÉ: Permite incorporar usuarios externos sin exigir que pertenezcan previamente al tenant.
+   */
   async createInvitation(
     tenantId: number,
     organizationId: number,
@@ -223,6 +256,14 @@ export class OrganizationService {
     return rejected;
   }
 
+  /**
+   * Acepta una invitación y crea la membresía correspondiente.
+   *
+   * @description
+   * - QUÉ: Representa la transición de una invitación válida a una relación activa con la organización.
+   * - CÓMO: Verifica destinatario, estado y vencimiento, vincula el usuario y marca el token como usado.
+   * - PARA QUÉ: Concede acceso de forma verificable y evita aceptar invitaciones expiradas o ajenas.
+   */
   async acceptInvitation(
     token: string,
     acceptingUserId: number,

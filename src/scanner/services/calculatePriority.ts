@@ -5,6 +5,14 @@ import { scoreLifeOfServer } from "./calculateLifeOsServer";
 import { scoreWeakness } from "./calculateWeakness";
 import { SENSORS } from "../../const";
 
+/**
+ * Clasifica un activo según su riesgo técnico y su disponibilidad observable.
+ *
+ * @description
+ * - QUÉ: Representa la prioridad operativa que el Radar asigna a un host.
+ * - CÓMO: Suma vida, exposición, impacto y debilidades, y fuerza prioridad baja para activos inalcanzables.
+ * - PARA QUÉ: Ordena la atención del equipo entre hallazgos bajos, medios, altos y críticos.
+ */
 export function calculatePriority(item: AnalyzedTarget): number {
   // 0. Los muertos no son prioridad
   const isLive = scoreLifeOfServer(item);

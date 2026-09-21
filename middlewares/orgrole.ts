@@ -36,6 +36,15 @@ export function requireTenantType(allowedTypes: TenantType[]) {
 
 
 export const requireCompanyInternal = requireTenantType(["company_internal"]);
+
+/**
+ * Construye una política de autorización para una organización concreta.
+ *
+ * @description
+ * - QUÉ: Define qué roles pueden operar sobre la organización solicitada.
+ * - CÓMO: Resuelve `orgId` con precedencia header, body y query; valida la membresía y rechaza bloqueos o roles insuficientes.
+ * - PARA QUÉ: Garantiza aislamiento entre organizaciones y evita escalar privilegios mediante parámetros manipulados.
+ */
 export function requireOrgRole(
   allowedRoles: GrantedRole[],
   orgRepo?: OrgRepository,
@@ -62,16 +71,20 @@ export function requireOrgRole(
 
     try {
       const url = new URL(req.url);
-const param = url.searchParams.get("orgId");
-rawOrgId = param !== null && param !== "" ? Number(param) : undefined;
-console.log({rawOrgId})
+      const headerOrgId = req.headers.get("x-org-id");
+      rawOrgId = headerOrgId !== null && headerOrgId !== "" ? headerOrgId : undefined;
       const rawJson = await req.clone().json().catch(() => ({}));
 
       // Zod parsea el 'unknown' de forma segura
       const result = BodySchema.safeParse(rawJson);
 
-      if (result.success && result.data.orgId && rawOrgId===undefined) {
-        rawOrgId = result.data.orgId; // TypeScript ya sabe que es string
+      if (result.success && result.data.orgId !== undefined && rawOrgId === undefined) {
+        rawOrgId = result.data.orgId;
+      }
+
+      const param = url.searchParams.get("orgId");
+      if (rawOrgId === undefined && param !== null && param !== "") {
+        rawOrgId = param;
       }
     } catch {
       rawOrgId = rawOrgId ?? undefined;
@@ -79,7 +92,6 @@ console.log({rawOrgId})
 
     const numericOrgId = typeof rawOrgId === "string" ? Number(rawOrgId) : Number(rawOrgId);
 
-    console.log({numericOrgId})
     if (rawOrgId == null || Number.isNaN(numericOrgId) || numericOrgId <= 0) {
       return {
         errorResponse: Response.json(

@@ -157,6 +157,7 @@ export class ScanController {
   // POST /api/webhook
   handleWebhook = async (req: Request, context: AuthContext | undefined): Promise<Response> => {
     try {
+      console.log("[WEBHOOK STREAM Iniciando....:]")
       const url = new URL(req.url);
       const orgId = url.searchParams.get("org_id");
       const tenantIdFromQuery = url.searchParams.get("tenant_id");
@@ -178,6 +179,7 @@ export class ScanController {
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
+        console.log("[WEBHOOK STREAM COMPLETO]",body)
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
@@ -218,7 +220,7 @@ export class ScanController {
       });
 
    console.log(savedResults)
-    this.apiEvents.emit("radar_event", {
+ const event=   this.apiEvents.emit("radar_event", {
         ...enrichedResponse,
         tenantId: numericTenantId,
         userId: ownerUserId,
@@ -227,9 +229,8 @@ export class ScanController {
         `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
       );
 
-
-      return new Response("OK", { status: 200 });
-    } catch (error) {
+console.log("[WEBHOOK EMISION DE EVENTO:]",event)
+      return new Response("OK", { status: 200 }); } catch (error) {
       console.error("[ScanController.handleWebhook] Error:", error);
       return new Response("Bad Request", { status: 400 });
     }

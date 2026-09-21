@@ -1,4 +1,3 @@
-// src/delta/routes.ts
 import { Router } from "./router";
 import { createUserRouter } from "../users/routes";
 import { createScannerRouter } from "../scanner/routes";

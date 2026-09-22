@@ -1,34 +1,10 @@
-import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
+import type { CloudflareDnsResponse, GrantedRole, InvitationRow, MemberDTO, OrganizationRow, ValidateOwnershipParams } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 import { emailService } from "../../helpers/emailService";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
-export interface ValidateOwnershipParams {
-  domain: string;
-  tenantId: number;
-  userId: number;
-  method: "dns" | "http";
-  demoBypass?: boolean;
-}
-interface DnsAnswer {
-  name: string;
-  type: number;
-  TTL: number;
-  data: string;
-}
 
-// Interfaz para la respuesta completa de Cloudflare DoH
-interface CloudflareDnsResponse {
-  Status: number;
-  TC: boolean;
-  RD: boolean;
-  RA: boolean;
-  AD: boolean;
-  CD: boolean;
-  Question?: Array<{ name: string; type: number }>;
-  Answer?: DnsAnswer[];
-}
 
 export class OrganizationService {
   constructor(private repo: SQLiteOrganizationRepository) {}

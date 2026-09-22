@@ -383,3 +383,35 @@ export interface LandingStatsDTO {
     count: number;
   }>;
 }
+
+export interface ValidateOwnershipParams {
+  domain: string;
+  tenantId: number;
+  userId: number;
+  method: "dns" | "http";
+  demoBypass?: boolean;
+}
+interface DnsAnswer {
+  name: string;
+  type: number;
+  TTL: number;
+  data: string;
+}
+
+// Interfaz para la respuesta completa de Cloudflare DoH
+export interface CloudflareDnsResponse {
+  Status: number;
+  TC: boolean;
+  RD: boolean;
+  RA: boolean;
+  AD: boolean;
+  CD: boolean;
+  Question?: Array<{ name: string; type: number }>;
+  Answer?: DnsAnswer[];
+}
+export interface RadarEventPayload {
+  tenantId?: number;
+  userId?: number;
+  [key: string]: unknown;
+}
+

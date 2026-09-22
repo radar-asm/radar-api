@@ -20,6 +20,14 @@ export function fingerprintServer(server: string | null): Fingerprint {
   return { product: "unknown", version: null, server: s };
 }
 
+/**
+ * Calcula debilidades técnicas y ausencia de controles de protección.
+ *
+ * @description
+ * - QUÉ: Representa la higiene de seguridad observable en headers, banners, versiones y CDN.
+ * - CÓMO: Penaliza controles faltantes y versiones expuestas, compensando parcialmente la protección de un CDN.
+ * - PARA QUÉ: Completa el riesgo técnico del activo más allá de su impacto y superficie de red.
+ */
 export function scoreWeakness(item: AnalyzedTarget): number {
   let score = 0;
 

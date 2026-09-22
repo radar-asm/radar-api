@@ -102,7 +102,7 @@ export const criticalKeywords = {
 export const STATUS_WEIGHTS: Record<number, number> = {
   // Autenticación / Áreas Protegidas (Máximo Interés)
   401: 15,
-  403: 15,
+  403: 5,
 
   // Éxito / Contenido
   200: 10,

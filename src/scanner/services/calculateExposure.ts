@@ -1,5 +1,13 @@
 import type { AnalyzedTarget } from "../../types";
 
+/**
+ * Calcula la superficie de red expuesta por un activo.
+ *
+ * @description
+ * - QUÉ: Representa el riesgo operativo de puertos públicos y servicios accesibles.
+ * - CÓMO: Agrupa puertos por categorías, limita la acumulación por categoría y pondera superficie desconocida o extensa.
+ * - PARA QUÉ: Distingue una exposición crítica de una presencia web normal al ordenar hallazgos.
+ */
 export function scoreExposure(item: AnalyzedTarget): number {
   let score = 0;
   const ports = item.open_ports?.map((p): number => p.port) || [];

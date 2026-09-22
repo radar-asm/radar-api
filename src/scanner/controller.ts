@@ -158,6 +158,7 @@ export class ScanController {
   handleWebhook = async (req: Request, context: AuthContext | undefined): Promise<Response> => {
     console.log("estoy en el webhook");
     try {
+      console.log("[WEBHOOK STREAM Iniciando....:]");
       const url = new URL(req.url);
       const orgId = url.searchParams.get("org_id");
       const tenantIdFromQuery = url.searchParams.get("tenant_id");

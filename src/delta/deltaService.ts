@@ -7,6 +7,15 @@ export class DeltaEngineService {
     private scanRepository: SQLiteScanRepository,
     private deltaRepository: SQLiteDeltaRepository,
   ) {}
+
+  /**
+   * Compara el scan actual con el anterior y registra altas, bajas y mutaciones.
+   *
+   * @description
+   * - QUÉ: Representa la evolución temporal de los activos descubiertos por el Radar.
+   * - CÓMO: Selecciona el scan previo del mismo target, compara campos críticos y reemplaza resultados duplicados de la ejecución actual.
+   * - PARA QUÉ: Expone cambios relevantes al usuario sin confundirlos con ruido de persistencia o reintentos del webhook.
+   */
   // disparado por el webhook para trackear cambios
   async computeDelta(currentScanId: number): Promise<void> {
     const scanInfo = this.scanRepository["db"]

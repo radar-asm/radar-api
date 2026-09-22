@@ -1,6 +1,14 @@
 import { criticalKeywords, SENSORS } from "../../const";
 import type { AnalyzedTarget } from "../../types";
 
+/**
+ * Calcula el impacto de negocio asociado al activo analizado.
+ *
+ * @description
+ * - QUÉ: Representa la sensibilidad funcional y estratégica del host.
+ * - CÓMO: Acumula keywords por tiers sin doble contabilizar coincidencias, y suma infraestructura propia y señales PHP.
+ * - PARA QUÉ: Eleva la prioridad de activos administrativos, críticos o con tecnología de alto interés.
+ */
 export function scoreImpact(item: AnalyzedTarget): number {
   let score = 0;
   let host = item.host.toLowerCase();

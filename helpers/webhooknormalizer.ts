@@ -1,12 +1,20 @@
 import type { AnalyzedTarget, EventSubdomainAnalisys, OpenPort, Technology } from "../src/types";
 
+/**
+ * Convierte el resultado heterogéneo del scanner en el modelo persistente del Radar.
+ *
+ * @description
+ * - QUÉ: Representa la consolidación de identidad, disponibilidad, protocolo e inteligencia técnica de un host.
+ * - CÓMO: Prioriza datos explícitos del webhook, aplica defaults seguros y usa HTTPS cuando la fase HTTP no informó protocolo.
+ * - PARA QUÉ: Entrega a scoring, delta y dashboard un activo con forma y semántica consistentes.
+ */
 export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarget {
   const httpStatus = payload.http_intel?.status || payload.status_code || 0;
   
-  // Determinar protocolo seguro
-  let schema = "http";
-  if (payload.http_intel?.protocol === 2 || payload.url?.startsWith("https")) {
-    schema = "https";
+  // HTTPS es el fallback cuando la fase HTTP no informó el protocolo.
+  let schema = "https";
+  if (payload.http_intel?.protocol === 1) {
+    schema = "http";
   }
 
   // Fallback de Server Banner

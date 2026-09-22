@@ -16,6 +16,7 @@ export class EmailService {
   }
 
   async sendVerificationEmail(email: string, token: string): Promise<void> {
+
     const verificationUrl = `${serverUrl}/validation?token=${token}`;
 
     const mailOptions = {

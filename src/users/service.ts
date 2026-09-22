@@ -1,14 +1,7 @@
 import { Database } from "bun:sqlite";
 import { type SQLiteUserRepository } from "./repository";
 import { type SQLiteOrganizationRepository } from "../organizations/repository";
-import type {
-  GrantedRole,
-  OrganizationRow,
-  TenantRow,
-  TenantType,
-  UserRow,
-  UserSessionPayload,
-} from "../types";
+import type { GrantedRole, TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
 import { type SQLiteTenantRepository } from "../tenants/repository";
 
 export class UserService {
@@ -54,12 +47,7 @@ export class UserService {
         if (tenantType === "company_internal") {
           const orgId = await this.orgRepo.findOrCreate(domainRoot);
 
-          await this.tenantRepo.linkOrganization(
-            Number(tenantId),
-            Number(orgId),
-            userId,
-            "internal_owner",
-          );
+          await this.tenantRepo.linkOrganization(Number(tenantId), Number(orgId), userId, "viewer");
 
           return { tenantId, orgId };
         }

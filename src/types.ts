@@ -146,7 +146,7 @@ export interface RadarReport {
   scanId: number | bigint;
   createdAt: string;
   totalHosts: number;
-  previousAssetsCount?: any;
+  previousAssetsCount?: number;
   hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
 }
 

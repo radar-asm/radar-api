@@ -49,7 +49,7 @@ export async function requireAuth(req: Request): Promise<{
       throw new Error("Invalid token purpose");
     }
  
-    const tenant_type = payload.tenant_type;
+      const tenant_type = payload.tenant_type as TenantType;
     const userId = payload.userId;
     const tenantId = payload.tenantId;
     const role = payload.role;

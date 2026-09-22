@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { type SQLiteScanRepository } from "./repository";
+import { type FinalizationTarget, type SQLiteScanRepository } from "./repository";
 import { SENSORS } from "../const";
 import { calculatePriority } from "./services/calculatePriority";
 import { refineInfraExposure } from "./services/refineExposure";
@@ -213,7 +213,7 @@ export class ScanService {
 
   async finalizeScan(scanId: number): Promise<void> {
     const rows = await this.scanRepository.getTargetsForFinalization(scanId);
-    const updates = rows.map((row) => {
+    const updates = rows.map((row): FinalizationTarget => {
       const openPorts = JSON.parse(row.openPortsJson) as OpenPort[];
       const httpStack = JSON.parse(row.httpStackJson) as Technology[];
       const target = {
@@ -358,8 +358,7 @@ export class ScanService {
       evidenceJson,
       whoisRaw,
       ...targetBase
-    } =
-      rawTarget;
+    } = rawTarget;
 
     const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
       this.scanRepository.getPortsByTarget(targetId),
@@ -392,7 +391,7 @@ export class ScanService {
       whois: whois || null,
       whois_raw: whoisRaw,
       recentChanges: recentChanges || [],
-      sharedInfra: (sharedInfra || []).map((item) => ({
+      sharedInfra: (sharedInfra || []).map((item: { host: string }) => ({
         ...item,
         relation: "same_ip" as const,
         dataSource: "ip_proximity" as const,

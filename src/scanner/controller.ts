@@ -347,7 +347,7 @@ export class ScanController {
     try {
       const data = await this.scanService.getHostDetailById(Number(targetId), context.tenantId);
 
-      console.log({data})
+      console.log({ data });
       return new Response(
         JSON.stringify({
           success: true,

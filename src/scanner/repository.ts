@@ -88,7 +88,7 @@ export class SQLiteScanRepository {
       ["evidence_json", "TEXT"],
     ] as const;
     const existing = this.db.prepare("PRAGMA table_info(targets);").all() as { name: string }[];
-    const existingNames = new Set(existing.map((column) => column.name));
+    const existingNames = new Set(existing.map((column: { name: string }): string => column.name));
 
     for (const [name, definition] of columns) {
       if (!existingNames.has(name)) {
@@ -100,10 +100,12 @@ export class SQLiteScanRepository {
       ["ip_api_enriched", "INTEGER DEFAULT 0"],
       ["ip_api_enriched_at", "DATETIME"],
     ] as const;
-    const infrastructure = this.db
-      .prepare("PRAGMA table_info(infrastructure);")
-      .all() as { name: string }[];
-    const infrastructureNames = new Set(infrastructure.map((column) => column.name));
+    const infrastructure = this.db.prepare("PRAGMA table_info(infrastructure);").all() as {
+      name: string;
+    }[];
+    const infrastructureNames = new Set(
+      infrastructure.map((column: { name: string }): string => column.name),
+    );
     for (const [name, definition] of infrastructureColumns) {
       if (infrastructure.length > 0 && !infrastructureNames.has(name)) {
         this.db.run(`ALTER TABLE infrastructure ADD COLUMN ${name} ${definition};`);
@@ -125,16 +127,16 @@ export class SQLiteScanRepository {
     const analysisState = target.analysis_state ?? "partial";
     const analysisConfidence = target.analysis_confidence ?? "low";
     const evidenceJson = target.evidence ? JSON.stringify(target.evidence) : null;
-      const rootDomain = normalizeOrgDomain(target.host);
-      const whoisRaw = target.whois_raw || target.whois?.raw || null;
-      const hasWhois = Boolean(
-        whoisRaw ||
-          target.whois?.registrar ||
-          target.whois?.creationDate ||
-          target.whois?.expirationDate ||
-          target.whois?.nameServers?.length ||
-          target.whois?.emails,
-      );
+    const rootDomain = normalizeOrgDomain(target.host);
+    const whoisRaw = target.whois_raw || target.whois?.raw || null;
+    const hasWhois = Boolean(
+      whoisRaw ||
+      target.whois?.registrar ||
+      target.whois?.creationDate ||
+      target.whois?.expirationDate ||
+      target.whois?.nameServers?.length ||
+      target.whois?.emails,
+    );
 
     // 1. Verificar existencia del target base
     let existing = this.db
@@ -182,7 +184,8 @@ export class SQLiteScanRepository {
       if (hasWhois && rootDomain) {
         const whois = target.whois;
         this.db
-          .prepare(`
+          .prepare(
+            `
             INSERT INTO whois_data (
               root_domain, registrar, creationDate, expirationDate, nameServers, raw, emails
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -193,7 +196,8 @@ export class SQLiteScanRepository {
               nameServers = COALESCE(NULLIF(excluded.nameServers, '[]'), whois_data.nameServers),
               raw = COALESCE(NULLIF(excluded.raw, ''), whois_data.raw),
               emails = COALESCE(NULLIF(excluded.emails, ''), whois_data.emails)
-          `)
+          `,
+          )
           .run(
             rootDomain,
             whois?.registrar || "",

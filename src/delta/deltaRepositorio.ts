@@ -1,5 +1,8 @@
 import { Database } from "bun:sqlite";
-
+type ChangeTypeItem = {
+  typeId: number;
+  totalChanges: number;
+};
 export interface GlobalAnalyticsDTO {
   coverage: {
     totalTargets: number;
@@ -234,7 +237,12 @@ export class SQLiteDeltaRepository {
       3: "TARGET_REMOVED",
     };
 
-    const changeTypes = rawChangeTypes.map((item) => ({
+    type ChangeTypeItem = {
+      typeId: number;
+      totalChanges: number;
+    };
+
+    const changeTypes = rawChangeTypes.map((item: ChangeTypeItem) => ({
       type: changeTypeMap[item.typeId] ?? `UNKNOWN_TYPE_${item.typeId}`,
       totalChanges: item.totalChanges,
     }));

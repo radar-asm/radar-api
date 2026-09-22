@@ -57,19 +57,19 @@ export class OrganizationService {
   private async validateDnsChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
       const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`;
-        console.log("cloudflare url:",url)
+      console.log("cloudflare url:", url);
       const res = await fetch(url, {
         headers: { Accept: "application/dns-json", "User-Agent": "Radar-Security-Scanner/1.0" },
         signal: AbortSignal.timeout(5000),
       });
-      console.log({res})
+      console.log({ res });
       if (!res.ok) return false;
       const json = (await res.json()) as CloudflareDnsResponse;
       const answers = json.Answer || [];
       for (const a of answers) {
         const data = typeof a.data === "string" ? a.data : String(a.data);
         const txt = data.replace(/^"|"$/g, "").trim();
-        console.log("backend txt:",txt)
+        console.log("backend txt:", txt);
         if (txt === expectedToken) return true;
       }
       return false;
@@ -108,11 +108,11 @@ export class OrganizationService {
       }
 
       // 2. MODO DEMO / BYPASS CON DESLINDE DE RESPONSABILIDAD
-/*       if (demoBypass) { */
-        /* const marked = await this.repo.markAsVerified(org.id); */
-        /* const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner"); */
-        /* console.log({ marked, linked }); */
-        /* return true; */
+      /*       if (demoBypass) { */
+      /* const marked = await this.repo.markAsVerified(org.id); */
+      /* const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner"); */
+      /* console.log({ marked, linked }); */
+      /* return true; */
       /* } */
 
       let isValid = false;
@@ -120,7 +120,7 @@ export class OrganizationService {
         isValid = await this.validateDnsChallenge(domain, org.verification_token!);
         console.log({ isValid });
       } else if (method === "http") {
-        console.log("por validar el challenge http")
+        console.log("por validar el challenge http");
         isValid = await this.validateChallenge(domain, org.verification_token!);
         console.log({ isValid });
       }

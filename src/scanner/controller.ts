@@ -126,7 +126,7 @@ export class ScanController {
         body: serializedPayload,
         signal: AbortSignal.timeout(10_000),
       });
-      console.log({workerResponse})
+      console.log({ workerResponse });
 
       if (!workerResponse.ok) {
         const workerError = await workerResponse.text();
@@ -157,7 +157,7 @@ export class ScanController {
   // POST /api/webhook
   handleWebhook = async (req: Request, context: AuthContext | undefined): Promise<Response> => {
     try {
-      console.log("[WEBHOOK STREAM Iniciando....:]")
+      console.log("[WEBHOOK STREAM Iniciando....:]");
       const url = new URL(req.url);
       const orgId = url.searchParams.get("org_id");
       const tenantIdFromQuery = url.searchParams.get("tenant_id");
@@ -179,7 +179,7 @@ export class ScanController {
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
-        console.log("[WEBHOOK STREAM COMPLETO]",body)
+        console.log("[WEBHOOK STREAM COMPLETO]", body);
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
@@ -213,14 +213,14 @@ export class ScanController {
 
       // 🔒 3. Inyectamos tenantId y userId (si está disponible) en la data que emite el evento
       const ownerUserId = await this.scanService.getScanOwnerUserId(Number(payload.scanId));
- const savedResults= await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
+      const savedResults = await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
         appStatus: statusCalculated,
         isServerTrustful: !!isTrustful,
       });
 
-   console.log(savedResults)
- const event=   this.apiEvents.emit("radar_event", {
+      console.log(savedResults);
+      const event = this.apiEvents.emit("radar_event", {
         ...enrichedResponse,
         tenantId: numericTenantId,
         userId: ownerUserId,
@@ -229,8 +229,9 @@ export class ScanController {
         `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
       );
 
-console.log("[WEBHOOK EMISION DE EVENTO:]",event)
-      return new Response("OK", { status: 200 }); } catch (error) {
+      console.log("[WEBHOOK EMISION DE EVENTO:]", event);
+      return new Response("OK", { status: 200 });
+    } catch (error) {
       console.error("[ScanController.handleWebhook] Error:", error);
       return new Response("Bad Request", { status: 400 });
     }
@@ -304,7 +305,7 @@ console.log("[WEBHOOK EMISION DE EVENTO:]",event)
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
-        "Access-Control-Allow-Origin":ALLOWED_ORIGIN ,
+        "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
         "Access-Control-Allow-Credentials": "true",
       },
     });

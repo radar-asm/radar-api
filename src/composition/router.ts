@@ -2,7 +2,7 @@ import { requireAuth } from "../../middlewares/permision";
 import { sanitizeRequest } from "../../middlewares/sanitize";
 import type { AuthContext } from "../types";
 export const ALLOWED_ORIGIN = process.env.FRONTEND_URL || "http://localhost:3000";
-console.log({ALLOWED_ORIGIN})
+console.log({ ALLOWED_ORIGIN });
 export type ControllerHandler = (
   req: Request,
   context?: AuthContext,

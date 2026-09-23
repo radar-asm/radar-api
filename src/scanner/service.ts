@@ -17,7 +17,7 @@ import type {
 } from "../types";
 
 export class ScanService {
-  constructor(private scanRepository: SQLiteScanRepository) {}
+  constructor(private scanRepository: SQLiteScanRepository) { }
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -268,12 +268,13 @@ export class ScanService {
         : refineInfraExposure(target);
 
       return {
+        ...row,
         id: row.id,
         infraType: refined.infra_type,
         priority: calculatePriority(refined),
         analysisPhase: row.analysisPhase,
         analysisState: row.analysisState,
-      };
+      } as FinalizationTarget;
     });
 
     await this.scanRepository.finalizeScan(scanId, updates);

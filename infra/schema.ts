@@ -9,7 +9,18 @@ export const closedSchemaTables = `
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
-  -- 2. TABLA: ORGANIZATIONS
+  -- 2. TABLA: USERS (Movida arriba porque tenant_organizations la necesita)
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT DEFAULT 'user',
+    status TEXT DEFAULT 'unverified',
+    FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+  );
+
+  -- 3. TABLA: ORGANIZATIONS
   CREATE TABLE IF NOT EXISTS organizations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -56,7 +67,7 @@ export const closedSchemaTables = `
     FOREIGN KEY(accepted_by) REFERENCES users(id) ON DELETE SET NULL
   );
 
-  -- 4. TABLA: USERS (AQUÍ OCURRIÓ TU BUG)
+  -- 4. TABLA: USERS (Usuarios del sistema)
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id INTEGER NOT NULL,
@@ -67,7 +78,7 @@ export const closedSchemaTables = `
     FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
   );
 
-  -- 5. TABLA CONTROLADORA: SCANS
+  -- 5. TABLA CONTROLADORA: SCANS (Registro global de ejecuciones de escaneo)
   CREATE TABLE IF NOT EXISTS scans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id INTEGER NOT NULL,

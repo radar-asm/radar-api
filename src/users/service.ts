@@ -1,14 +1,7 @@
 import { Database } from "bun:sqlite";
 import { type SQLiteUserRepository } from "./repository";
 import { type SQLiteOrganizationRepository } from "../organizations/repository";
-import type {
-  GrantedRole,
-  OrganizationRow,
-  TenantRow,
-  TenantType,
-  UserRow,
-  UserSessionPayload,
-} from "../types";
+import type { GrantedRole, TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
 import { type SQLiteTenantRepository } from "../tenants/repository";
 
 export class UserService {
@@ -17,7 +10,7 @@ export class UserService {
     private tenantRepo: SQLiteTenantRepository,
     private userRepo: SQLiteUserRepository,
     private orgRepo: SQLiteOrganizationRepository,
-  ) {}
+  ) { }
 
   async registerUser({
     email,

@@ -267,7 +267,7 @@ export class OrganizationController {
           { status: 404 },
         );
       }
-      if (targetUser.tenant_type !== "mssp_auditor") {
+      if (targetUser.tenant_type !== undefined && targetUser.tenant_type !== "mssp_auditor") {
         return Response.json(
           {
             error: "Forbidden",
@@ -338,28 +338,6 @@ export class OrganizationController {
         );
       }
       const invitedEmail = parsed.data.email.trim().toLowerCase();
-      const targetUser = await this.userService.findUserByEmail(invitedEmail);
-      if (!targetUser) {
-        return Response.json(
-          {
-            error: "Usuario no encontrado",
-            message: "No existe ningún usuario registrado con ese email.",
-          },
-          { status: 404 },
-        );
-      }
-
-      // BLOQUEO TAREA 1: Solo cuentas auditoras pueden ser invitadas
-      if (targetUser.tenant_type !== "mssp_auditor") {
-        return Response.json(
-          {
-            error: "Forbidden",
-            message:
-              "No se pueden enviar invitaciones a cuentas corporativas estándar. El usuario debe ser un MSSP Auditor.",
-          },
-          { status: 403 },
-        );
-      }
 
       const created = await this.service.createInvitation(
         context.tenantId,

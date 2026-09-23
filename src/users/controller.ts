@@ -1,5 +1,5 @@
 import { type EmailService } from "../../helpers/emailService";
-import type { AuthContext, OrganizationRow, TenantType } from "../types";
+import type { AuthContext, TenantType } from "../types";
 import { type UserService } from "./service";
 import { SignJWT, jwtVerify } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";

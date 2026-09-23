@@ -8,6 +8,9 @@ services:
       context: .
       dockerfile: Dockerfile.api
     container_name: radar-api
+    volumes:
+      - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "8080:8080"
     volumes:

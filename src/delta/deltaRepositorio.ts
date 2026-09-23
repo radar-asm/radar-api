@@ -10,7 +10,6 @@ export interface GlobalAnalyticsDTO {
     totalIps: number;
   };
 
-
   securityPosture: {
     targetsWithCriticalPorts: number;
     criticalPortsPercentage: number;
@@ -58,7 +57,7 @@ export class SQLiteDeltaRepository {
   private lastFetchTime: number = 0;
   private readonly cacheTTLMs: number = 10 * 60 * 1000; // 10 minutos
 
-  constructor(private db: Database) { }
+  constructor(private db: Database) {}
 
   private readonly LATEST_TARGETS_CTE = `
     WITH latest_targets AS (

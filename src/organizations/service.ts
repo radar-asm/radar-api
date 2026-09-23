@@ -1,10 +1,15 @@
-import type { CloudflareDnsResponse, GrantedRole, InvitationRow, MemberDTO, OrganizationRow, ValidateOwnershipParams } from "../types";
+import type {
+  CloudflareDnsResponse,
+  GrantedRole,
+  InvitationRow,
+  MemberDTO,
+  OrganizationRow,
+  ValidateOwnershipParams,
+} from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
 import { emailService } from "../../helpers/emailService";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
-
-
 
 export class OrganizationService {
   constructor(private repo: SQLiteOrganizationRepository) {}

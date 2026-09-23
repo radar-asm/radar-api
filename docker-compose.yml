@@ -10,6 +10,9 @@ services:
     container_name: radar-api
     ports:
       - "8080:8080"
+    volumes:
+      # Mapea la carpeta data de tu maquina al container
+      - ./data:/app/data
     environment:
       - PORT=8080
     networks:

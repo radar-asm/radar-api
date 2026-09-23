@@ -97,18 +97,18 @@ export class UserController {
       }
 
       const user = await this.userService.findUserByEmail(body.email.trim().toLowerCase());
-      console.log("[USER LOGGED IN:]",user)
       if (!user) {
         return Response.json({ error: "Credenciales inválidas" }, { status: 401 });
       }
 
+      console.log("[USER LOGGED IN:]", user);
       const isPasswordValid = await Bun.password.verify(body.password, user.password_hash);
       if (!isPasswordValid) {
         return Response.json({ error: "Credenciales inválidas" }, { status: 401 });
       }
 
       const tenant = await this.userService.getTenantById(user.tenant_id);
-console.log("[TENANT y USER ID:]",tenant,user.id)
+      console.log("[TENANT y USER ID:]", tenant, user.id);
 
       if (user.status !== "active") {
         return Response.json(

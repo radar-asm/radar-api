@@ -58,7 +58,7 @@ export class UserService {
             Number(tenantId),
             Number(orgId),
             userId,
-            "internal_owner",
+            "viewer",
           );
 
           return { tenantId, orgId };

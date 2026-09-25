@@ -1,5 +1,5 @@
 import { type ScanService } from "./service";
-import type { AuthContext, RadarWebhookRequest } from "../types";
+import type { AuthContext } from "../types";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
 import { type DeltaEngineService } from "../delta/deltaService";
@@ -7,6 +7,7 @@ import { OrganizationController } from "../organizations/controller";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { createHmac } from "node:crypto";
 import { ALLOWED_ORIGIN } from "../composition/router";
+import { parseRadarWebhook } from "../../helpers/webhookcontract";
 
 export class ScanController {
   constructor(
@@ -45,12 +46,14 @@ export class ScanController {
           context.tenantId,
           context.userId,
         );
+        console.log("[IS OSINT MODE: GETTING UNVERIFIED ORG:]", { unverifiedOrg });
         if (!unverifiedOrg)
           return Response.json({ error: "Internal Server Error" }, { status: 500 });
         targetOrgId = unverifiedOrg;
       } else {
         // 1. Verificar si la organización global está validada (DNS/HTTP challenge)
         const org = await this.orgController.findOrgByDomain(body.target);
+        console.log("[IS ORGANIZATION VERIFIED:", { org });
         if (!org?.verified) {
           return Response.json(
             {
@@ -62,13 +65,14 @@ export class ScanController {
           );
         }
 
+        console.log("[CHECKING USER MEMBERSHIP:]");
         // 2. Verificar membresía del usuario en la org
         const userOrg = await this.orgController.findUserOrganizationByDomain(
           normalizedDomain,
           context.userId,
           context.tenantId,
         );
-        console.log({ userOrg });
+        console.log("[USER MEMBERSHIP:]", { userOrg });
         if (!userOrg) {
           return Response.json(
             {
@@ -95,7 +99,7 @@ export class ScanController {
 
       const workerUrl = process.env.RADAR_WORKER_URL;
       const workerSecret = process.env.RADAR_WORKER_SECRET;
-      const publicApiUrl = process.env.PUBLIC_API_URL || process.env.FRONTEND_URL;
+      const publicApiUrl = process.env.PUBLIC_API_URL;
 
       if (!workerUrl || !workerSecret || !publicApiUrl) {
         console.error("[ScanController.startScan] Worker configuration is incomplete");
@@ -150,12 +154,12 @@ export class ScanController {
     const target = urlObj.searchParams.get("target");
 
     const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId);
-
     return Response.json(dashboardData);
   };
 
   // POST /api/webhook
   handleWebhook = async (req: Request, context: AuthContext | undefined): Promise<Response> => {
+    console.log("estoy en el webhook");
     try {
       console.log("[WEBHOOK STREAM Iniciando....:]");
       const url = new URL(req.url);
@@ -170,26 +174,38 @@ export class ScanController {
         return new Response("Not authorized", { status: 401 });
       }
 
-      const body = (await req.json()) as RadarWebhookRequest;
+      const body = parseRadarWebhook(await req.json());
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
-
+      console.log("webhook pasando por los IDS");
       if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
         return new Response("Bad Request: Invalid ID format", { status: 400 });
       }
 
+      const validScanContext = await this.scanService.belongsToTenantAndOrganization(
+        numericScanId,
+        numericTenantId,
+        numericOrgId,
+      );
+      console.log("conexto validado", validScanContext);
+      if (!validScanContext) {
+        return new Response("Bad Request: Scan context mismatch", { status: 400 });
+      }
+
       if (body.status === "completed" || body.event?.includes("finished")) {
-        console.log("[WEBHOOK STREAM COMPLETO]", body);
+        console.log("webhook completo o finalizado");
         if (scanId) {
           this.scanService
             .enrichScanIPsInBulk(Number(scanId))
             .then(async (): Promise<void> => {
+              await this.scanService.finalizeScan(Number(scanId));
               await this.deltaService.computeDelta(Number(scanId));
               const ownerUserId = await this.scanService.getScanOwnerUserId(Number(scanId));
               console.log("[SCAN COMPLETED]");
               this.apiEvents.emit("radar_event", {
                 ...body,
                 status: "completed",
+                analysisState: "complete",
                 tenantId: numericTenantId,
                 userId: ownerUserId,
               });
@@ -210,18 +226,22 @@ export class ScanController {
         isTrustful,
         scoringTarget,
       } = sendToApiProccessedData(body);
-
-      // 🔒 3. Inyectamos tenantId y userId (si está disponible) en la data que emite el evento
+      console.log("Enviado a processar la data");
       const ownerUserId = await this.scanService.getScanOwnerUserId(Number(payload.scanId));
+      console.log("[WEBHOOK: OwnerUserId]", ownerUserId);
       const savedResults = await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
         appStatus: statusCalculated,
         isServerTrustful: !!isTrustful,
       });
 
-      console.log(savedResults);
-      const event = this.apiEvents.emit("radar_event", {
+      if (!savedResults) {
+        return new Response("Stale webhook ignored", { status: 200 });
+      }
+
+      this.apiEvents.emit("radar_event", {
         ...enrichedResponse,
+        analysisState: scoringTarget.analysis_state ?? "partial",
         tenantId: numericTenantId,
         userId: ownerUserId,
       });
@@ -229,7 +249,6 @@ export class ScanController {
         `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
       );
 
-      console.log("[WEBHOOK EMISION DE EVENTO:]", event);
       return new Response("OK", { status: 200 });
     } catch (error) {
       console.error("[ScanController.handleWebhook] Error:", error);
@@ -332,6 +351,8 @@ export class ScanController {
     }
     try {
       const data = await this.scanService.getHostDetailById(Number(targetId), context.tenantId);
+
+      console.log({ data });
       return new Response(
         JSON.stringify({
           success: true,

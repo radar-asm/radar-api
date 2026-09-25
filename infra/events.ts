@@ -1,15 +1,12 @@
 import { EventEmitter } from "node:events";
+import type { RadarEventPayload } from "../src/types";
 
 export const apiEvents = new EventEmitter();
 export const userConnections = new Map<number, Set<ReadableStreamDefaultController>>();
 
 apiEvents.setMaxListeners(100);
 
-interface RadarEventPayload {
-  tenantId?: number;
-  userId?: number;
-  [key: string]: unknown;
-}
+
 
 // Emite hacia el canal del `userId` si existe, si no cae a `tenantId` por compatibilidad.
 apiEvents.on("radar_event", (data: RadarEventPayload) => {

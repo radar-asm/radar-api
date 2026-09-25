@@ -44,12 +44,12 @@ export async function requireAuth(req: Request): Promise<{
 
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
-
+console.log("[PAYLOAD:]",payload)
     if (payload.purpose !== "session") {
       throw new Error("Invalid token purpose");
     }
  
-    const tenant_type = payload.tenant_type as TenantType;
+      const tenant_type = payload.tenant_type as TenantType;
     const userId = payload.userId;
     const tenantId = payload.tenantId;
     const role = payload.role;
@@ -57,21 +57,27 @@ export async function requireAuth(req: Request): Promise<{
     const userStatus = payload.userStatus;
 
     if (typeof userId !== "number" || !Number.isInteger(userId) || userId <= 0) {
+      console.log("[requireAuth: user id no es numero o es menor a 0]:",userId)
       throw new Error("Invalid userId claim");
     }
     if (typeof tenantId !== "number" || !Number.isInteger(tenantId) || tenantId <= 0) {
+      console.log("[requireAuth: Tenant id no es numero o es menor a 0]:",tenantId)
       throw new Error("Invalid tenantId claim");
     }
     if (!isValidUserRole(role)) {
+      console.log("[requireAuth: no es el role válido]:",isValidUserRole(role),role)
       throw new Error("Invalid role claim");
     }
     if (!isValidPlanTier(planTier)) {
+      console.log("[requireAuth: no es valido plantier]:",planTier)
       throw new Error("Invalid planTier claim");
     }
     if (!isValidUserStatus(userStatus)) {
+      console.log("[requireAuth: no es valido el userStatus]:",userStatus)
       throw new Error("Invalid userStatus claim");
     }
     if (!isUserStatusValidated(userStatus)) {
+
       return {
         errorResponse: Response.json(
           { error: "No autorizado", message: "Confirma tu email para continuar." },

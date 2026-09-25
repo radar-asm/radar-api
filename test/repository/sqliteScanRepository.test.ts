@@ -20,6 +20,15 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         status TEXT
       );
+      CREATE TABLE whois_data (
+        root_domain TEXT PRIMARY KEY,
+        registrar TEXT,
+        creationDate TEXT,
+        expirationDate TEXT,
+        nameServers TEXT,
+        raw TEXT,
+        emails TEXT
+      );
       CREATE TABLE targets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         scan_id INTEGER,
@@ -98,7 +107,7 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
     // No debe lanzar excepciones de sintaxis SQL
     await expect(
       repo.saveUpdateByWebhook(scanId, maliciousTarget, 1, 200, true)
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(true);
 
     // La tabla targets debe seguir existiendo intacta
     const count = db.prepare("SELECT COUNT(*) as c FROM targets").get() as { c: number };
@@ -108,6 +117,132 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
     const targetRow = db.prepare("SELECT title, webserver FROM targets WHERE scan_id = ?").get(scanId) as any;
     expect(targetRow.title).toBe(sqliPayload);
     expect(targetRow.webserver).toBe(sqliPayload);
+  });
+
+  test("no permite que fase 2 degrade un target ya completado en fase 3", async () => {
+    const scanId = await repo.createScan(1, 100, "example.com");
+
+    await repo.saveUpdateByWebhook(
+      scanId,
+      {
+        host: "app.example.com",
+        ip: "127.0.0.1",
+        url: "https://app.example.com",
+        status_code: 200,
+        cdn: 1,
+        analysis_phase: 3,
+        analysis_state: "complete",
+        analysis_confidence: "high",
+        evidence: { dns: true, asn: true, http: true, whois: true, nmap: true, whatweb: true },
+        open_ports: [{ port: 443, protocol: 2, transport: 20, service: "https", version: "nginx" }],
+        http_stack: [{ name: "nginx", version: "1.25" }],
+      } as any,
+      3,
+      200,
+      true,
+    );
+
+    await repo.saveUpdateByWebhook(
+      scanId,
+      {
+        host: "app.example.com",
+        ip: "127.0.0.1",
+        url: "http://app.example.com",
+        status_code: 301,
+        cdn: 0,
+        analysis_phase: 2,
+        analysis_state: "partial",
+        analysis_confidence: "low",
+        evidence: { dns: true, asn: true, http: true, whois: false, nmap: false, whatweb: false },
+        open_ports: [{ port: 80, protocol: 1, transport: 20, service: "http", version: null }],
+        http_stack: [{ name: "apache", version: null }],
+      } as any,
+      1,
+      301,
+      false,
+    );
+
+    const target = db.prepare("SELECT analysis_phase, analysis_state, cdn FROM targets WHERE host = ?").get("app.example.com") as any;
+    const ports = db.prepare("SELECT port FROM ports WHERE target_id = (SELECT id FROM targets WHERE host = ?)").all("app.example.com") as Array<{ port: number }>;
+    expect(target.analysis_phase).toBe(3);
+    expect(target.analysis_state).toBe("complete");
+    expect(target.cdn).toBe(1);
+    expect(ports.map((port) => port.port)).toEqual([443]);
+  });
+
+  test("propaga una sola inteligencia ip-api por IP y conserva sus campos", async () => {
+    const scanId = await repo.createScan(1, 100, "scanme.org");
+    db.prepare("INSERT INTO targets (scan_id, host, ip) VALUES (?, ?, ?), (?, ?, ?)").run(
+      scanId,
+      "nmap.scanme.org",
+      "45.33.32.156",
+      scanId,
+      "www.scanme.org",
+      "45.33.32.156",
+    );
+
+    await repo.propagateIpIntelligence(scanId, "45.33.32.156", {
+      as: "AS63949 Akamai Connected Cloud",
+      asname: "AKAMAI-LINODE-AP",
+      org: "Linode",
+      country: "United States",
+      regionName: "California",
+      hosting: true,
+      proxy: false,
+      reverse: "nmap.scanme.org",
+      status: "success",
+    } as any);
+
+    const infra = db.prepare("SELECT * FROM infrastructure WHERE scan_id = ? AND ip = ?").get(
+      scanId,
+      "45.33.32.156",
+    ) as any;
+    expect(infra.asn).toBe("AS63949");
+    expect(infra.asn_owner).toBe("AS63949 Akamai Connected Cloud");
+    expect(infra.asname).toBe("AKAMAI-LINODE-AP");
+    expect(infra.region).toBe("California");
+    expect(infra.hosting).toBe(1);
+    expect(infra.isCloud).toBe(1);
+    expect(infra.isProxy).toBe(0);
+    expect(infra.ip_api_enriched).toBe(1);
+  });
+
+  test("guarda WHOIS parseado y raw asociado al dominio raíz", async () => {
+    const scanId = await repo.createScan(1, 100, "nmap.org");
+
+    await repo.saveUpdateByWebhook(
+      scanId,
+      {
+        host: "mailgate.nmap.org",
+        ip: "50.116.1.184",
+        url: "https://mailgate.nmap.org",
+        status_code: 200,
+        title: "ok",
+        webserver: "Apache",
+        cdn: 0,
+        whois: {
+          registrar: "Example Registrar",
+          creationDate: "2020-01-01",
+          expirationDate: "2030-01-01",
+          nameServers: ["ns1.example.net"],
+          status: [],
+          emails: "admin@example.net",
+          raw: "raw whois payload",
+        },
+        whois_raw: "raw whois payload",
+      } as any,
+      1,
+      200,
+      true,
+    );
+
+    const target = db.prepare("SELECT root_domain, whois_raw FROM targets WHERE host = ?").get("mailgate.nmap.org") as any;
+    const whois = db.prepare("SELECT * FROM whois_data WHERE root_domain = ?").get("nmap.org") as any;
+    expect(target.root_domain).toBe("nmap.org");
+    expect(target.whois_raw).toBe("raw whois payload");
+    expect(whois.registrar).toBe("Example Registrar");
+    expect(JSON.parse(whois.nameServers)).toEqual(["ns1.example.net"]);
+    expect(whois.raw).toBe("raw whois payload");
   });
 
   test("Debe parametrizar adecuadamente búsquedas por target y tenant", async () => {
@@ -190,7 +325,7 @@ describe("Auditoría Anti-SQL Injection - Repositorios SQLite", () => {
     // No debe explotar al ejecutar la inserción
     await expect(
       scanRepo.saveUpdateByWebhook(scanId, payloadInyeccion as any, 1, 200, true)
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(true);
 
     // Verificamos que la tabla 'targets' siga existiendo e intacta
     const targetsCount = db.prepare("SELECT COUNT(*) as total FROM targets").get() as { total: number };

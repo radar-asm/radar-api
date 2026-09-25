@@ -180,31 +180,35 @@ export class UserController {
     try {
       const url = new URL(req.url);
       const token = url.searchParams.get("token");
+      console.log("[EMAIL VERIFICATION:]", { token });
       if (!token) {
         return Response.json({ error: "Token missing" }, { status: 400 });
       }
 
       const { payload } = await jwtVerify(token, JWT_SECRET);
-      const userId = payload.userId;
+      const tenantId = payload.userId;
       const email = payload.email;
       const purpose = payload.purpose;
-
+      console.log("[VALIDATION PAYLOAD:]", tenantId, email, purpose);
       if (purpose !== "email_verification") {
         return Response.json({ error: "Token inválido" }, { status: 400 });
       }
-      if (typeof userId !== "number" || userId <= 0 || typeof email !== "string") {
+      if (typeof tenantId !== "number" || tenantId <= 0 || typeof email !== "string") {
         return Response.json({ error: "Token inválido" }, { status: 400 });
       }
 
       const user = await this.userService.findUserByEmail(email.trim().toLowerCase());
-      if (!user || user.id !== userId) {
+      console.log("[USER FOUND BY EMAIL:]", { user });
+      if (!user || user.tenant_id !== tenantId) {
+        console.log("[USER NOT FOUND ERROR:]", user?.id, tenantId);
         return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
       }
       if (user.status === "active") {
         return Response.json({ message: "Cuenta ya verificada" }, { status: 200 });
       }
 
-      await this.userService.activateUser(userId);
+      const isUserActive = await this.userService.activateUser(user.id);
+      console.log("[VALIDATING USER:]", isUserActive);
       return Response.json({ message: "Cuenta verificada correctamente" }, { status: 200 });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);

@@ -46,12 +46,14 @@ export class ScanController {
           context.tenantId,
           context.userId,
         );
+        console.log("[IS OSINT MODE: GETTING UNVERIFIED ORG:]", { unverifiedOrg });
         if (!unverifiedOrg)
           return Response.json({ error: "Internal Server Error" }, { status: 500 });
         targetOrgId = unverifiedOrg;
       } else {
         // 1. Verificar si la organización global está validada (DNS/HTTP challenge)
         const org = await this.orgController.findOrgByDomain(body.target);
+        console.log("[IS ORGANIZATION VERIFIED:", { org });
         if (!org?.verified) {
           return Response.json(
             {
@@ -63,13 +65,14 @@ export class ScanController {
           );
         }
 
+        console.log("[CHECKING USER MEMBERSHIP:]");
         // 2. Verificar membresía del usuario en la org
         const userOrg = await this.orgController.findUserOrganizationByDomain(
           normalizedDomain,
           context.userId,
           context.tenantId,
         );
-        console.log({ userOrg });
+        console.log("[USER MEMBERSHIP:]", { userOrg });
         if (!userOrg) {
           return Response.json(
             {
@@ -225,6 +228,7 @@ export class ScanController {
       } = sendToApiProccessedData(body);
       console.log("Enviado a processar la data");
       const ownerUserId = await this.scanService.getScanOwnerUserId(Number(payload.scanId));
+      console.log("[WEBHOOK: OwnerUserId]", ownerUserId);
       const savedResults = await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
         priority: priorityCalculated,
         appStatus: statusCalculated,

@@ -12,7 +12,7 @@ import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
 export class OrganizationService {
-  constructor(private repo: SQLiteOrganizationRepository) { }
+  constructor(private repo: SQLiteOrganizationRepository) {}
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -280,11 +280,11 @@ export class OrganizationService {
     tenantId: number,
   ): Promise<
     | {
-      organization_id: number;
-      root_domain: string;
-      verified: number;
-      granted_role: string;
-    }
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
     | undefined
   > {
     const isUserFoundedInOrganization = await this.repo.findUserOrganizationByDomain(

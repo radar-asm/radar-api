@@ -127,7 +127,6 @@ export class SQLiteScanRepository {
     const analysisState = target.analysis_state ?? "partial";
     const analysisConfidence = target.analysis_confidence ?? "low";
     const evidenceJson = target.evidence ? JSON.stringify(target.evidence) : null;
-    const rootDomain = normalizeOrgDomain(target.host);
     const whoisRaw = target.whois_raw || target.whois?.raw || null;
     const hasWhois = Boolean(
       whoisRaw ||
@@ -137,6 +136,7 @@ export class SQLiteScanRepository {
       target.whois?.nameServers?.length ||
       target.whois?.emails,
     );
+    const rootDomain = hasWhois ? normalizeOrgDomain(target.host) : null;
 
     // 1. Verificar existencia del target base
     let existing = this.db
@@ -152,7 +152,7 @@ export class SQLiteScanRepository {
         scan_id, host, ip, priority, scan_status,
         analysis_phase, analysis_state, analysis_confidence, evidence_json
       )
-      VALUES (?, ?, ?, ?, 'DISCOVERED', ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, 'PROCESSING', ?, ?, ?, ?)
     `;
       this.db
         .prepare(insertQuery)
@@ -229,7 +229,7 @@ export class SQLiteScanRepository {
           analysis_state = ?,
           analysis_confidence = ?,
           evidence_json = COALESCE(?, evidence_json),
-          scan_status = CASE WHEN ? >= 3 THEN 'COMPLETED' ELSE 'PARTIAL' END
+          scan_status = CASE WHEN ? >= 3 THEN 'DONE' ELSE 'PROCESSING' END
         WHERE id = ? AND ? >= COALESCE(analysis_phase, 0)
       `;
 
@@ -557,7 +557,7 @@ export class SQLiteScanRepository {
       const updateTarget = this.db.prepare(`
         UPDATE targets
         SET infra_type = ?, priority = ?, analysis_phase = ?, analysis_state = ?,
-            scan_status = 'COMPLETED'
+            scan_status = 'DONE'
         WHERE id = ? AND scan_id = ?
       `);
       for (const update of updates) {

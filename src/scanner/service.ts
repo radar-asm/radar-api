@@ -17,7 +17,7 @@ import type {
 } from "../types";
 
 export class ScanService {
-  constructor(private scanRepository: SQLiteScanRepository) { }
+  constructor(private scanRepository: SQLiteScanRepository) {}
 
   async saveWebhookTarget(
     scanId: number | bigint,

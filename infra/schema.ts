@@ -9,14 +9,14 @@ export const closedSchemaTables = `
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
-  -- 2. TABLA: USERS (Movida arriba porque tenant_organizations la necesita)
+  -- 4. TABLA: USERS (Usuarios del sistema)
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id INTEGER NOT NULL,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    role TEXT DEFAULT 'user',
-    status TEXT DEFAULT 'unverified',
+    role TEXT DEFAULT 'user' CHECK (role IN ('user', 'platform_admin', 'support')),
+    status TEXT DEFAULT 'unverified' CHECK (status IN ('active', 'unverified', 'suspended')),
     FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
   );
 
@@ -67,16 +67,7 @@ export const closedSchemaTables = `
     FOREIGN KEY(accepted_by) REFERENCES users(id) ON DELETE SET NULL
   );
 
-  -- 4. TABLA: USERS (Usuarios del sistema)
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    tenant_id INTEGER NOT NULL,
-    email TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    role TEXT DEFAULT 'user' CHECK (role IN ('user', 'platform_admin', 'support')),
-    status TEXT DEFAULT 'unverified' CHECK (status IN ('active', 'unverified', 'suspended')),
-    FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
-  );
+
 
   -- 5. TABLA CONTROLADORA: SCANS (Registro global de ejecuciones de escaneo)
   CREATE TABLE IF NOT EXISTS scans (

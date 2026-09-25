@@ -101,10 +101,12 @@ export function requireOrgRole(
       };
     }
 
+    console.log("[CHECKING CONTEXT USER ID AND USER ID:]",context,numericOrgId,rawOrgId)
     // 3. Consultar DB
     const repository = orgRepo ?? (await import("../src/composition/container")).orgRepository;
     const membership = await repository.getMemberRole(context.userId, numericOrgId);
 
+    console.log("[ORG PERMISSION VALIDATION:]",membership,allowedRoles)
     // 4. Validar pertenencia y bloqueos
     if (!membership || membership.grantedRole === "banned") {
       return {

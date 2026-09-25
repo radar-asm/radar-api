@@ -10,7 +10,7 @@ export class OrganizationController {
   constructor(
     private service: OrganizationService,
     private userService: UserService,
-  ) { }
+  ) {}
 
   async findOrg(req: Request): Promise<Response> {
     try {
@@ -67,11 +67,11 @@ export class OrganizationController {
     tenantId: number,
   ): Promise<
     | {
-      organization_id: number;
-      root_domain: string;
-      verified: number;
-      granted_role: string;
-    }
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
     | null
     | undefined
   > {

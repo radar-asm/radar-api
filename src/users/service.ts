@@ -10,7 +10,7 @@ export class UserService {
     private tenantRepo: SQLiteTenantRepository,
     private userRepo: SQLiteUserRepository,
     private orgRepo: SQLiteOrganizationRepository,
-  ) { }
+  ) {}
 
   async registerUser({
     email,
@@ -47,12 +47,7 @@ export class UserService {
         if (tenantType === "company_internal") {
           const orgId = await this.orgRepo.findOrCreate(domainRoot);
 
-          await this.tenantRepo.linkOrganization(
-            Number(tenantId),
-            Number(orgId),
-            userId,
-            "viewer",
-          );
+          await this.tenantRepo.linkOrganization(Number(tenantId), Number(orgId), userId, "viewer");
 
           return { tenantId, orgId };
         }

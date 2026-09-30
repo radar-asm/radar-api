@@ -47,7 +47,7 @@ export class EmailService {
   }
 
   async sendInvitationEmail(email: string, token: string, acceptUrl?: string): Promise<void> {
-    const url = acceptUrl || `${serverUrl}/validation?token=${token}`;
+    const url = acceptUrl || `${serverUrl}/dashboard/organization/accept?token=${token}`;
     const mailOptions = {
     from: `"Radar Security" <${process.env.SMTP_FROM}>` , 
     to: email,

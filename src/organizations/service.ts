@@ -130,8 +130,8 @@ export class OrganizationService {
   ): Promise<boolean> {
     const updatedUserRole = await this.repo.updateMemberRole(
       tenantId,
-      userId,
       organizationId,
+       userId,
       newRole,
     );
     return updatedUserRole;

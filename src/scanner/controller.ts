@@ -83,6 +83,17 @@ export class ScanController {
             { status: 403 },
           );
         }
+        console.log("[CHECKING USER ROLE]",userOrg.granted_role)
+
+        if (userOrg.granted_role === "banned") {
+          return Response.json(
+            {
+              error: "Error de permisos",
+              message: "No tenés permiso para escanear esta organización.",
+            },
+            { status: 403 },
+          );
+        }
 
         targetOrgId = userOrg.organization_id;
       }

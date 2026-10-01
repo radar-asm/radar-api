@@ -1,12 +1,14 @@
 import { Router } from "../composition/router";
 import { scanController } from "../composition/container";
+import createRateLimiter from "../../middlewares/rateLimit";
 
 export function createScannerRouter(): Router {
   const router = new Router();
-
+  const rateLimit = createRateLimiter({ windowMs: 60_000, max: 5 });
   // ==========================================
   // 🔒 RUTAS SCANNER (Autenticado)
   // ==========================================
+  // El tercer argumento `true` indica que la ruta requiere autenticación.
 
   router.get(
     "/api/events",
@@ -16,7 +18,11 @@ export function createScannerRouter(): Router {
 
   router.post(
     "/api/scan",
-    async (req, context): Promise<Response> => scanController.startScan(req, context!),
+    async (req, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      return scanController.startScan(req, context!);
+    },
     true,
   );
 

@@ -196,6 +196,7 @@ export class OrganizationController {
 
       const { targetUserId, newRole } = parsed.data;
       console.log(`[USER ID]:${targetUserId},[NEW ROLE:]${newRole}`);
+      console.log(`[REQUIRED DATA TO UPDATE MEMBER:]`,{context,targetUserId,newRole})
       const updated = await this.service.updateMemberRole(
         context.tenantId,
         context.orgId,
@@ -203,7 +204,11 @@ export class OrganizationController {
         newRole,
       );
 
+      if (updated) {
+            console.log("[ UPDATED :]",updated)
       return Response.json({ body: updated }, { status: 200 });
+      }
+   return Response.json({ message:"Something went wrong" }, { status: 500 });
     } catch (e) {
       console.error("[OrganizationController.updateMember] Error:", e);
       return Response.json({ error: "Algo salió mal" }, { status: 500 });

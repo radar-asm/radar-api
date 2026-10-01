@@ -7,7 +7,6 @@ import type {
   ValidateOwnershipParams,
 } from "../types";
 import { type SQLiteOrganizationRepository } from "./repository";
-import { emailService } from "../../helpers/emailService";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
@@ -28,12 +27,6 @@ export class OrganizationService {
       return false;
     }
   }
-  async findOrCreateOrganization(domain: string): Promise<number> {
-    const normalizedDomain = normalizeOrgDomain(domain);
-    const res = await this.repo.findOrCreate(normalizedDomain || domain);
-    return res;
-  }
-
   private async validateDnsChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
       const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`;
@@ -57,7 +50,11 @@ export class OrganizationService {
       return false;
     }
   }
-
+  async findOrCreateOrganization(domain: string): Promise<number> {
+    const normalizedDomain = normalizeOrgDomain(domain);
+    const res = await this.repo.findOrCreate(normalizedDomain || domain);
+    return res;
+  }
   async findOrg(domain: string): Promise<OrganizationRow | null> {
     const normalizedDomain = normalizeOrgDomain(domain);
     const org: null | OrganizationRow = await this.repo.findByDomain(normalizedDomain || domain);
@@ -194,14 +191,6 @@ export class OrganizationService {
       invitedByUserId,
       expiresAt,
     );
-
-    // Send invitation email (best-effort)
-    try {
-      await emailService.sendInvitationEmail(email, token, undefined);
-    } catch (e) {
-      console.error("[OrganizationService.createInvitation] Email send failed", e);
-    }
-
     return { id: Number(id), token };
   }
 
@@ -261,12 +250,13 @@ export class OrganizationService {
     if (expiresAt && expiresAt < new Date())
       throw new InvalidStateError("La invitación ha expirado");
 
-    // Link tenant to organization
+    // Link tenant to organization pasando el invited_by
     await this.repo.linkTenant(
       invite.tenant_id,
       invite.organization_id,
       acceptingUserId,
       invite.role,
+      invite.invited_by, // 👈 AQUÍ RECUPERAMOS EL ID DEL INVITADOR
     );
 
     // Mark invitation accepted

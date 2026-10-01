@@ -38,7 +38,7 @@ export class EmailService {
     };
 
     try {
-  const  info=    await this.transporter.sendMail(mailOptions);
+  const  info= await this.transporter.sendMail(mailOptions);
   console.log("[SMTP SUCCESS] MessageID:", info.messageId, "Response:", info.response);
     } catch (error) {
       console.error("[EMAIL ERROR] Error al enviar correo de verificación:", error);
@@ -65,7 +65,7 @@ export class EmailService {
     };
 
     try {
-  const info=    await this.transporter.sendMail(mailOptions);
+  const info= await this.transporter.sendMail(mailOptions);
   console.log(info)
     } catch (error) {
       console.error("[EMAIL ERROR] Error al enviar correo de invitación:", error);

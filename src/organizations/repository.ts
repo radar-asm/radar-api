@@ -73,18 +73,25 @@ export class SQLiteOrganizationRepository {
   }
 
   // 1. Vincular un Tenant como dueño/miembro de una Organización
+  // 1. Vincular un Tenant como dueño/miembro de una Organización
   async linkTenant(
     tenantId: number,
     organizationId: number,
     userId: number,
     role: string = "internal_owner",
+    invitedByUserId?: number | null, // 👈 Parámetro opcional
   ): Promise<void> {
     const sql = `
-      INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(tenant_id,user_id, organization_id) DO UPDATE SET granted_role = excluded.granted_role
-    `;
-    this.db.prepare(sql).run(tenantId, organizationId, userId, role);
+    INSERT INTO tenant_organizations (
+      tenant_id, organization_id, user_id, granted_role, invited_by
+    )
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(tenant_id, user_id, organization_id) 
+    DO UPDATE SET 
+      granted_role = excluded.granted_role,
+      invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
+  `;
+    this.db.prepare(sql).run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
   }
 
   // 2. Marcar la organización como verificada
@@ -241,21 +248,5 @@ export class SQLiteOrganizationRepository {
     `;
     const result = this.db.prepare(insertSql).run(domain, domain);
     return Number(result.lastInsertRowid);
-  }
-
-  /**
-   * Vincula la organización con el tenant y usuario si no existe la relación
-   */
-  linkTenantOrganization(
-    tenantId: number,
-    orgId: number,
-    userId: number,
-    role: string = "external_auditor",
-  ): void {
-    const linkSql = `
-      INSERT OR IGNORE INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
-      VALUES (?, ?, ?, ?)
-    `;
-    this.db.prepare(linkSql).run(tenantId, orgId, userId, role);
   }
 }

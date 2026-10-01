@@ -65,7 +65,7 @@ export function createOrganizationRouter(): Router {
     true,
   );
 
-  // TAREA 2: Solo company_internal puede dar de alta / validar una Org
+  //  Solo company_internal puede dar de alta / validar una Org
   router.post(
     "/api/org/validation",
     async (req: Request, context): Promise<Response> => {
@@ -152,7 +152,7 @@ export function createOrganizationRouter(): Router {
     },
     true,
   );
-
+// revoco la invitacion enviada
   router.post(
     "/api/org/invite/revoke",
     async (req: Request, context): Promise<Response> => {
@@ -183,7 +183,7 @@ export function createOrganizationRouter(): Router {
     },
     true,
   );
-
+// rechaza invitacion
   router.post(
     "/api/org/invite/reject",
     async (req: Request, context): Promise<Response> => {

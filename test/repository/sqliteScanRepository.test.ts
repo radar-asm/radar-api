@@ -176,10 +176,11 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
       false,
     );
 
-    const target = db.prepare("SELECT analysis_phase, analysis_state, cdn FROM targets WHERE host = ?").get("app.example.com") as any;
+    const target = db.prepare("SELECT analysis_phase, analysis_state, analysis_confidence, cdn FROM targets WHERE host = ?").get("app.example.com") as any;
     const ports = db.prepare("SELECT port FROM ports WHERE target_id = (SELECT id FROM targets WHERE host = ?)").all("app.example.com") as Array<{ port: number }>;
     expect(target.analysis_phase).toBe(3);
     expect(target.analysis_state).toBe("complete");
+    expect(target.analysis_confidence).toBe("medium");
     expect(target.cdn).toBe(1);
     expect(ports.map((port) => port.port)).toEqual([443]);
   });

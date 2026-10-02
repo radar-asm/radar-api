@@ -10,6 +10,8 @@ import { OrganizationService } from "../organizations/service";
 import { ScanController } from "../scanner/controller";
 import { SQLiteScanRepository } from "../scanner/repository";
 import { ScanService } from "../scanner/service";
+import { HttpAttemptsService } from "../scanner/services/httpAttemptsService";
+import { ScanReportPdfService } from "../scanner/services/scanReportPdfService";
 import { SQLiteTenantRepository } from "../tenants/repository";
 import { UserController } from "../users/controller";
 import { SQLiteUserRepository } from "../users/repository";
@@ -30,7 +32,13 @@ export const scanRepository = new SQLiteScanRepository(db);
 export const deltaService = new DeltaEngineService(scanRepository, deltaRepository);
 export const deltaController = new DeltaController(deltaService);
 
-export const scanService = new ScanService(scanRepository);
+const httpAttemptsService = new HttpAttemptsService(scanRepository);
+const scanReportPdfService = new ScanReportPdfService();
+export const scanService = new ScanService(
+  scanRepository,
+  httpAttemptsService,
+  scanReportPdfService,
+);
 export const scanController = new ScanController(
   deltaService,
   scanService,

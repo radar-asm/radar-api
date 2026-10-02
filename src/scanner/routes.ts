@@ -5,6 +5,7 @@ import createRateLimiter from "../../middlewares/rateLimit";
 export function createScannerRouter(): Router {
   const router = new Router();
   const rateLimit = createRateLimiter({ windowMs: 60_000, max: 5 });
+  const reportRateLimit = createRateLimiter({ windowMs: 60_000, max: 3 });
   // ==========================================
   // 🔒 RUTAS SCANNER (Autenticado)
   // ==========================================
@@ -35,6 +36,17 @@ export function createScannerRouter(): Router {
   router.get(
     "/api/scan/host",
     async (req, context): Promise<Response> => scanController.getHostDetailById(req, context!),
+    true,
+  );
+
+  router.get(
+    "/api/scan/report",
+    async (req, context): Promise<Response> => {
+      const rl = reportRateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+      return scanController.getScanReport(req, context);
+    },
     true,
   );
 

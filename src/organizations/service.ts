@@ -70,7 +70,7 @@ export class OrganizationService {
    * - PARA QUÉ: Impide reclamar dominios ajenos y habilita el alcance organizacional del tenant.
    */
   async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
-    const { domain, tenantId, userId, method, demoBypass } = params;
+    const { domain, tenantId, userId, method } = params;
     try {
       // 1. Buscamos o creamos la organización
       const org = await this.repo.findByDomain(domain);
@@ -109,8 +109,8 @@ export class OrganizationService {
       }
 
       return false;
-    } catch (e) {
-      throw new Error("something went wrong");
+    } catch (error) {
+      throw new Error("something went wrong", { cause: error });
     }
   }
 
@@ -131,7 +131,7 @@ export class OrganizationService {
     const updatedUserRole = await this.repo.updateMemberRole(
       tenantId,
       organizationId,
-       userId,
+      userId,
       newRole,
     );
     return updatedUserRole;
@@ -287,8 +287,8 @@ export class OrganizationService {
 
   async findOrCreateUnverifiedOrg(
     domain: string,
-    tenantId: number,
-    userId: number,
+    _tenantId: number,
+    _userId: number,
   ): Promise<number> {
     const org = await this.repo.findByDomain(domain);
 

@@ -10,6 +10,7 @@ export class DatabaseMigrator {
     this.ensureScansHasUserId();
     this.ensureTargetAnalysisColumns();
     this.ensureInfrastructureEnrichmentColumns();
+    this.ensureHttpAttemptsTable();
     this.inspectAllTables();
   }
 
@@ -29,8 +30,18 @@ export class DatabaseMigrator {
 
   private inspectAllTables() {
     const tables = [
-      "tenants", "organizations", "tenant_organizations", "users", "scans",
-      "infrastructure", "whois_data", "targets", "ports", "http_stack", "scan_changes"
+      "tenants",
+      "organizations",
+      "tenant_organizations",
+      "users",
+      "scans",
+      "infrastructure",
+      "whois_data",
+      "targets",
+      "ports",
+      "http_stack",
+      "http_attempts",
+      "scan_changes",
     ];
 
     console.log("\n====== [ REPORTE DE INFRAESTRUCTURA FÍSICA ] ======");
@@ -47,6 +58,34 @@ export class DatabaseMigrator {
       }
     });
     console.log("\n==================================================\n");
+  }
+
+  private ensureHttpAttemptsTable(): void {
+    try {
+      this.db.transaction((): void => {
+        this.db.run(`
+          CREATE TABLE IF NOT EXISTS http_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target_id INTEGER NOT NULL,
+            ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+            kind TEXT NOT NULL CHECK (kind IN ('baseline', 'header_probe')),
+            method TEXT NOT NULL,
+            request_header TEXT,
+            status_code INTEGER,
+            size_bytes INTEGER CHECK (size_bytes IS NULL OR size_bytes >= 0),
+            size_complete INTEGER CHECK (size_complete IS NULL OR size_complete IN (0, 1)),
+            error TEXT,
+            attempted_at TEXT NOT NULL,
+            UNIQUE(target_id, ordinal),
+            FOREIGN KEY(target_id) REFERENCES targets(id) ON DELETE CASCADE
+          );
+          CREATE INDEX IF NOT EXISTS idx_http_attempts_target_id ON http_attempts(target_id);
+        `);
+      })();
+      console.log("[DB MIGRATION] Tabla 'http_attempts' verificada.");
+    } catch (error) {
+      console.error("[DB MIGRATION] No se pudo crear 'http_attempts':", error);
+    }
   }
 
   private ensureScansHasUserId() {

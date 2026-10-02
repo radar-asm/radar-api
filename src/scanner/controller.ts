@@ -83,7 +83,7 @@ export class ScanController {
             { status: 403 },
           );
         }
-        console.log("[CHECKING USER ROLE]",userOrg.granted_role)
+        console.log("[CHECKING USER ROLE]", userOrg.granted_role);
 
         if (userOrg.granted_role === "banned") {
           return Response.json(
@@ -250,6 +250,14 @@ export class ScanController {
         return new Response("Stale webhook ignored", { status: 200 });
       }
 
+      if (scoringTarget.analysis_phase === 3 || scoringTarget.analysis_state === "complete") {
+        await this.scanService.saveHttpAttempts(
+          payload.scanId,
+          scoringTarget.host,
+          scoringTarget.http_intel?.attempts || [],
+        );
+      }
+
       this.apiEvents.emit("radar_event", {
         ...enrichedResponse,
         analysisState: scoringTarget.analysis_state ?? "partial",
@@ -297,7 +305,7 @@ export class ScanController {
           existingConnections.forEach((prevController): void => {
             try {
               prevController.close();
-            } catch (_) {
+            } catch {
               // Ya estaba cerrado
             }
           });
@@ -395,6 +403,49 @@ export class ScanController {
     } catch (e) {
       console.error("[ScanController.getScanById] Error:", e);
       return new Response("Something went wrong", { status: 500 });
+    }
+  };
+
+  getScanReport = async (req: Request, context: AuthContext): Promise<Response> => {
+    if (!context?.tenantId || !context.userId) {
+      return Response.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    const rawScanId = new URL(req.url).searchParams.get("scanId");
+    const scanId = rawScanId ? Number(rawScanId) : NaN;
+    if (!Number.isSafeInteger(scanId) || scanId <= 0) {
+      return Response.json({ error: "scanId debe ser un entero positivo" }, { status: 400 });
+    }
+
+    try {
+      const result = await this.scanService.generateScanReport(
+        scanId,
+        context.tenantId,
+        context.userId,
+        context.tenant_type,
+      );
+      if (result.kind === "not_found") {
+        return Response.json({ error: "Scan no encontrado" }, { status: 404 });
+      }
+      if (result.kind === "forbidden") {
+        return Response.json(
+          { error: "Solo MSSP auditors o internal owners pueden exportar este informe" },
+          { status: 403 },
+        );
+      }
+
+      return new Response(Buffer.from(result.pdf), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${result.filename}"`,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    } catch (error) {
+      console.error("[ScanController.getScanReport] Error:", error);
+      return Response.json({ error: "No se pudo generar el informe" }, { status: 500 });
     }
   };
 }

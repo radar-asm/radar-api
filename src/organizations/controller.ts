@@ -23,7 +23,7 @@ export class OrganizationController {
         return Response.json({ error: "Not Found" }, { status: 404 });
       }
       return Response.json({ success: "ok", data: org });
-    } catch (e) {
+    } catch {
       return Response.json({ error: "something went wrong" }, { status: 500 });
     }
   }
@@ -196,7 +196,7 @@ export class OrganizationController {
 
       const { targetUserId, newRole } = parsed.data;
       console.log(`[USER ID]:${targetUserId},[NEW ROLE:]${newRole}`);
-      console.log(`[REQUIRED DATA TO UPDATE MEMBER:]`,{context,targetUserId,newRole})
+      console.log(`[REQUIRED DATA TO UPDATE MEMBER:]`, { context, targetUserId, newRole });
       const updated = await this.service.updateMemberRole(
         context.tenantId,
         context.orgId,
@@ -205,10 +205,10 @@ export class OrganizationController {
       );
 
       if (updated) {
-            console.log("[ UPDATED :]",updated)
-      return Response.json({ body: updated }, { status: 200 });
+        console.log("[ UPDATED :]", updated);
+        return Response.json({ body: updated }, { status: 200 });
       }
-   return Response.json({ message:"Something went wrong" }, { status: 500 });
+      return Response.json({ message: "Something went wrong" }, { status: 500 });
     } catch (e) {
       console.error("[OrganizationController.updateMember] Error:", e);
       return Response.json({ error: "Algo salió mal" }, { status: 500 });
@@ -424,15 +424,11 @@ export class OrganizationController {
     if (context.orgRole !== "internal_owner") {
       return Response.json({ error: "Forbidden" }, { status: 403 });
     }
-    const parsed=await req.json() as  {orgId:number,token:string,targetUserId:number}
-    console.log("PARSED",parsed)
+    const parsed = (await req.json()) as { orgId: number; token: string; targetUserId: number };
+    console.log("PARSED", parsed);
 
     try {
-      await this.service.revokeInvitationByToken(
-        parsed.token,
-        parsed.targetUserId,
-        context.orgId,
-      );
+      await this.service.revokeInvitationByToken(parsed.token, parsed.targetUserId, context.orgId);
       return Response.json({ message: "Invitación revocada" }, { status: 200 });
     } catch (e) {
       console.error("[OrganizationController.revokeInvite] Error:", e);

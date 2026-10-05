@@ -186,7 +186,8 @@ export class SQLiteScanRepository {
     const trustfulValue = isServerTrustful ? 1 : 0;
     const analysisPhase = target.analysis_phase ?? 2;
     const analysisState = target.analysis_state ?? "partial";
-    const analysisConfidence = analysisPhase >= 3 ? "medium" : (target.analysis_confidence ?? "low");
+    const analysisConfidence =
+      analysisPhase >= 3 ? "medium" : (target.analysis_confidence ?? "low");
     const evidenceJson = target.evidence ? JSON.stringify(target.evidence) : null;
     const whoisRaw = target.whois_raw || target.whois?.raw || null;
     const hasWhois = Boolean(

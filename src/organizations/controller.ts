@@ -29,11 +29,24 @@ export class OrganizationController {
   }
 
   async findOrgByDomain(domain: string): Promise<OrganizationRow | null> {
+    console.log("Por ir a buscar la organizacion");
     try {
+      console.log("DOMAIN:", domain);
       if (!domain) return null;
+
       const rootDomain = normalizeOrgDomain(domain);
-      if (!rootDomain) return null;
-      return await this.service.findOrg(rootDomain);
+      console.log("ROOT DOMAIN:", rootDomain);
+
+      const org = await this.service.findOrg(rootDomain);
+      console.log("SE ENCONTRO ORGANIZACION?", org);
+      if (!org) {
+        console.log("NO HAY ORGANIZACION, CREANDO ORGANIZACION");
+        const newOrg = await this.findOrgByDomainOrCreate(rootDomain);
+        console.log("RESULTADO DLE INTENTO DE CREAR ORGANIZACION", newOrg);
+        if (!newOrg) return null;
+        return await this.service.findOrg(rootDomain);
+      }
+      return org;
     } catch (e) {
       console.error("[findOrgByDomain Error]:", e);
       return null;

@@ -21,14 +21,14 @@ const PAGE_HEIGHT = 841.89;
 const MARGIN = 42;
 
 // --- PALETA RADAR ---
-const BG_DARK = rgb(0.08, 0.09, 0.11);       // #14171c - Header principal estilo Radar
-const CARD_BG = rgb(0.95, 0.96, 0.97);       // #f2f4f7 - Fondos para tarjetas KPI
-const ACCENT_ORANGE = rgb(1, 0.6, 0);        // #ff9900 - Naranja primario Radar
-const ACCENT_RED = rgb(0.93, 0.26, 0.26);     // #ef4444 - Alerta / High priority
-const TEXT_DARK = rgb(0.1, 0.12, 0.15);      // #1a1f26 - Texto principal
-const TEXT_MUTED = rgb(0.45, 0.5, 0.55);     // #73808c - Subtítulos / Muted
-const BAR_BG = rgb(0.88, 0.9, 0.92);         // Fondo de barras en los gráficos
-const LINE = rgb(0.85, 0.88, 0.9);           // Separadores lineales
+const BG_DARK = rgb(0.08, 0.09, 0.11); // #14171c - Header principal estilo Radar
+const CARD_BG = rgb(0.95, 0.96, 0.97); // #f2f4f7 - Fondos para tarjetas KPI
+const ACCENT_ORANGE = rgb(1, 0.6, 0); // #ff9900 - Naranja primario Radar
+const ACCENT_RED = rgb(0.93, 0.26, 0.26); // #ef4444 - Alerta / High priority
+const TEXT_DARK = rgb(0.1, 0.12, 0.15); // #1a1f26 - Texto principal
+const TEXT_MUTED = rgb(0.45, 0.5, 0.55); // #73808c - Subtítulos / Muted
+const BAR_BG = rgb(0.88, 0.9, 0.92); // Fondo de barras en los gráficos
+const LINE = rgb(0.85, 0.88, 0.9); // Separadores lineales
 const WHITE = rgb(1, 1, 1);
 
 function parseJson<T>(value: string, fallback: T): T {
@@ -138,7 +138,17 @@ function drawKeyValue(
   bold: PDFFont,
 ): number {
   drawText(page, label, MARGIN, y, bold, 8, TEXT_MUTED);
-  return drawWrapped(page, value || "No disponible en este scan", MARGIN + 120, y, PAGE_WIDTH - MARGIN - (MARGIN + 120), regular, 8.5) - 2;
+  return (
+    drawWrapped(
+      page,
+      value || "No disponible en este scan",
+      MARGIN + 120,
+      y,
+      PAGE_WIDTH - MARGIN - (MARGIN + 120),
+      regular,
+      8.5,
+    ) - 2
+  );
 }
 
 function drawBarChart(
@@ -209,10 +219,16 @@ function drawSummaryPage(
   bold: PDFFont,
 ): void {
   const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-  
+
   // Header oscuro al estilo Radar
-  page.drawRectangle({ x: 0, y: PAGE_HEIGHT - 120, width: PAGE_WIDTH, height: 120, color: BG_DARK });
-  
+  page.drawRectangle({
+    x: 0,
+    y: PAGE_HEIGHT - 120,
+    width: PAGE_WIDTH,
+    height: 120,
+    color: BG_DARK,
+  });
+
   page.drawText("RADAR | INFORME DE SUPERFICIE DE ATAQUE", {
     x: MARGIN,
     y: PAGE_HEIGHT - 40,
@@ -220,7 +236,7 @@ function drawSummaryPage(
     size: 9,
     color: ACCENT_ORANGE,
   });
-  
+
   page.drawText(fitText(data.scan.targetRoot, bold, 22, PAGE_WIDTH - 2 * MARGIN), {
     x: MARGIN,
     y: PAGE_HEIGHT - 72,
@@ -228,7 +244,7 @@ function drawSummaryPage(
     size: 22,
     color: WHITE,
   });
-  
+
   page.drawText(`Scan #${data.scan.id}   |   ESTADO: ${clean(data.scan.status).toUpperCase()}`, {
     x: MARGIN,
     y: PAGE_HEIGHT - 98,
@@ -273,7 +289,13 @@ function drawSummaryPage(
     const item = kpis[index]!;
     const x = MARGIN + index * (kpiWidth + kpiGap);
     page.drawRectangle({ x, y: y - 42, width: kpiWidth, height: 42, color: CARD_BG });
-    page.drawText(String(item.value), { x: x + 10, y: y - 20, font: bold, size: 15, color: TEXT_DARK });
+    page.drawText(String(item.value), {
+      x: x + 10,
+      y: y - 20,
+      font: bold,
+      size: 15,
+      color: TEXT_DARK,
+    });
     page.drawText(item.label, { x: x + 10, y: y - 34, font: regular, size: 7, color: TEXT_MUTED });
   }
   y -= 60;
@@ -307,9 +329,27 @@ function drawSummaryPage(
   if (topPorts.length === 0) topPorts.push({ label: "Sin puertos", value: 0 });
 
   const chartStartY = y;
-  const leftChartEndY = drawBarChart(page, "Estado de los hosts", statuses, MARGIN, chartStartY, 240, bold, regular);
-  const rightChartEndY = drawBarChart(page, "Puertos mas frecuentes", topPorts, MARGIN + 260, chartStartY, 240, bold, regular);
-  
+  const leftChartEndY = drawBarChart(
+    page,
+    "Estado de los hosts",
+    statuses,
+    MARGIN,
+    chartStartY,
+    240,
+    bold,
+    regular,
+  );
+  const rightChartEndY = drawBarChart(
+    page,
+    "Puertos mas frecuentes",
+    topPorts,
+    MARGIN + 260,
+    chartStartY,
+    240,
+    bold,
+    regular,
+  );
+
   // Asignar y al punto más bajo de ambos gráficos
   y = Math.min(leftChartEndY, rightChartEndY) - 15;
 
@@ -448,16 +488,35 @@ function drawTargetPage(
         )
         .join("; ")
     : "No hay puertos guardados.";
-  y = drawWrapped(page, `Puertos: ${portsText}`, MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8) - 4;
-  
+  y =
+    drawWrapped(page, `Puertos: ${portsText}`, MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8) - 4;
+
   const stackText = stack.length
-    ? stack.map((item): string => `${item.name}${item.version ? ` ${item.version}` : ""}`).join("; ")
+    ? stack
+        .map((item): string => `${item.name}${item.version ? ` ${item.version}` : ""}`)
+        .join("; ")
     : "No hay tecnologias guardadas.";
-  y = drawWrapped(page, `Tecnologias: ${stackText}`, MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8) - 8;
+  y =
+    drawWrapped(page, `Tecnologias: ${stackText}`, MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8) -
+    8;
 
   y = drawSectionTitle(page, "Infraestructura y WHOIS", y, bold);
-  y = drawKeyValue(page, "ASN / titular IP", [target.asn, target.asnOwner].filter(Boolean).join(" / ") || "No disponible", y, regular, bold);
-  y = drawKeyValue(page, "Pais / region IP", [target.country, target.region].filter(Boolean).join(" / ") || "No disponible", y, regular, bold);
+  y = drawKeyValue(
+    page,
+    "ASN / titular IP",
+    [target.asn, target.asnOwner].filter(Boolean).join(" / ") || "No disponible",
+    y,
+    regular,
+    bold,
+  );
+  y = drawKeyValue(
+    page,
+    "Pais / region IP",
+    [target.country, target.region].filter(Boolean).join(" / ") || "No disponible",
+    y,
+    regular,
+    bold,
+  );
   y = drawKeyValue(page, "Dominio WHOIS", target.rootDomain || "No disponible", y, regular, bold);
   y = drawKeyValue(page, "Registrador", target.registrar || "No disponible", y, regular, bold);
   y = drawKeyValue(
@@ -468,16 +527,37 @@ function drawTargetPage(
     regular,
     bold,
   );
-  
+
   const nameServers = target.nameServers
-    ? parseJson<string[]>(target.nameServers, target.nameServers.split(",")).map(clean).filter(Boolean)
+    ? parseJson<string[]>(target.nameServers, target.nameServers.split(","))
+        .map(clean)
+        .filter(Boolean)
     : [];
-  y = drawWrapped(page, `Name servers: ${nameServers.join(", ") || "No disponibles"}`, MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8) - 8;
+  y =
+    drawWrapped(
+      page,
+      `Name servers: ${nameServers.join(", ") || "No disponibles"}`,
+      MARGIN,
+      y,
+      PAGE_WIDTH - 2 * MARGIN,
+      regular,
+      8,
+    ) - 8;
 
   y = drawSectionTitle(page, "Intentos HTTP persistidos", y, bold);
   const attempts = parseAttempts(target);
   if (attempts.length === 0) {
-    y = drawWrapped(page, "No hay intentos HTTP reales persistidos para este host.", MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8, TEXT_MUTED) - 4;
+    y =
+      drawWrapped(
+        page,
+        "No hay intentos HTTP reales persistidos para este host.",
+        MARGIN,
+        y,
+        PAGE_WIDTH - 2 * MARGIN,
+        regular,
+        8,
+        TEXT_MUTED,
+      ) - 4;
   } else {
     for (const attempt of attempts) {
       const status = attempt.statusCode === null ? "sin respuesta" : `HTTP ${attempt.statusCode}`;
@@ -492,17 +572,42 @@ function drawTargetPage(
       });
       y -= 10;
       if (attempt.requestHeader) {
-        y = drawWrapped(page, `Header: ${attempt.requestHeader}`, MARGIN + 10, y, PAGE_WIDTH - 2 * MARGIN - 10, regular, 7, TEXT_MUTED) - 2;
+        y =
+          drawWrapped(
+            page,
+            `Header: ${attempt.requestHeader}`,
+            MARGIN + 10,
+            y,
+            PAGE_WIDTH - 2 * MARGIN - 10,
+            regular,
+            7,
+            TEXT_MUTED,
+          ) - 2;
       }
       if (attempt.error) {
-        y = drawWrapped(page, `Error: ${attempt.error}`, MARGIN + 10, y, PAGE_WIDTH - 2 * MARGIN - 10, regular, 7, ACCENT_RED) - 2;
+        y =
+          drawWrapped(
+            page,
+            `Error: ${attempt.error}`,
+            MARGIN + 10,
+            y,
+            PAGE_WIDTH - 2 * MARGIN - 10,
+            regular,
+            7,
+            ACCENT_RED,
+          ) - 2;
       }
     }
   }
 
   const evidence = parseEvidence(target.evidenceJson);
   const unavailable = [
-    `Evidencia: ${Object.entries(evidence).filter(([, v]): boolean => v === true).map(([k]): string => k).join(", ") || "ninguna"}.`,
+    `Evidencia: ${
+      Object.entries(evidence)
+        .filter(([, v]): boolean => v === true)
+        .map(([k]): string => k)
+        .join(", ") || "ninguna"
+    }.`,
     "Vulnerabilidades: no disponibles en la BD.",
     `Confianza: ${getTrustLabel(target.analysisPhase)}.`,
   ];
@@ -524,7 +629,7 @@ export class ScanReportPdfService {
 
     const regular = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    
+
     drawSummaryPage(doc, data, regular, bold);
     data.targets.forEach((target, index): void => {
       drawTargetPage(doc, target, index, data.targets.length, regular, bold);

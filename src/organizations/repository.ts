@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 
 export class SQLiteOrganizationRepository {
-  constructor(private db: Database) {}
+  constructor(private db: Database) { }
 
   async findByDomain(domain: string): Promise<OrganizationRow | null> {
     const sql = `
@@ -22,15 +22,20 @@ export class SQLiteOrganizationRepository {
     return result.lastInsertRowid;
   }
 
+  async createToken(domain: string): Promise<number> {
+    const uniqueToken = `radar-challenge-${crypto.randomUUID()}`;
+    const newId = await this.create(domain, domain, uniqueToken);
+    return Number(newId);
+  }
+
   async findOrCreate(domain: string): Promise<number> {
     const existing = (await this.findByDomain(domain)) as { id: number } | undefined;
     if (existing) {
       return existing.id;
     }
     // Si es nueva, usamos el nombre del dominio como nombre temporal de la orga
-    const uniqueToken = `radar-challenge-${crypto.randomUUID()}`;
-    const newId = await this.create(domain, domain, uniqueToken);
-    return Number(newId);
+    const newId = await this.createToken(domain)
+    return newId
   }
 
   async findUserOrganizationByDomain(
@@ -39,11 +44,11 @@ export class SQLiteOrganizationRepository {
     tenantId: number,
   ): Promise<
     | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
     | undefined
   > {
     const sql = `
@@ -62,11 +67,11 @@ export class SQLiteOrganizationRepository {
 
     const row = this.db.prepare(sql).get(domain, userId, tenantId) as
       | {
-          organization_id: number;
-          root_domain: string;
-          verified: number;
-          granted_role: string;
-        }
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
       | undefined;
 
     return row ?? undefined;

@@ -10,7 +10,7 @@ export class OrganizationController {
   constructor(
     private service: OrganizationService,
     private userService: UserService,
-  ) {}
+  ) { }
 
   async findOrg(req: Request): Promise<Response> {
     try {
@@ -46,7 +46,11 @@ export class OrganizationController {
         if (!newOrg) return null;
         return await this.service.findOrg(rootDomain);
       }
-      return org;
+      if (org.verified === 0 || !org.verification_token) {
+        const orgToken = await this.service.createOrgToken(rootDomain)
+        return org
+      }
+      return org
     } catch (e) {
       console.error("[findOrgByDomain Error]:", e);
       return null;
@@ -81,11 +85,11 @@ export class OrganizationController {
     tenantId: number,
   ): Promise<
     | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
     | null
     | undefined
   > {

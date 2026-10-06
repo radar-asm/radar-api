@@ -29,7 +29,7 @@ export class ScanService {
     scanId: number | bigint,
     target: AnalyzedTarget,
     analysis: { priority: number; appStatus: number; isServerTrustful: boolean },
-  ): Promise<boolean> {
+  ): Promise<number | false> {
     return this.scanRepository.saveUpdateByWebhook(
       scanId,
       target,

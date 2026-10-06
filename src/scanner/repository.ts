@@ -180,7 +180,7 @@ export class SQLiteScanRepository {
     priority: number,
     appStatus: number,
     isServerTrustful: boolean,
-  ): Promise<boolean> {
+  ): Promise<number | false> {
     const numericScanId = Number(scanId);
     const host = target.host;
     const trustfulValue = isServerTrustful ? 1 : 0;
@@ -376,7 +376,7 @@ export class SQLiteScanRepository {
 
     // Ejecuta de forma atómica todo el bloque en un único flush de disco
     transaction();
-    return true;
+    return targetId;
   }
 
   async saveHttpAttempts(

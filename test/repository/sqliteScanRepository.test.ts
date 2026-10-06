@@ -98,6 +98,26 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
     db.close();
   });
 
+  test("devuelve el ID persistido del objetivo y no el ID del escaneo", async () => {
+    const scanId = await repo.createScan(1, 100, "example.com");
+
+    await repo.saveUpdateByWebhook(scanId, { host: "first.example.com" } as any, 1, 200, true);
+    const targetId = await repo.saveUpdateByWebhook(
+      scanId,
+      { host: "second.example.com" } as any,
+      1,
+      200,
+      true,
+    );
+
+    const targetRow = db
+      .prepare("SELECT id FROM targets WHERE scan_id = ? AND host = ?")
+      .get(scanId, "second.example.com") as { id: number };
+
+    expect(targetId).toBe(targetRow.id);
+    expect(targetId).not.toBe(scanId);
+  });
+
   test("Debe neutralizar payloads SQLi en campos string al guardar webhook", async () => {
     const scanId = await repo.createScan(1, 100, "example.com");
 
@@ -119,16 +139,16 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
     };
 
     // No debe lanzar excepciones de sintaxis SQL
-    await expect(
-      repo.saveUpdateByWebhook(scanId, maliciousTarget, 1, 200, true)
-    ).resolves.toBe(true);
+    const targetId = await repo.saveUpdateByWebhook(scanId, maliciousTarget, 1, 200, true);
+    expect(targetId).toBeGreaterThan(0);
 
     // La tabla targets debe seguir existiendo intacta
     const count = db.prepare("SELECT COUNT(*) as c FROM targets").get() as { c: number };
     expect(count.c).toBe(1);
 
     // El payload debe haberse guardado como texto literal y no ejecutado
-    const targetRow = db.prepare("SELECT title, webserver FROM targets WHERE scan_id = ?").get(scanId) as any;
+    const targetRow = db.prepare("SELECT id, title, webserver FROM targets WHERE scan_id = ?").get(scanId) as any;
+    expect(targetId).toBe(targetRow.id);
     expect(targetRow.title).toBe(sqliPayload);
     expect(targetRow.webserver).toBe(sqliPayload);
   });
@@ -367,9 +387,8 @@ describe("Auditoría Anti-SQL Injection - Repositorios SQLite", () => {
     };
 
     // No debe explotar al ejecutar la inserción
-    await expect(
-      scanRepo.saveUpdateByWebhook(scanId, payloadInyeccion as any, 1, 200, true)
-    ).resolves.toBe(true);
+    const targetId = await scanRepo.saveUpdateByWebhook(scanId, payloadInyeccion as any, 1, 200, true);
+    expect(targetId).toBeGreaterThan(0);
 
     // Verificamos que la tabla 'targets' siga existiendo e intacta
     const targetsCount = db.prepare("SELECT COUNT(*) as total FROM targets").get() as { total: number };

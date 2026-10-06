@@ -260,6 +260,10 @@ export class ScanController {
 
       this.apiEvents.emit("radar_event", {
         ...enrichedResponse,
+        payload: {
+          ...enrichedResponse.payload,
+          id: savedResults,
+        },
         analysisState: scoringTarget.analysis_state ?? "partial",
         tenantId: numericTenantId,
         userId: ownerUserId,

@@ -237,10 +237,12 @@ export class SQLiteDeltaRepository {
       3: "TARGET_REMOVED",
     };
 
-    const changeTypes = rawChangeTypes.map((item: ChangeTypeItem) => ({
-      type: changeTypeMap[item.typeId] ?? `UNKNOWN_TYPE_${item.typeId}`,
-      totalChanges: item.totalChanges,
-    }));
+    const changeTypes = rawChangeTypes.map(
+      (item: ChangeTypeItem): { type: string; totalChanges: number } => ({
+        type: changeTypeMap[item.typeId] ?? `UNKNOWN_TYPE_${item.typeId}`,
+        totalChanges: item.totalChanges,
+      }),
+    );
 
     // Filtro estricto para remover nulos e ignorar cadenas vacías
     const sqlMostChangedFields = `

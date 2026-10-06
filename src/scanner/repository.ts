@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import type { ASNIntel, AnalyzedTarget } from "../types";
+import type { ASNIntel, AnalyzedTarget, BypassAttempt } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 type TargetBaseRow = {
   id: number;
@@ -71,6 +71,67 @@ export type FinalizationTarget = {
   infraCloud: boolean;
   infraProxy: boolean;
 };
+
+export type ScanReportData = {
+  scan: {
+    id: number;
+    tenantId: number;
+    organizationId: number | null;
+    tenantType: string;
+    targetRoot: string;
+    status: string;
+    createdAt: string;
+    internalOwnerAccess: number;
+    totalHosts: number;
+    reachableHosts: number;
+    phase3Hosts: number;
+    totalPorts: number;
+  };
+  targets: Array<{
+    id: number;
+    host: string;
+    ip: string | null;
+    url: string | null;
+    statusCode: number | null;
+    title: string | null;
+    webserver: string | null;
+    priority: number;
+    cdn: number;
+    scanStatus: string;
+    analysisPhase: number;
+    analysisState: string;
+    analysisConfidence: string;
+    evidenceJson: string | null;
+    hsts: number;
+    csp: number;
+    xfo: number;
+    nosniff: number;
+    rootDomain: string | null;
+    registrar: string | null;
+    whoisCreatedAt: string | null;
+    whoisExpiresAt: string | null;
+    nameServers: string | null;
+    asn: string | null;
+    asnOwner: string | null;
+    country: string | null;
+    region: string | null;
+    isCloud: number;
+    isProxy: number;
+    portsJson: string;
+    stackJson: string;
+    attemptsJson: string;
+  }>;
+  changes: Array<{
+    host: string;
+    changeType: number | null;
+    fieldChanged: string | null;
+    oldValue: string | null;
+    newValue: string | null;
+    createdAt: string;
+  }>;
+  totalChanges: number;
+};
+
 export class SQLiteScanRepository {
   constructor(private db: Database) {
     this.ensureAnalysisColumns();
@@ -125,7 +186,8 @@ export class SQLiteScanRepository {
     const trustfulValue = isServerTrustful ? 1 : 0;
     const analysisPhase = target.analysis_phase ?? 2;
     const analysisState = target.analysis_state ?? "partial";
-    const analysisConfidence = target.analysis_confidence ?? "low";
+    const analysisConfidence =
+      analysisPhase >= 3 ? "medium" : (target.analysis_confidence ?? "low");
     const evidenceJson = target.evidence ? JSON.stringify(target.evidence) : null;
     const whoisRaw = target.whois_raw || target.whois?.raw || null;
     const hasWhois = Boolean(
@@ -315,6 +377,179 @@ export class SQLiteScanRepository {
     // Ejecuta de forma atómica todo el bloque en un único flush de disco
     transaction();
     return true;
+  }
+
+  async saveHttpAttempts(
+    scanId: number | bigint,
+    host: string,
+    attempts: BypassAttempt[],
+  ): Promise<number> {
+    const numericScanId = Number(scanId);
+    const target = this.db
+      .prepare("SELECT id FROM targets WHERE scan_id = ? AND host = ? LIMIT 1")
+      .get(numericScanId, host) as { id: number } | undefined;
+    if (!target || !Array.isArray(attempts) || attempts.length === 0) return 0;
+
+    const insertAttempt = this.db.prepare(`
+      INSERT INTO http_attempts (
+        target_id, ordinal, kind, method, request_header, status_code,
+        size_bytes, size_complete, error, attempted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(target_id, ordinal) DO NOTHING
+    `);
+
+    const transaction = this.db.transaction((): number => {
+      let inserted = 0;
+      attempts.forEach((attempt, ordinal): void => {
+        if (!attempt || !attempt.method || attempt.method === "none") return;
+
+        const statusCode =
+          Number.isInteger(attempt.status) && attempt.status >= 100 && attempt.status <= 599
+            ? attempt.status
+            : null;
+        const sizeBytes =
+          Number.isFinite(attempt.size) && attempt.size >= 0 ? Math.floor(attempt.size) : null;
+        const result = insertAttempt.run(
+          target.id,
+          ordinal,
+          attempt.header === null ? "baseline" : "header_probe",
+          attempt.method,
+          attempt.header,
+          statusCode,
+          sizeBytes,
+          typeof attempt.size_complete === "boolean" ? Number(attempt.size_complete) : null,
+          attempt.error || null,
+          attempt.timestamp || new Date().toISOString(),
+        );
+        inserted += Number(result.changes);
+      });
+      return inserted;
+    });
+
+    return transaction();
+  }
+
+  async getScanReportData(
+    scanId: number,
+    tenantId: number,
+    userId: number,
+  ): Promise<ScanReportData | null> {
+    const scan = this.db
+      .prepare(
+        `
+        SELECT
+          s.id,
+          s.tenant_id as tenantId,
+          s.organization_id as organizationId,
+          tn.tenant_type as tenantType,
+          s.target_root as targetRoot,
+          s.status,
+          s.created_at as createdAt,
+          EXISTS (
+            SELECT 1
+            FROM tenant_organizations membership
+            WHERE membership.tenant_id = s.tenant_id
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = ?
+              AND membership.granted_role = 'internal_owner'
+          ) as internalOwnerAccess,
+          COUNT(DISTINCT t.id) as totalHosts,
+          COUNT(DISTINCT CASE WHEN t.status_code BETWEEN 100 AND 599 THEN t.id END) as reachableHosts,
+          COUNT(DISTINCT CASE WHEN t.analysis_phase >= 3 THEN t.id END) as phase3Hosts,
+          COALESCE((
+            SELECT COUNT(*)
+            FROM ports p
+            JOIN targets port_target ON port_target.id = p.target_id
+            WHERE port_target.scan_id = s.id
+          ), 0) as totalPorts
+        FROM scans s
+        JOIN tenants tn ON tn.id = s.tenant_id
+        LEFT JOIN targets t ON t.scan_id = s.id
+        WHERE s.id = ? AND s.tenant_id = ?
+        GROUP BY s.id
+      `,
+      )
+      .get(userId, scanId, tenantId) as ScanReportData["scan"] | undefined;
+
+    if (!scan) return null;
+
+    const targets = this.db
+      .prepare(
+        `
+        SELECT
+          t.id,
+          t.host,
+          t.ip,
+          t.url,
+          t.status_code as statusCode,
+          t.title,
+          t.webserver,
+          COALESCE(t.priority, 0) as priority,
+          COALESCE(t.cdn, 0) as cdn,
+          t.scan_status as scanStatus,
+          COALESCE(t.analysis_phase, 0) as analysisPhase,
+          COALESCE(t.analysis_state, 'unknown') as analysisState,
+          COALESCE(t.analysis_confidence, 'unknown') as analysisConfidence,
+          t.evidence_json as evidenceJson,
+          COALESCE(t.hsts, 0) as hsts,
+          COALESCE(t.csp, 0) as csp,
+          COALESCE(t.xfo, 0) as xfo,
+          COALESCE(t.nosniff, 0) as nosniff,
+          t.root_domain as rootDomain,
+          w.registrar,
+          w.creationDate as whoisCreatedAt,
+          w.expirationDate as whoisExpiresAt,
+          w.nameServers,
+          i.asn,
+          i.asn_owner as asnOwner,
+          i.country,
+          i.region,
+          COALESCE(i.isCloud, 0) as isCloud,
+          COALESCE(i.isProxy, 0) as isProxy,
+          COALESCE((
+            SELECT json_group_array(json_object(
+              'port', p.port, 'service', p.service, 'version', p.version,
+              'protocol', p.protocol, 'transport', p.transport
+            )) FROM ports p WHERE p.target_id = t.id
+          ), '[]') as portsJson,
+          COALESCE((
+            SELECT json_group_array(json_object('name', h.name, 'version', h.version))
+            FROM http_stack h WHERE h.target_id = t.id
+          ), '[]') as stackJson,
+          COALESCE((
+            SELECT json_group_array(json_object(
+              'ordinal', a.ordinal, 'kind', a.kind, 'method', a.method,
+              'requestHeader', a.request_header, 'statusCode', a.status_code,
+              'sizeBytes', a.size_bytes, 'sizeComplete', a.size_complete,
+              'error', a.error, 'attemptedAt', a.attempted_at
+            )) FROM http_attempts a WHERE a.target_id = t.id
+          ), '[]') as attemptsJson
+        FROM targets t
+        LEFT JOIN whois_data w ON w.root_domain = t.root_domain
+        LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
+        WHERE t.scan_id = ?
+        ORDER BY t.priority DESC, t.host ASC
+      `,
+      )
+      .all(scanId) as ScanReportData["targets"];
+
+    const totalChanges = this.db
+      .prepare("SELECT COUNT(*) as count FROM scan_changes WHERE scan_id = ?")
+      .get(scanId) as { count: number };
+    const changes = this.db
+      .prepare(
+        `
+        SELECT host, change_type as changeType, field_changed as fieldChanged,
+               old_value as oldValue, new_value as newValue, created_at as createdAt
+        FROM scan_changes
+        WHERE scan_id = ?
+        ORDER BY id DESC
+        LIMIT 100
+      `,
+      )
+      .all(scanId) as ScanReportData["changes"];
+
+    return { scan, targets, changes, totalChanges: totalChanges.count };
   }
 
   async findLastScanByTarget(
@@ -1024,7 +1259,7 @@ export class SQLiteScanRepository {
         | undefined;
       if (!row || typeof row.user_id !== "number") return null;
       return Number(row.user_id);
-    } catch (err) {
+    } catch {
       // Si la columna user_id no existe, devolvemos null y seguimos operando por tenant
       return null;
     }

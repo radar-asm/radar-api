@@ -6,7 +6,7 @@ export function createUserRouter(): Router {
 
   router.get(
     "/api/user",
-    async (req, context): Promise<Response> => userController.getUserById(req),
+    async (req, _context): Promise<Response> => userController.getUserById(req),
     true,
   );
   router.get(

@@ -38,7 +38,7 @@ export class DeltaController {
     }
   };
 
-  getDeltaGlobalAnalytics = async (req: Request): Promise<Response> => {
+  getDeltaGlobalAnalytics = async (_req: Request): Promise<Response> => {
     try {
       const delta = await this.deltaService.getDeltaGlobalAnalytics();
       return new Response(JSON.stringify({ success: true, data: delta }), {

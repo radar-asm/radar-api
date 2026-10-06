@@ -75,6 +75,20 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
         name TEXT,
         version TEXT
       );
+      CREATE TABLE http_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        target_id INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        method TEXT NOT NULL,
+        request_header TEXT,
+        status_code INTEGER,
+        size_bytes INTEGER,
+        size_complete INTEGER,
+        error TEXT,
+        attempted_at TEXT NOT NULL,
+        UNIQUE(target_id, ordinal)
+      );
     `);
 
     repo = new SQLiteScanRepository(db);
@@ -162,10 +176,11 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
       false,
     );
 
-    const target = db.prepare("SELECT analysis_phase, analysis_state, cdn FROM targets WHERE host = ?").get("app.example.com") as any;
+    const target = db.prepare("SELECT analysis_phase, analysis_state, analysis_confidence, cdn FROM targets WHERE host = ?").get("app.example.com") as any;
     const ports = db.prepare("SELECT port FROM ports WHERE target_id = (SELECT id FROM targets WHERE host = ?)").all("app.example.com") as Array<{ port: number }>;
     expect(target.analysis_phase).toBe(3);
     expect(target.analysis_state).toBe("complete");
+    expect(target.analysis_confidence).toBe("medium");
     expect(target.cdn).toBe(1);
     expect(ports.map((port) => port.port)).toEqual([443]);
   });
@@ -205,6 +220,35 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
     expect(infra.isCloud).toBe(1);
     expect(infra.isProxy).toBe(0);
     expect(infra.ip_api_enriched).toBe(1);
+  });
+
+  test("guarda intentos HTTP una sola vez por target y conserva su orden y medidas", async () => {
+    const scanId = await repo.createScan(1, 100, "example.com");
+    await repo.saveUpdateByWebhook(scanId, {
+      host: "app.example.com",
+      ip: "192.0.2.10",
+      status_code: 403,
+    } as any, 1, 403, true);
+
+    const attempts = [
+      { method: "GET", header: null, status: 403, size: 18, size_complete: true, timestamp: "2026-10-02T10:00:00.000Z" },
+      { method: "GET", header: "X-Forwarded-For: 127.0.0.1", status: 200, size: 256, size_complete: false, timestamp: "2026-10-02T10:00:01.000Z" },
+    ];
+
+    await expect(repo.saveHttpAttempts(scanId, "app.example.com", attempts as any)).resolves.toBe(2);
+    await expect(repo.saveHttpAttempts(scanId, "app.example.com", attempts as any)).resolves.toBe(0);
+
+    const rows = db.prepare(`
+      SELECT ordinal, kind, request_header, status_code, size_bytes, size_complete
+      FROM http_attempts
+      WHERE target_id = (SELECT id FROM targets WHERE scan_id = ? AND host = ?)
+      ORDER BY ordinal
+    `).all(scanId, "app.example.com") as Array<Record<string, unknown>>;
+
+    expect(rows).toEqual([
+      { ordinal: 0, kind: "baseline", request_header: null, status_code: 403, size_bytes: 18, size_complete: 1 },
+      { ordinal: 1, kind: "header_probe", request_header: "X-Forwarded-For: 127.0.0.1", status_code: 200, size_bytes: 256, size_complete: 0 },
+    ]);
   });
 
   test("guarda WHOIS parseado y raw asociado al dominio raíz", async () => {

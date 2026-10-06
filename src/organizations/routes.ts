@@ -152,7 +152,7 @@ export function createOrganizationRouter(): Router {
     },
     true,
   );
-// revoco la invitacion enviada
+  // revoco la invitacion enviada
   router.post(
     "/api/org/invite/revoke",
     async (req: Request, context): Promise<Response> => {
@@ -183,7 +183,7 @@ export function createOrganizationRouter(): Router {
     },
     true,
   );
-// rechaza invitacion
+  // rechaza invitacion
   router.post(
     "/api/org/invite/reject",
     async (req: Request, context): Promise<Response> => {

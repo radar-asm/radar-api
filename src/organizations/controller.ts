@@ -10,7 +10,7 @@ export class OrganizationController {
   constructor(
     private service: OrganizationService,
     private userService: UserService,
-  ) {}
+  ) { }
 
   async findOrg(req: Request): Promise<Response> {
     try {
@@ -23,17 +23,34 @@ export class OrganizationController {
         return Response.json({ error: "Not Found" }, { status: 404 });
       }
       return Response.json({ success: "ok", data: org });
-    } catch (e) {
+    } catch {
       return Response.json({ error: "something went wrong" }, { status: 500 });
     }
   }
 
   async findOrgByDomain(domain: string): Promise<OrganizationRow | null> {
+    console.log("Por ir a buscar la organizacion");
     try {
+      console.log("DOMAIN:", domain);
       if (!domain) return null;
+
       const rootDomain = normalizeOrgDomain(domain);
-      if (!rootDomain) return null;
-      return await this.service.findOrg(rootDomain);
+      console.log("ROOT DOMAIN:", rootDomain);
+
+      const org = await this.service.findOrg(rootDomain);
+      console.log("SE ENCONTRO ORGANIZACION?", org);
+      if (!org) {
+        console.log("NO HAY ORGANIZACION, CREANDO ORGANIZACION");
+        const newOrg = await this.findOrgByDomainOrCreate(rootDomain);
+        console.log("RESULTADO DLE INTENTO DE CREAR ORGANIZACION", newOrg);
+        if (!newOrg) return null;
+        return await this.service.findOrg(rootDomain);
+      }
+      if (org.verified === 0 || !org.verification_token) {
+        const orgToken = await this.service.createOrgToken(rootDomain)
+        return org
+      }
+      return org
     } catch (e) {
       console.error("[findOrgByDomain Error]:", e);
       return null;
@@ -68,11 +85,11 @@ export class OrganizationController {
     tenantId: number,
   ): Promise<
     | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
     | null
     | undefined
   > {
@@ -196,7 +213,7 @@ export class OrganizationController {
 
       const { targetUserId, newRole } = parsed.data;
       console.log(`[USER ID]:${targetUserId},[NEW ROLE:]${newRole}`);
-      console.log(`[REQUIRED DATA TO UPDATE MEMBER:]`,{context,targetUserId,newRole})
+      console.log(`[REQUIRED DATA TO UPDATE MEMBER:]`, { context, targetUserId, newRole });
       const updated = await this.service.updateMemberRole(
         context.tenantId,
         context.orgId,
@@ -205,10 +222,10 @@ export class OrganizationController {
       );
 
       if (updated) {
-            console.log("[ UPDATED :]",updated)
-      return Response.json({ body: updated }, { status: 200 });
+        console.log("[ UPDATED :]", updated);
+        return Response.json({ body: updated }, { status: 200 });
       }
-   return Response.json({ message:"Something went wrong" }, { status: 500 });
+      return Response.json({ message: "Something went wrong" }, { status: 500 });
     } catch (e) {
       console.error("[OrganizationController.updateMember] Error:", e);
       return Response.json({ error: "Algo salió mal" }, { status: 500 });
@@ -424,15 +441,11 @@ export class OrganizationController {
     if (context.orgRole !== "internal_owner") {
       return Response.json({ error: "Forbidden" }, { status: 403 });
     }
-    const parsed=await req.json() as  {orgId:number,token:string,targetUserId:number}
-    console.log("PARSED",parsed)
+    const parsed = (await req.json()) as { orgId: number; token: string; targetUserId: number };
+    console.log("PARSED", parsed);
 
     try {
-      await this.service.revokeInvitationByToken(
-        parsed.token,
-        parsed.targetUserId,
-        context.orgId,
-      );
+      await this.service.revokeInvitationByToken(parsed.token, parsed.targetUserId, context.orgId);
       return Response.json({ message: "Invitación revocada" }, { status: 200 });
     } catch (e) {
       console.error("[OrganizationController.revokeInvite] Error:", e);

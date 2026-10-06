@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 
 export class SQLiteOrganizationRepository {
-  constructor(private db: Database) {}
+  constructor(private db: Database) { }
 
   async findByDomain(domain: string): Promise<OrganizationRow | null> {
     const sql = `
@@ -22,15 +22,37 @@ export class SQLiteOrganizationRepository {
     return result.lastInsertRowid;
   }
 
+// En tu SQLiteOrganizationRepository
+async createToken(domain: string): Promise<string> {
+  const existing = await this.findByDomain(domain);
+  
+  if (existing) {
+    // Si ya existe, le asignamos/actualizamos el token si no tenía
+    const uniqueToken = existing.verification_token || `radar-challenge-${crypto.randomUUID()}`;
+    
+    const updateSql = `
+      UPDATE organizations 
+      SET verification_token = ? 
+      WHERE root_domain = ?
+    `;
+    this.db.prepare(updateSql).run(uniqueToken, domain);
+    return uniqueToken;
+  }
+
+  // Si no existe, la creamos normalmente
+  const uniqueToken = `radar-challenge-${crypto.randomUUID()}`;
+  await this.create(domain, domain, uniqueToken);
+  return uniqueToken;
+}
+
   async findOrCreate(domain: string): Promise<number> {
     const existing = (await this.findByDomain(domain)) as { id: number } | undefined;
     if (existing) {
       return existing.id;
     }
     // Si es nueva, usamos el nombre del dominio como nombre temporal de la orga
-    const uniqueToken = `radar-challenge-${crypto.randomUUID()}`;
-    const newId = await this.create(domain, domain, uniqueToken);
-    return Number(newId);
+    const newId = await this.createToken(domain)
+    return Number(newId)
   }
 
   async findUserOrganizationByDomain(
@@ -39,11 +61,11 @@ export class SQLiteOrganizationRepository {
     tenantId: number,
   ): Promise<
     | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
     | undefined
   > {
     const sql = `
@@ -62,11 +84,11 @@ export class SQLiteOrganizationRepository {
 
     const row = this.db.prepare(sql).get(domain, userId, tenantId) as
       | {
-          organization_id: number;
-          root_domain: string;
-          verified: number;
-          granted_role: string;
-        }
+        organization_id: number;
+        root_domain: string;
+        verified: number;
+        granted_role: string;
+      }
       | undefined;
 
     return row ?? undefined;

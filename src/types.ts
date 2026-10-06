@@ -8,6 +8,8 @@ export interface BypassAttempt {
   header: string | null;
   status: number;
   size: number;
+  size_complete?: boolean;
+  error?: string;
   timestamp: string;
 }
 

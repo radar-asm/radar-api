@@ -138,7 +138,7 @@ export class OrganizationService {
   }
   async createOrgToken(domain: string): Promise<number> {
     const token = await this.repo.createToken(domain)
-    return token
+    return Number(token)
   }
   /**
    * Agrega un usuario existente como miembro de una organización.

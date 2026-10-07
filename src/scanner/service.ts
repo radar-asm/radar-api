@@ -23,7 +23,7 @@ export class ScanService {
     private scanRepository: SQLiteScanRepository,
     private httpAttemptsService: HttpAttemptsService,
     private scanReportPdfService: ScanReportPdfService,
-  ) { }
+  ) {}
 
   async saveWebhookTarget(
     scanId: number | bigint,

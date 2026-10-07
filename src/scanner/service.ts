@@ -23,13 +23,13 @@ export class ScanService {
     private scanRepository: SQLiteScanRepository,
     private httpAttemptsService: HttpAttemptsService,
     private scanReportPdfService: ScanReportPdfService,
-  ) {}
+  ) { }
 
   async saveWebhookTarget(
     scanId: number | bigint,
     target: AnalyzedTarget,
     analysis: { priority: number; appStatus: number; isServerTrustful: boolean },
-  ): Promise<boolean> {
+  ): Promise<number | false> {
     return this.scanRepository.saveUpdateByWebhook(
       scanId,
       target,

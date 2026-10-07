@@ -180,7 +180,7 @@ export class SQLiteScanRepository {
     priority: number,
     appStatus: number,
     isServerTrustful: boolean,
-  ): Promise<boolean> {
+  ): Promise<number | false> {
     const numericScanId = Number(scanId);
     const host = target.host;
     const trustfulValue = isServerTrustful ? 1 : 0;
@@ -376,7 +376,7 @@ export class SQLiteScanRepository {
 
     // Ejecuta de forma atómica todo el bloque en un único flush de disco
     transaction();
-    return true;
+    return targetId;
   }
 
   async saveHttpAttempts(
@@ -728,8 +728,8 @@ export class SQLiteScanRepository {
     const previousScan = this.db
       .query(query)
       .get({ $target: target, $currentScanId: currentScanId, $tenantId: tenantId }) as {
-      id: number;
-    } | null;
+        id: number;
+      } | null;
 
     if (!previousScan) return 0;
 
@@ -948,12 +948,12 @@ export class SQLiteScanRepository {
     return this.db
       .query(query)
       .all({ $tenantId: tenantId, $targetRoot: targetRoot, $limit: limit }) as {
-      id: number;
-      createdAt: string;
-      added: number;
-      removed: number;
-      mutated: number;
-    }[];
+        id: number;
+        createdAt: string;
+        added: number;
+        removed: number;
+        mutated: number;
+      }[];
   }
 
   async getTargetBaseInfo(targetId: number, tenantId: number): Promise<TargetBaseInfo | null> {

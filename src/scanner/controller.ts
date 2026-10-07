@@ -16,7 +16,7 @@ export class ScanController {
     private apiEvents: EventEmitter,
     private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
     private orgController: OrganizationController,
-  ) {}
+  ) { }
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
@@ -260,6 +260,10 @@ export class ScanController {
 
       this.apiEvents.emit("radar_event", {
         ...enrichedResponse,
+        payload: {
+          ...enrichedResponse.payload,
+          id: savedResults,
+        },
         analysisState: scoringTarget.analysis_state ?? "partial",
         tenantId: numericTenantId,
         userId: ownerUserId,

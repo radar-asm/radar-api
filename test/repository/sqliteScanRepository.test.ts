@@ -207,6 +207,25 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
     expect(infra.ip_api_enriched).toBe(1);
   });
 
+  test("findTargetsMetadataByScanId devuelve el ASN asociado al IP del target", async (): Promise<void> => {
+    const scanId = await repo.createScan(1, 100, "example.com");
+    db.prepare("INSERT INTO targets (scan_id, host, ip) VALUES (?, ?, ?)").run(
+      scanId,
+      "app.example.com",
+      "203.0.113.10",
+    );
+    db.prepare("INSERT INTO infrastructure (scan_id, ip, asn) VALUES (?, ?, ?)").run(
+      scanId,
+      "203.0.113.10",
+      "AS63949",
+    );
+
+    const targets = await repo.findTargetsMetadataByScanId(scanId, 1);
+
+    expect(targets).toHaveLength(1);
+    expect(targets[0]?.asn).toBe("AS63949");
+  });
+
   test("guarda WHOIS parseado y raw asociado al dominio raíz", async () => {
     const scanId = await repo.createScan(1, 100, "nmap.org");
 

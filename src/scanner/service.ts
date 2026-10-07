@@ -57,6 +57,7 @@ export class ScanService {
         status: string;
         target: string;
         ip: string;
+        asn: string | null;
         priority: number;
         webserver: string;
         statusCode?: number; // 👈 Agregar el campo desde la DB
@@ -70,7 +71,7 @@ export class ScanService {
         evidenceJson: string | null;
         open_ports_raw: string;
         http_stack_raw: string;
-      }) => {
+      }): Partial<FrontendAnalyzedTarget> => {
         // Manejo de JSON.parse seguro por si vienen vacíos
         const openPorts = row.open_ports_raw ? JSON.parse(row.open_ports_raw) : [];
         const httpStack = row.http_stack_raw ? JSON.parse(row.http_stack_raw) : [];
@@ -83,6 +84,7 @@ export class ScanService {
           status: row.status ? row.status.toLowerCase() : "idle",
           host: row.target,
           ip: row.ip,
+          asn: row.asn,
           priority: row.priority,
           analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,
           analysis_state: row.analysisState as AnalysisState,
@@ -392,11 +394,19 @@ export class ScanService {
       whois: whois || null,
       whois_raw: whoisRaw,
       recentChanges: recentChanges || [],
-      sharedInfra: (sharedInfra || []).map((item: { host: string }) => ({
-        ...item,
-        relation: "same_ip" as const,
-        dataSource: "ip_proximity" as const,
-      })),
+      sharedInfra: (sharedInfra || []).map(
+        (item: {
+          host: string;
+        }): {
+          host: string;
+          relation: "same_ip";
+          dataSource: "ip_proximity";
+        } => ({
+          ...item,
+          relation: "same_ip",
+          dataSource: "ip_proximity",
+        }),
+      ),
       proximityNotice:
         "La infraestructura y los hosts relacionados se asocian por proximidad de IP; no implican que hayan sido escaneados como el host principal.",
     };
@@ -429,6 +439,7 @@ export class ScanService {
           status: (row.status as string) ? (row.status.toLowerCase() as string) : "idle",
           host: row.target as string,
           ip: row.ip as string,
+          asn: row.asn,
           url: (row.url as string) || (row.target as string),
           priority: row.priority as number,
           analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,

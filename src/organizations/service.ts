@@ -109,8 +109,8 @@ export class OrganizationService {
       }
 
       return false;
-    } catch (e) {
-      throw new Error("something went wrong");
+    } catch (error) {
+      throw new Error("something went wrong", { cause: error });
     }
   }
 
@@ -131,7 +131,7 @@ export class OrganizationService {
     const updatedUserRole = await this.repo.updateMemberRole(
       tenantId,
       organizationId,
-       userId,
+      userId,
       newRole,
     );
     return updatedUserRole;

@@ -83,7 +83,7 @@ export class ScanController {
             { status: 403 },
           );
         }
-        console.log("[CHECKING USER ROLE]",userOrg.granted_role)
+        console.log("[CHECKING USER ROLE]", userOrg.granted_role);
 
         if (userOrg.granted_role === "banned") {
           return Response.json(

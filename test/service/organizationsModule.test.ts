@@ -137,7 +137,10 @@ describe("OrganizationController Happy Path", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "Miembro agregado correctamente a la organización." });
+    expect(await response.json()).toEqual({
+      message: "Miembro agregado correctamente a la organización.",
+      data: true,
+    });
   });
 
   test("inviteMember returns 201 and attempts to send an invitation email", async () => {
@@ -159,7 +162,10 @@ describe("OrganizationController Happy Path", () => {
       );
 
       expect(response.status).toBe(201);
-      expect(await response.json()).toEqual({ message: "Invitación enviada." });
+      expect(await response.json()).toEqual({
+        message: "Invitación enviada.",
+        data: { id: 1, token: "invite-token-1" },
+      });
       expect(emailEvents).toHaveLength(1);
       expect(emailEvents[0].email).toBe("guest@example.com");
       expect(emailEvents[0].token).toBe("invite-token-1");
@@ -189,7 +195,7 @@ describe("OrganizationController Happy Path", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ message: "Invitación aceptada" });
+    expect(await response.json()).toEqual({ message: "Invitación aceptada", data: true });
   });
 
   test("rejectInvite returns 200 when invite rejection succeeds", async () => {

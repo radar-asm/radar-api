@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { OrganizationService } from "../../src/organizations/service";
-import { emailService } from '../../helpers/emailService';
 
 
 test("organization invitation happy path: create/list/reject/revoke/accept", async () => {
@@ -20,7 +19,6 @@ test("organization invitation happy path: create/list/reject/revoke/accept", asy
     created_at: string;
   }>,
   memberships: [] as Array<{ tenantId: number; organizationId: number; userId: number; role: string }>,
-  emails: [] as Array<{ email: string; token: string; acceptUrl: string | undefined }>,
 }
 
   const repo = {
@@ -86,20 +84,12 @@ test("organization invitation happy path: create/list/reject/revoke/accept", asy
     },
   } as any;
 
-  const originalSendEmail = emailService.sendInvitationEmail;
-  emailService.sendInvitationEmail = async (email, token, acceptUrl) => {
-    state.emails.push({ email, token, acceptUrl });
-  };
-
   const service = new OrganizationService(repo);
 
-  try {
     // 1. Owner creates the first invitation
     const createResult1 = await service.createInvitation(1, 10, "user_B@test.com", "viewer", 42);
     expect(createResult1.id).toBe(1);
     expect(createResult1.token).toBeDefined();
-    expect(state.emails).toHaveLength(1);
-    expect(state.emails[0].email).toBe("user_B@test.com");
 
     const pending1 = await service.listPendingInvitations(1, 10);
     expect(pending1).toHaveLength(1);
@@ -134,7 +124,4 @@ test("organization invitation happy path: create/list/reject/revoke/accept", asy
 
     const pendingAfterAccept = await service.listPendingInvitations(1, 10);
     expect(pendingAfterAccept).toHaveLength(0);
-  } finally {
-    emailService.sendInvitationEmail = originalSendEmail;
-  }
 });

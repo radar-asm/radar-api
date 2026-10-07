@@ -411,6 +411,7 @@ export class SQLiteScanRepository {
       scanId: number;
       target: string;
       ip: string;
+      asn: string | null;
       status: string;
       statusCode: number;
       url: string | null;
@@ -434,6 +435,7 @@ export class SQLiteScanRepository {
       t.scan_id as scanId, 
       t.host as target, 
       t.ip, 
+      i.asn as asn,
       COALESCE(t.status_code, 0) as statusCode,
       t.url as url,
       t.scan_status as status,
@@ -450,6 +452,7 @@ export class SQLiteScanRepository {
       COALESCE((SELECT json_group_array(json_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport, 'service', p.service, 'version', p.version)) FROM ports p WHERE p.target_id = t.id), '[]') as open_ports_raw,
       COALESCE((SELECT json_group_array(json_object('name', h.name, 'version', h.version)) FROM http_stack h WHERE h.target_id = t.id), '[]') as http_stack_raw
     FROM targets t
+    LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
     INNER JOIN scans s ON t.scan_id = s.id
     WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
   `;
@@ -459,6 +462,7 @@ export class SQLiteScanRepository {
       scanId: number;
       target: string;
       ip: string;
+      asn: string | null;
       statusCode: number;
       url: string | null;
       status: string;

@@ -1,6 +1,6 @@
 import { db } from "../infra/db";
 
-async function runSeed() {
+async function runSeed(): Promise<void> {
   console.log("🌱 Generando base de datos completa con Mocks (usando Bun Native APIs)...");
 
   // Native Bun hashing

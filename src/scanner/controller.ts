@@ -85,7 +85,7 @@ export class ScanController {
         }
         console.log("[CHECKING USER ROLE]", userOrg.granted_role);
 
-        if (userOrg.granted_role === "banned") {
+        if (userOrg.granted_role === "banned" || userOrg.granted_role === "viewer") {
           return Response.json(
             {
               error: "Error de permisos",

@@ -9,7 +9,7 @@ export class UserController {
   constructor(
     private userService: UserService,
     private emailService: EmailService,
-  ) {}
+  ) { }
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
@@ -49,10 +49,10 @@ export class UserController {
     }
     const userExists = await this.userService.findUserByEmail(cleanEmail);
     if (userExists) {
-      return Response.json({ error: "El email ya está registrado" }, { status: 400 });
+      return Response.json({ error: "Algo salio mal durante el registro" }, { status: 400 });
     }
 
-    const tenantName = body.companyName || `${domainRoot} Workspace`;
+    const tenantName = `${domainRoot} Workspace`;
 
     try {
       const result = await this.userService.registerUser({

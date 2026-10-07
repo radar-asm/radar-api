@@ -8,7 +8,7 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
 
   beforeEach(() => {
     db = new Database(":memory:");
-    
+
     // Schema mínimo para testing
     db.run(`
       CREATE TABLE scans (
@@ -74,6 +74,20 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
         target_id INTEGER,
         name TEXT,
         version TEXT
+      );
+      CREATE TABLE http_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        target_id INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        method TEXT NOT NULL,
+        request_header TEXT,
+        status_code INTEGER,
+        size_bytes INTEGER,
+        size_complete INTEGER,
+        error TEXT,
+        attempted_at TEXT NOT NULL,
+        UNIQUE(target_id, ordinal)
       );
     `);
 
@@ -162,10 +176,11 @@ describe("SQLiteScanRepository - SQL Injection & Data Sanitization Audit", () =>
       false,
     );
 
-    const target = db.prepare("SELECT analysis_phase, analysis_state, cdn FROM targets WHERE host = ?").get("app.example.com") as any;
+    const target = db.prepare("SELECT analysis_phase, analysis_state, analysis_confidence, cdn FROM targets WHERE host = ?").get("app.example.com") as any;
     const ports = db.prepare("SELECT port FROM ports WHERE target_id = (SELECT id FROM targets WHERE host = ?)").all("app.example.com") as Array<{ port: number }>;
     expect(target.analysis_phase).toBe(3);
     expect(target.analysis_state).toBe("complete");
+    expect(target.analysis_confidence).toBe("medium");
     expect(target.cdn).toBe(1);
     expect(ports.map((port) => port.port)).toEqual([443]);
   });

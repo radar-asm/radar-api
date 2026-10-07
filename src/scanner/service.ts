@@ -3,6 +3,8 @@ import { type FinalizationTarget, type SQLiteScanRepository } from "./repository
 import { SENSORS } from "../const";
 import { calculatePriority } from "./services/calculatePriority";
 import { refineInfraExposure } from "./services/refineExposure";
+import { HttpAttemptsService } from "./services/httpAttemptsService";
+import { ScanReportPdfService } from "./services/scanReportPdfService";
 import type {
   ASNIntel,
   AnalyzedTarget,
@@ -17,7 +19,11 @@ import type {
 } from "../types";
 
 export class ScanService {
-  constructor(private scanRepository: SQLiteScanRepository) {}
+  constructor(
+    private scanRepository: SQLiteScanRepository,
+    private httpAttemptsService: HttpAttemptsService,
+    private scanReportPdfService: ScanReportPdfService,
+  ) { }
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -31,6 +37,42 @@ export class ScanService {
       analysis.appStatus,
       analysis.isServerTrustful,
     );
+  }
+
+  async saveHttpAttempts(
+    scanId: number | bigint,
+    host: string,
+    attempts: AnalyzedTarget["http_intel"]["attempts"],
+  ): Promise<number> {
+    return this.httpAttemptsService.saveForTarget(scanId, host, attempts);
+  }
+
+  async generateScanReport(
+    scanId: number,
+    tenantId: number,
+    userId: number,
+    actorTenantType: string,
+  ): Promise<
+    | { kind: "ok"; pdf: Uint8Array; filename: string }
+    | { kind: "not_found" }
+    | { kind: "forbidden" }
+  > {
+    const report = await this.scanRepository.getScanReportData(scanId, tenantId, userId);
+    if (!report) return { kind: "not_found" };
+
+    const isMsspAuditor =
+      actorTenantType === "mssp_auditor" && report.scan.tenantType === "mssp_auditor";
+    const isInternalOwner =
+      actorTenantType === "company_internal" &&
+      report.scan.tenantType === "company_internal" &&
+      report.scan.internalOwnerAccess === 1;
+    if (!isMsspAuditor && !isInternalOwner) return { kind: "forbidden" };
+
+    const pdf = await this.scanReportPdfService.generate(report);
+    const safeRoot = report.scan.targetRoot
+      .replace(/[^a-zA-Z0-9.-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return { kind: "ok", pdf, filename: `radar-report-${safeRoot || `scan-${scanId}`}.pdf` };
   }
 
   async getLatestScanDashboard(
@@ -403,8 +445,8 @@ export class ScanService {
           dataSource: "ip_proximity";
         } => ({
           ...item,
-          relation: "same_ip",
-          dataSource: "ip_proximity",
+          relation: "same_ip" as const,
+          dataSource: "ip_proximity" as const,
         }),
       ),
       proximityNotice:

@@ -68,15 +68,12 @@ async function runSeed(): Promise<void> {
   ).run();
 
   // 3. USUARIOS (Todos 'active' y contraseñas procesadas con Bun.password)
-  const userAdmin = db
-    .prepare(
-      `
+  db.prepare(
+    `
     INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'admin@platform.com', ?, 'platform_admin', 'active') 
-    RETURNING id
+    VALUES (?, 'admin@platform.com', ?, 'platform_admin', 'active')
   `,
-    )
-    .get(tenantCompany.id, passwordHash) as { id: number };
+  ).run(tenantCompany.id, passwordHash);
 
   const userOwner = db
     .prepare(
@@ -98,15 +95,12 @@ async function runSeed(): Promise<void> {
     )
     .get(tenantCompany.id, passwordHash) as { id: number };
 
-  const userMSSPAlone = db
-    .prepare(
-      `
+  db.prepare(
+    `
     INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'auditor-alone@mssp.com', ?, 'user', 'active') 
-    RETURNING id
+    VALUES (?, 'auditor-alone@mssp.com', ?, 'user', 'active')
   `,
-    )
-    .get(tenantMSSP.id, passwordHash) as { id: number };
+  ).run(tenantMSSP.id, passwordHash);
 
   const userMSSPGuest = db
     .prepare(

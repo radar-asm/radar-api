@@ -11,7 +11,7 @@ import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
 export class OrganizationService {
-  constructor(private repo: SQLiteOrganizationRepository) {}
+  constructor(private repo: SQLiteOrganizationRepository) { }
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -70,7 +70,7 @@ export class OrganizationService {
    * - PARA QUÉ: Impide reclamar dominios ajenos y habilita el alcance organizacional del tenant.
    */
   async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
-    const { domain, tenantId, userId, method, demoBypass } = params;
+    const { domain, tenantId, userId, method } = params;
     try {
       // 1. Buscamos o creamos la organización
       const org = await this.repo.findByDomain(domain);
@@ -135,6 +135,10 @@ export class OrganizationService {
       newRole,
     );
     return updatedUserRole;
+  }
+  async createOrgToken(domain: string): Promise<number> {
+    const token = await this.repo.createToken(domain)
+    return Number(token)
   }
   /**
    * Agrega un usuario existente como miembro de una organización.
@@ -270,11 +274,11 @@ export class OrganizationService {
     tenantId: number,
   ): Promise<
     | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
     | undefined
   > {
     const isUserFoundedInOrganization = await this.repo.findUserOrganizationByDomain(
@@ -287,8 +291,8 @@ export class OrganizationService {
 
   async findOrCreateUnverifiedOrg(
     domain: string,
-    tenantId: number,
-    userId: number,
+    _tenantId: number,
+    _userId: number,
   ): Promise<number> {
     const org = await this.repo.findByDomain(domain);
 

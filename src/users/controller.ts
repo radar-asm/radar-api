@@ -9,7 +9,7 @@ export class UserController {
   constructor(
     private userService: UserService,
     private emailService: EmailService,
-  ) { }
+  ) {}
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {

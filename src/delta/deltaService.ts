@@ -19,8 +19,8 @@ export class DeltaEngineService {
   // disparado por el webhook para trackear cambios
   async computeDelta(currentScanId: number): Promise<void> {
     const scanInfo = this.scanRepository["db"]
-      .query(`SELECT target_root FROM scans WHERE id = ?`)
-      .get(currentScanId) as { target_root: string } | null;
+      .query(`SELECT target_root, tenant_id FROM scans WHERE id = ?`)
+      .get(currentScanId) as { target_root: string; tenant_id: number } | null;
 
     if (!scanInfo || !scanInfo.target_root) {
       console.error(
@@ -41,9 +41,16 @@ export class DeltaEngineService {
 
     const prevScan = this.scanRepository["db"]
       .query(
-        `SELECT id FROM scans WHERE target_root = $target AND id < $currentId ORDER BY created_at DESC LIMIT 1`,
+        `SELECT id FROM scans
+         WHERE target_root = $target AND tenant_id = $tenantId
+           AND id < $currentId AND status = 'completed'
+         ORDER BY created_at DESC LIMIT 1`,
       )
-      .get({ $target: targetRoot, $currentId: currentScanId }) as { id: number } | null;
+      .get({
+        $target: targetRoot,
+        $tenantId: scanInfo.tenant_id,
+        $currentId: currentScanId,
+      }) as { id: number } | null;
 
     // Si no hay escaneo anterior, todo el universo actual es ADDED (1)
     if (!prevScan) {
@@ -87,9 +94,8 @@ export class DeltaEngineService {
 
     const tx = this.scanRepository["db"].transaction((): void => {
       // ANALISIS: Altas y Mutaciones
-      const emptyTarget: Record<string, unknown> = {};
       for (const [host, currentTarget] of currentMap.entries()) {
-        const prevTarget = prevMap.get(host) || emptyTarget;
+        const prevTarget = prevMap.get(host);
 
         // CASO A: El host no existía en absoluto -> HOST_ADDED (1)
         if (!prevTarget) {

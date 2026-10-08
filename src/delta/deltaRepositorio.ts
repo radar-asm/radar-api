@@ -57,7 +57,7 @@ export class SQLiteDeltaRepository {
   private lastFetchTime: number = 0;
   private readonly cacheTTLMs: number = 10 * 60 * 1000; // 10 minutos
 
-  constructor(private db: Database) { }
+  constructor(private db: Database) {}
 
   private readonly LATEST_TARGETS_CTE = `
     WITH latest_targets AS (
@@ -233,8 +233,8 @@ export class SQLiteDeltaRepository {
     // Mapeo de Enums numéricos a strings semánticos
     const changeTypeMap: Record<number, string> = {
       1: "TARGET_ADDED",
-      2: "TARGET_MODIFIED",
-      3: "TARGET_REMOVED",
+      2: "TARGET_REMOVED",
+      3: "TARGET_MODIFIED",
     };
 
     const changeTypes = rawChangeTypes.map(

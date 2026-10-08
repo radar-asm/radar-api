@@ -72,6 +72,7 @@ export class SQLiteTenantRepository {
     }
   }
 
+  // sin usar
   async getMonthlyScanCount(tenantId: number): Promise<number> {
     try {
       const sql = `

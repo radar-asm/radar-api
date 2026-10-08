@@ -23,7 +23,7 @@ export class ScanService {
     private scanRepository: SQLiteScanRepository,
     private httpAttemptsService: HttpAttemptsService,
     private scanReportPdfService: ScanReportPdfService,
-  ) { }
+  ) {}
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -170,46 +170,46 @@ export class ScanService {
     };
   }
 
-  executeDockerScan(
-    target: string,
-    tenantId: number,
-    organizationId: number,
-    network: string,
-    scanId: number,
-    isOsintMode: boolean,
-  ): string {
-    const cleanTarget = target.trim().toLowerCase();
-    const webhookUrl = `http://radar-api:8080/api/webhook?tenant_id=${tenantId}&org_id=${organizationId}`;
+  // executeDockerScan(
+  //   target: string,
+  //   tenantId: number,
+  //   organizationId: number,
+  //   network: string,
+  //   scanId: number,
+  //   isOsintMode: boolean,
+  // ): string {
+  //   const cleanTarget = target.trim().toLowerCase();
+  //   const webhookUrl = `http://radar-api:8080/api/webhook?tenant_id=${tenantId}&org_id=${organizationId}`;
 
-    const dockerArgs = [
-      "run",
-      "--rm",
-      "--network",
-      network,
-      "-e",
-      `WEBHOOK_URL=${webhookUrl}`,
-      "-e",
-      `NODE_ENV=dev`,
-      "-e",
-      `SCAN_ID=${scanId}`,
-      "-e",
-      "IS_DOCKER=false",
-      "-e",
-      `IS_OSINT=${isOsintMode}`,
-      "--entrypoint",
-      "bun",
-      "chmod351/radar:latest",
-      "run",
-      "src/app/use-cases/index.ts",
-      cleanTarget,
-    ];
+  //   const dockerArgs = [
+  //     "run",
+  //     "--rm",
+  //     "--network",
+  //     network,
+  //     "-e",
+  //     `WEBHOOK_URL=${webhookUrl}`,
+  //     "-e",
+  //     `NODE_ENV=dev`,
+  //     "-e",
+  //     `SCAN_ID=${scanId}`,
+  //     "-e",
+  //     "IS_DOCKER=false",
+  //     "-e",
+  //     `IS_OSINT=${isOsintMode}`,
+  //     "--entrypoint",
+  //     "bun",
+  //     "chmod351/radar:latest",
+  //     "run",
+  //     "src/app/use-cases/index.ts",
+  //     cleanTarget,
+  //   ];
 
-    const child = spawn("docker", dockerArgs, { stdio: "inherit" });
+  //   const child = spawn("docker", dockerArgs, { stdio: "inherit" });
 
-    child.on("error", (err): void => console.error(`[SISTEMA OPERATIVO ERROR]:`, err.message));
+  //   child.on("error", (err): void => console.error(`[SISTEMA OPERATIVO ERROR]:`, err.message));
 
-    return `docker ${dockerArgs.join(" ")}`;
-  }
+  //   return `docker ${dockerArgs.join(" ")}`;
+  // }
 
   async getExtendedIpInfo(ip: string): Promise<ASNIntel> {
     const api = `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,country,query}`;

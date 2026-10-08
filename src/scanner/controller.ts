@@ -16,7 +16,7 @@ export class ScanController {
     private apiEvents: EventEmitter,
     private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
     private orgController: OrganizationController,
-  ) { }
+  ) {}
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {

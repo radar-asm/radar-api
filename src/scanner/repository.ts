@@ -123,7 +123,7 @@ export type ScanReportData = {
   }>;
   changes: Array<{
     host: string;
-    changeType: number | null;
+    changeType: 1 | 2 | 3 | null;
     fieldChanged: string | null;
     oldValue: string | null;
     newValue: string | null;
@@ -579,63 +579,63 @@ export class SQLiteScanRepository {
     } | null;
   }
 
-  async findTargetsByScanId(
-    scanId: number,
-    tenantId: number,
-  ): Promise<
-    {
-      targetId: number;
-      scanId: number;
-      status: string;
-      host: string;
-      ip: string;
-      priority: number;
-      webserver: string;
-      statusCode: number;
-      cdn: number;
-      hsts: number;
-      csp: number;
-      xfo: number;
-      nosniff: number;
-    }[]
-  > {
-    const sql = `
-      SELECT 
-        t.id as targetId,
-        t.scan_id as scanId,
-        t.scan_status as status,
-        t.host, t.ip, t.priority, t.webserver,
-        t.status_code as statusCode, t.cdn, t.hsts, t.csp, t.xfo, t.nosniff,
-        COALESCE(t.analysis_phase, 0) as analysisPhase,
-        COALESCE(t.analysis_state, 'partial') as analysisState,
-        COALESCE(t.analysis_confidence, 'low') as analysisConfidence,
-        t.evidence_json as evidenceJson
-      FROM targets t
-      INNER JOIN scans s ON t.scan_id = s.id
-      WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
-      ORDER BY t.priority DESC, t.host ASC;
-    `;
+  // async findTargetsByScanId(
+  //   scanId: number,
+  //   tenantId: number,
+  // ): Promise<
+  //   {
+  //     targetId: number;
+  //     scanId: number;
+  //     status: string;
+  //     host: string;
+  //     ip: string;
+  //     priority: number;
+  //     webserver: string;
+  //     statusCode: number;
+  //     cdn: number;
+  //     hsts: number;
+  //     csp: number;
+  //     xfo: number;
+  //     nosniff: number;
+  //   }[]
+  // > {
+  //   const sql = `
+  //     SELECT
+  //       t.id as targetId,
+  //       t.scan_id as scanId,
+  //       t.scan_status as status,
+  //       t.host, t.ip, t.priority, t.webserver,
+  //       t.status_code as statusCode, t.cdn, t.hsts, t.csp, t.xfo, t.nosniff,
+  //       COALESCE(t.analysis_phase, 0) as analysisPhase,
+  //       COALESCE(t.analysis_state, 'partial') as analysisState,
+  //       COALESCE(t.analysis_confidence, 'low') as analysisConfidence,
+  //       t.evidence_json as evidenceJson
+  //     FROM targets t
+  //     INNER JOIN scans s ON t.scan_id = s.id
+  //     WHERE t.scan_id = $scanId AND s.tenant_id = $tenantId
+  //     ORDER BY t.priority DESC, t.host ASC;
+  //   `;
 
-    return this.db.query(sql).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
-      targetId: number;
-      scanId: number;
-      status: string;
-      host: string;
-      ip: string;
-      priority: number;
-      webserver: string;
-      statusCode: number;
-      cdn: number;
-      hsts: number;
-      csp: number;
-      xfo: number;
-      nosniff: number;
-      analysisPhase: number;
-      analysisState: string;
-      analysisConfidence: string;
-      evidenceJson: string | null;
-    }>;
-  }
+  //   return this.db.query(sql).all({ $scanId: scanId, $tenantId: tenantId }) as Array<{
+  //     targetId: number;
+  //     scanId: number;
+  //     status: string;
+  //     host: string;
+  //     ip: string;
+  //     priority: number;
+  //     webserver: string;
+  //     statusCode: number;
+  //     cdn: number;
+  //     hsts: number;
+  //     csp: number;
+  //     xfo: number;
+  //     nosniff: number;
+  //     analysisPhase: number;
+  //     analysisState: string;
+  //     analysisConfidence: string;
+  //     evidenceJson: string | null;
+  //   }>;
+  // }
 
   async findTargetsMetadataByScanId(
     scanId: number,
@@ -728,8 +728,8 @@ export class SQLiteScanRepository {
     const previousScan = this.db
       .query(query)
       .get({ $target: target, $currentScanId: currentScanId, $tenantId: tenantId }) as {
-        id: number;
-      } | null;
+      id: number;
+    } | null;
 
     if (!previousScan) return 0;
 
@@ -876,53 +876,53 @@ export class SQLiteScanRepository {
     }
   }
 
-  async saveChangeLog(
-    scanId: number,
-    host: string,
-    changeType: "ADDED" | "REMOVED" | "MUTATION",
-    field: string | null,
-    oldVal: string | null,
-    newVal: string | null,
-  ): Promise<void> {
-    const typeMap = { ADDED: 1, REMOVED: 2, MUTATION: 3 };
-    const numericType = typeMap[changeType] || 1;
+  // async saveChangeLog(
+  //   scanId: number,
+  //   host: string,
+  //   changeType: "ADDED" | "REMOVED" | "MUTATION",
+  //   field: string | null,
+  //   oldVal: string | null,
+  //   newVal: string | null,
+  // ): Promise<void> {
+  //   const typeMap = { ADDED: 1, REMOVED: 2, MUTATION: 3 };
+  //   const numericType = typeMap[changeType] || 1;
 
-    const sql = `
-      INSERT INTO scan_changes (scan_id, host, change_type, field_changed, old_value, new_value)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `;
-    this.db.prepare(sql).run(scanId, host, numericType, field, oldVal, newVal);
-  }
+  //   const sql = `
+  //     INSERT INTO scan_changes (scan_id, host, change_type, field_changed, old_value, new_value)
+  //     VALUES (?, ?, ?, ?, ?, ?)
+  //   `;
+  //   this.db.prepare(sql).run(scanId, host, numericType, field, oldVal, newVal);
+  // }
 
-  async getChangesByScanId(
-    scanId: number,
-    tenantId: number,
-  ): Promise<
-    {
-      host: string;
-      changeType: number;
-      field: string | null;
-      oldValue: string | null;
-      newValue: string | null;
-      createdAt: string;
-    }[]
-  > {
-    const query = `
-        SELECT sc.host, sc.change_type as changeType, sc.field_changed as field, sc.old_value as oldValue, sc.new_value as newValue, sc.created_at as createdAt
-        FROM scan_changes sc
-        INNER JOIN scans s ON sc.scan_id = s.id
-        WHERE sc.scan_id = ? AND s.tenant_id = ?
-        ORDER BY sc.id ASC
-    `;
-    return this.db.prepare(query).all(scanId, tenantId) as Array<{
-      host: string;
-      changeType: number;
-      field: string | null;
-      oldValue: string | null;
-      newValue: string | null;
-      createdAt: string;
-    }>;
-  }
+  // async getChangesByScanId(
+  //   scanId: number,
+  //   tenantId: number,
+  // ): Promise<
+  //   {
+  //     host: string;
+  //     changeType: 1|2|3;
+  //     field: string | null;
+  //     oldValue: string | null;
+  //     newValue: string | null;
+  //     createdAt: string;
+  //   }[]
+  // > {
+  //   const query = `
+  //       SELECT sc.host, sc.change_type as changeType, sc.field_changed as field, sc.old_value as oldValue, sc.new_value as newValue, sc.created_at as createdAt
+  //       FROM scan_changes sc
+  //       INNER JOIN scans s ON sc.scan_id = s.id
+  //       WHERE sc.scan_id = ? AND s.tenant_id = ?
+  //       ORDER BY sc.id ASC
+  //   `;
+  //   return this.db.prepare(query).all(scanId, tenantId) as Array<{
+  //     host: string;
+  //     changeType: 1|2|3;
+  //     field: string | null;
+  //     oldValue: string | null;
+  //     newValue: string | null;
+  //     createdAt: string;
+  //   }>;
+  // }
 
   async getRecentScansHistory(
     tenantId: number,
@@ -948,12 +948,12 @@ export class SQLiteScanRepository {
     return this.db
       .query(query)
       .all({ $tenantId: tenantId, $targetRoot: targetRoot, $limit: limit }) as {
-        id: number;
-        createdAt: string;
-        added: number;
-        removed: number;
-        mutated: number;
-      }[];
+      id: number;
+      createdAt: string;
+      added: number;
+      removed: number;
+      mutated: number;
+    }[];
   }
 
   async getTargetBaseInfo(targetId: number, tenantId: number): Promise<TargetBaseInfo | null> {
@@ -1154,7 +1154,7 @@ export class SQLiteScanRepository {
     limit: number = 5,
   ): Promise<
     Array<{
-      changeType: number;
+      changeType: 1 | 2 | 3;
       fieldChanged: string | null;
       oldValue: string | null;
       newValue: string | null;
@@ -1180,7 +1180,7 @@ export class SQLiteScanRepository {
       $tenantId: tenantId,
       $limit: limit,
     }) as Array<{
-      changeType: number;
+      changeType: 1 | 2 | 3;
       fieldChanged: string | null;
       oldValue: string | null;
       newValue: string | null;

@@ -125,6 +125,7 @@ export class SQLiteOrganizationRepository {
   }
 
   // 3. Verificar si un Tenant tiene acceso a una Organización (Autorización)
+  // sin usar ----
   async isTenantOwner(tenantId: number, organizationId: number): Promise<boolean> {
     const sql = `
       SELECT 1 FROM tenant_organizations 

@@ -25,6 +25,7 @@ export class TenantService {
   }
 
   // 🟢 LA LÓGICA DE NEGOCIO: ¿Tiene permitido escanear este mes?
+  // sin usar
   async hasScanQuota(
     tenantId: number,
   ): Promise<{ allowed: boolean; current: number; max: number }> {

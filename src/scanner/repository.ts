@@ -294,7 +294,7 @@ export class SQLiteScanRepository {
           scan_status = CASE WHEN ? >= 3 THEN 'DONE' ELSE 'PROCESSING' END
         WHERE id = ? AND ? >= COALESCE(analysis_phase, 0)
       `;
-
+      const cdnValue = target.cdn ? 1 : 0;
       this.db
         .prepare(updateTargetQuery)
         .run(
@@ -305,7 +305,7 @@ export class SQLiteScanRepository {
           target.title || null,
           whoisRaw,
           target.webserver || null,
-          target.cdn ?? 0,
+          cdnValue,
           target.action ?? 0,
           priority,
           appStatus,

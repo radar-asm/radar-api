@@ -22,13 +22,14 @@ export class SQLiteUserRepository {
         INSERT INTO users (
           tenant_id,
           email,
-          password_hash
-        ) VALUES (?, ?, ?)
+          password_hash,
+          status
+        ) VALUES (?, ?, ?,?)
       `;
 
       // Normalización uniforme al crear
       const cleanEmail = this.normalizeEmail(email);
-      const user_id = this.db.prepare(sql).run(tenant_id, cleanEmail, password_hash);
+      const user_id = this.db.prepare(sql).run(tenant_id, cleanEmail, password_hash,"active");
       return user_id.lastInsertRowid;
     } catch (e) {
       console.error("[REPOSITORY ERROR] Error al crear usuario");

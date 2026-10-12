@@ -156,11 +156,7 @@ export class ScanController {
             containerOverrides: [
               {
                 name: containerName,
-                command: [
-                  "run",
-                  "/app/src/app/use-cases/index.ts",
-                  body.target.trim().toLowerCase(),
-                ],
+                command: ["run", "src/app/use-cases/index.ts", body.target.trim().toLowerCase()],
                 environment: [
                   { name: "WEBHOOK_URL", value: webhookUrl },
                   { name: "SCAN_ID", value: String(scanId) },

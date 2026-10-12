@@ -27,6 +27,7 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@aws-sdk/client-ecs": "^3.1149.0",
     "jose": "^6.2.3",
     "nodemailer": "^9.0.3",
     "pdf-lib": "^1.17.1",

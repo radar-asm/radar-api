@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import { type DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
-import { createHmac } from "node:crypto";
+import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
 
@@ -108,48 +108,80 @@ export class ScanController {
         context.userId,
       );
 
-      const workerUrl = process.env.RADAR_WORKER_URL;
-      const workerSecret = process.env.RADAR_WORKER_SECRET;
+      //// ECS AMAZON CONFIGURACION
       const publicApiUrl = process.env.PUBLIC_API_URL;
+      const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
+      const cluster = process.env.ECS_CLUSTER;
+      const taskDefinition = process.env.ECS_TASK_DEFINITION;
+      const containerName = process.env.ECS_CONTAINER_NAME;
+      const assignPublicIp = process.env.ECS_ASSIGN_PUBLIC_IP || "ENABLED";
+      const subnets = (process.env.ECS_SUBNETS || "")
+        .split(",")
+        .map((subnet): string => subnet.trim())
+        .filter(Boolean);
+      const securityGroups = (process.env.ECS_SECURITY_GROUPS || "")
+        .split(",")
+        .map((securityGroup): string => securityGroup.trim())
+        .filter(Boolean);
 
-      if (!workerUrl || !workerSecret || !publicApiUrl) {
-        console.error("[ScanController.startScan] Worker configuration is incomplete");
+      if (
+        !region ||
+        !cluster ||
+        !taskDefinition ||
+        !containerName ||
+        subnets.length === 0 ||
+        securityGroups.length === 0 ||
+        (assignPublicIp !== "ENABLED" && assignPublicIp !== "DISABLED") ||
+        !publicApiUrl
+      ) {
+        console.error("[ScanController.startScan] ECS configuration is incomplete");
         return Response.json({ error: "Scan worker is not configured" }, { status: 503 });
       }
 
-      const workerPayload = {
-        target: body.target,
-        tenantId: context.tenantId,
-        organizationId: targetOrgId,
-        scanId,
-        isOsintMode: isOsint,
-        webhookUrl: `${publicApiUrl.replace(/\/$/, "")}/api/webhook?tenant_id=${context.tenantId}&org_id=${targetOrgId}`,
-      };
-      const serializedPayload = JSON.stringify(workerPayload);
-      const timestamp = Math.floor(Date.now() / 1000).toString();
-      const signature = createHmac("sha256", workerSecret)
-        .update(`${timestamp}.${serializedPayload}`)
-        .digest("hex");
+      const ecsClient = new ECSClient({ region });
+      const webhookUrl = `${publicApiUrl.replace(/\/$/, "")}/api/webhook?tenant_id=${context.tenantId}&org_id=${targetOrgId}`;
+      const runTaskResponse = await ecsClient.send(
+        new RunTaskCommand({
+          cluster,
+          taskDefinition,
+          launchType: "FARGATE",
+          networkConfiguration: {
+            awsvpcConfiguration: {
+              subnets,
+              securityGroups,
+              assignPublicIp,
+            },
+          },
+          overrides: {
+            containerOverrides: [
+              {
+                name: containerName,
+                command: [
+                  "run",
+                  "/app/src/app/use-cases/index.ts",
+                  body.target.trim().toLowerCase(),
+                ],
+                environment: [
+                  { name: "WEBHOOK_URL", value: webhookUrl },
+                  { name: "SCAN_ID", value: String(scanId) },
+                  { name: "IS_OSINT", value: String(isOsint) },
+                ],
+              },
+            ],
+          },
+        }),
+      );
 
-      const workerResponse = await fetch(`${workerUrl.replace(/\/$/, "")}/api/scan`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Radar-Timestamp": timestamp,
-          "X-Radar-Signature": signature,
-        },
-        body: serializedPayload,
-        signal: AbortSignal.timeout(10_000),
-      });
-      console.log({ workerResponse });
-
-      if (!workerResponse.ok) {
-        const workerError = await workerResponse.text();
-        console.error(
-          `[ScanController.startScan] Worker rejected scan (${workerResponse.status}): ${workerError}`,
-        );
+      if (!runTaskResponse.tasks?.length || runTaskResponse.failures?.length) {
+        console.error("[ScanController.startScan] ECS failed to run task", {
+          failures: runTaskResponse.failures,
+        });
         return Response.json({ error: "Unable to dispatch scan to worker" }, { status: 502 });
       }
+
+      console.log("[ScanController.startScan] ECS task launched", {
+        taskArn: runTaskResponse.tasks[0]?.taskArn,
+      });
 
       return Response.json({ status: "processing", target: body.target, scanId });
     } catch (e) {

@@ -1,16 +1,16 @@
-import { SQLiteScanRepository } from "../scanner/repository";
+import { PostgresScanRepository } from "../scanner/repository";
 import type { DeltaFilters } from "./deltaContract";
 import type {
   DeltaChange,
   DeltaTargetSnapshot,
   GlobalAnalyticsDTO,
-  SQLiteDeltaRepository,
+  PostgresDeltaRepository,
 } from "./deltaRepositorio";
 
 export class DeltaEngineService {
   constructor(
-    private scanRepository: SQLiteScanRepository,
-    private deltaRepository: SQLiteDeltaRepository,
+    private scanRepository: PostgresScanRepository,
+    private deltaRepository: PostgresDeltaRepository,
   ) {}
 
   /**
@@ -23,7 +23,7 @@ export class DeltaEngineService {
    */
   // disparado por el webhook para trackear cambios
   async computeDelta(currentScanId: number): Promise<void> {
-    const scanInfo = this.deltaRepository.getScanInfo(currentScanId);
+    const scanInfo = await this.deltaRepository.getScanInfo(currentScanId);
 
     if (!scanInfo || !scanInfo.targetRoot) {
       console.error(
@@ -37,15 +37,15 @@ export class DeltaEngineService {
       `[DELTA ENGINE] Calculando diferencias para ${targetRoot} (Scan: ${currentScanId})`,
     );
 
-    const previousScanId = this.deltaRepository.getPreviousScanId(scanInfo, currentScanId);
-    const currentTargets = this.deltaRepository.getTargetsForScan(currentScanId);
+    const previousScanId = await this.deltaRepository.getPreviousScanId(scanInfo, currentScanId);
+    const currentTargets = await this.deltaRepository.getTargetsForScan(currentScanId);
 
     // Si no hay escaneo anterior, todo el universo actual es ADDED (1)
     if (previousScanId === null) {
       console.warn(
         `[DELTA ENGINE] Primer escaneo histórico para ${targetRoot}. Indexando estado inicial.`,
       );
-      this.deltaRepository.saveChangesForScan(
+      await this.deltaRepository.saveChangesForScan(
         currentScanId,
         currentTargets.map(
           (target): DeltaChange => ({
@@ -61,7 +61,7 @@ export class DeltaEngineService {
     }
 
     const currentMap = this.toTargetMap(currentTargets);
-    const prevMap = this.toTargetMap(this.deltaRepository.getTargetsForScan(previousScanId));
+    const prevMap = this.toTargetMap(await this.deltaRepository.getTargetsForScan(previousScanId));
 
     const criticalFields = ["ip", "status_code", "webserver", "app_status", "title"];
     const changes: DeltaChange[] = [];
@@ -91,7 +91,7 @@ export class DeltaEngineService {
       }
     }
 
-    this.deltaRepository.saveChangesForScan(currentScanId, changes);
+    await this.deltaRepository.saveChangesForScan(currentScanId, changes);
     console.info(
       `[DELTA ENGINE] Sincronización de deltas completada con éxito para el Scan ID: ${currentScanId}`,
     );

@@ -6,12 +6,12 @@ import type {
   OrganizationRow,
   ValidateOwnershipParams,
 } from "../types";
-import { type SQLiteOrganizationRepository } from "./repository";
+import { type PostgresOrganizationRepository } from "./repository";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
 export class OrganizationService {
-  constructor(private repo: SQLiteOrganizationRepository) {}
+  constructor(private repo: PostgresOrganizationRepository) {}
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {

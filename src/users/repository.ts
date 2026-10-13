@@ -1,8 +1,8 @@
-import { Database } from "bun:sqlite";
+import type { PostgresDatabase } from "../../infra/postgres";
 import type { UserRow, UserSessionPayload } from "../types";
 
-export class SQLiteUserRepository {
-  constructor(private db: Database) {}
+export class PostgresUserRepository {
+  constructor(private db: PostgresDatabase) {}
 
   private normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
@@ -24,13 +24,18 @@ export class SQLiteUserRepository {
           email,
           password_hash,
           status
-        ) VALUES (?, ?, ?,?)
+        ) VALUES ($1, $2, $3, $4)
+        RETURNING id
       `;
 
       // Normalización uniforme al crear
       const cleanEmail = this.normalizeEmail(email);
-      const user_id = this.db.prepare(sql).run(tenant_id, cleanEmail, password_hash, "active");
-      return user_id.lastInsertRowid;
+      const user = (await this.db
+        .prepare(sql)
+        .get(tenant_id, cleanEmail, password_hash, "active")) as {
+        id: number;
+      };
+      return user.id;
     } catch (e) {
       console.error("[REPOSITORY ERROR] Error al crear usuario");
       throw e;
@@ -50,11 +55,11 @@ export class SQLiteUserRepository {
         t.tenant_type
       FROM users u
       INNER JOIN tenants t ON u.tenant_id = t.id
-      WHERE u.email = ?
+      WHERE u.email = $1
     `;
 
       const cleanEmail = this.normalizeEmail(email);
-      const user = this.db.prepare(sql).get(cleanEmail) as UserRow | undefined;
+      const user = (await this.db.prepare(sql).get(cleanEmail)) as UserRow | undefined;
       return user;
     } catch (e) {
       console.error("[REPOSITORY ERROR] Error al buscar usuario por email", e);
@@ -64,8 +69,8 @@ export class SQLiteUserRepository {
 
   async activateUser(userId: number): Promise<void> {
     try {
-      const sql = `UPDATE users SET status = 'active' WHERE id = ?`;
-      this.db.prepare(sql).run(userId);
+      const sql = `UPDATE users SET status = 'active' WHERE id = $1`;
+      await this.db.prepare(sql).run(userId);
     } catch (e) {
       console.error(`[REPOSITORY ERROR] Error al activar usuario (${userId})`);
       throw e;
@@ -76,37 +81,37 @@ export class SQLiteUserRepository {
     try {
       const sql = `
       SELECT 
-          u.id AS userId,
+          u.id AS "userId",
           u.email,
-          u.role AS userRole,
-          u.status AS userStatus,
-          u.tenant_id AS tenantId,
-          t.name AS tenantName,
-          t.tenant_type AS tenantType,
-          t.plan_tier AS planTier,
+          u.role AS "userRole",
+          u.status AS "userStatus",
+          u.tenant_id AS "tenantId",
+          t.name AS "tenantName",
+          t.tenant_type AS "tenantType",
+          t.plan_tier AS "planTier",
           COALESCE(
               (
-                  SELECT json_group_array(
-                      json_object(
+                    SELECT json_agg(
+                      json_build_object(
                           'organization_id', o.id,
                           'organization_name', o.name,
                           'root_domain', o.root_domain,
                           'verified', o.verified,
                           'granted_role', to_rel.granted_role
                       )
-                  )
+                  )::text
                   FROM tenant_organizations to_rel
                   JOIN organizations o ON to_rel.organization_id = o.id
                   WHERE to_rel.tenant_id = u.tenant_id AND to_rel.user_id = u.id
-              ), 
+              ),
               '[]'
-          ) AS associatedDomains
+          ) AS "associatedDomains"
       FROM users u
       JOIN tenants t ON u.tenant_id = t.id
-      WHERE u.id = ?;
+      WHERE u.id = $1;
     `;
 
-      const row = this.db.prepare(sql).get(userId) as UserSessionPayload | undefined;
+      const row = (await this.db.prepare(sql).get(userId)) as UserSessionPayload | undefined;
 
       if (!row) return undefined;
 

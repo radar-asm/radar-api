@@ -1,17 +1,13 @@
-import { Database } from "bun:sqlite"; 
 import { DatabaseMigrator } from "./migration";
+import { PostgresDatabase } from "./postgres";
 
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error("DATABASE_URL es obligatorio para iniciar la API con PostgreSQL.");
+}
 
+export const db = new PostgresDatabase(connectionString);
 
-
-export const db = new Database("/app/data/radar.db");
-// const db = new Database(":memory");
-db.run("PRAGMA journal_mode = WAL;");      // Permite lectura concurrente con escritura
-db.run("PRAGMA synchronous = NORMAL;");   // Optimiza la velocidad de escritura en disco
-db.run("PRAGMA busy_timeout = 5000;");    // Si la DB está ocupada, Bun esperará hasta 5s an
-const migrator = new DatabaseMigrator(db);
-db.run("PRAGMA foreign_keys = ON;");       // ◄ AGREGÁ ESTA LÍNEA OBLIGATORIAMENTE
-migrator.runAll();
-
-
-
+export async function initializeDatabase(): Promise<void> {
+  await new DatabaseMigrator(db).runAll();
+}

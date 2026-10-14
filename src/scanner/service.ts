@@ -443,8 +443,8 @@ export class ScanService {
         }),
       ),
       proximityNotice:
-        "La infraestructura y los hosts relacionados se asocian por proximidad de IP; no implican que hayan sido escaneados como el host principal.",
-    };
+        "Infrastructure and related hosts are associated by IP proximity; this does not imply they were scanned like the primary host.",
+    }; 
   }
 
   async getScanHostsForDelta(scanId: number, tenantId: number): Promise<RadarReport> {

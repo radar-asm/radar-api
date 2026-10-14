@@ -8,6 +8,7 @@ import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
+import { createErrorResponse } from '../../helpers/errorHelper';
 
 export class ScanController {
   constructor(
@@ -16,25 +17,24 @@ export class ScanController {
     private apiEvents: EventEmitter,
     private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
     private orgController: OrganizationController,
-  ) {}
+  ) { }
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       const body = (await req.json()) as { target?: string; isOsintMode?: boolean };
 
       if (!body.target || !context?.tenantId || !context?.userId) {
-        return Response.json(
-          { error: "Bad Request", message: "Faltan campos obligatorios" },
-          { status: 400 },
-        );
+        return createErrorResponse(
+          "BAD_REQUEST", "Missin required fields.", 400
+        )
+
       }
 
       const normalizedDomain = normalizeOrgDomain(body.target);
       if (!normalizedDomain) {
-        return Response.json(
-          { error: "Bad Request", message: "Dominio inválido" },
-          { status: 400 },
-        );
+        return createErrorResponse(
+          "BAD_REQUEST", "Invalid Domain.", 400
+        )
       }
 
       const isOsint = !!body.isOsintMode;
@@ -55,14 +55,9 @@ export class ScanController {
         const org = await this.orgController.findOrgByDomain(body.target);
         console.log("[IS ORGANIZATION VERIFIED:", { org });
         if (!org?.verified) {
-          return Response.json(
-            {
-              error: "Forbidden",
-              message: "La organización no existe o requiere verificación de propiedad.",
-              requiresVerification: true,
-            },
-            { status: 403 },
-          );
+          return createErrorResponse(
+            "FORBIDEN", "Organization does not exist or verification is requiered.", 403, { requiresVerification: true }
+          )
         }
 
         console.log("[CHECKING USER MEMBERSHIP:]");
@@ -74,24 +69,17 @@ export class ScanController {
         );
         console.log("[USER MEMBERSHIP:]", { userOrg });
         if (!userOrg) {
-          return Response.json(
-            {
-              error: "Forbidden",
-              message: "No pertenecés a esta organización.",
-              requiresVerification: false,
-            },
-            { status: 403 },
-          );
+          return createErrorResponse(
+            "FORBIDEN", "You do not belong to this organization.", 403, { requiresVerification: false }
+          )
         }
         console.log("[CHECKING USER ROLE]", userOrg.granted_role);
 
         if (userOrg.granted_role === "banned" || userOrg.granted_role === "viewer") {
-          return Response.json(
-            {
-              error: "Error de permisos",
-              message: "No tenés permiso para escanear esta organización.",
-            },
-            { status: 403 },
+          return createErrorResponse(
+            "UNAUTHORIZED",
+            "You do not have permission to scan this organization.",
+            403,
           );
         }
 
@@ -135,7 +123,8 @@ export class ScanController {
         !publicApiUrl
       ) {
         console.error("[ScanController.startScan] ECS configuration is incomplete");
-        return Response.json({ error: "Scan worker is not configured" }, { status: 503 });
+        return createErrorResponse("SERVER_ERROR", "Scan worker is not configured", 503
+        )
       }
 
       const ecsClient = new ECSClient({ region });
@@ -172,7 +161,7 @@ export class ScanController {
         console.error("[ScanController.startScan] ECS failed to run task", {
           failures: runTaskResponse.failures,
         });
-        return Response.json({ error: "Unable to dispatch scan to worker" }, { status: 502 });
+        return createErrorResponse("SERVER_ERROR", "Unable to dispatch scan to worker", 502)
       }
 
       console.log("[ScanController.startScan] ECS task launched", {
@@ -182,12 +171,12 @@ export class ScanController {
       return Response.json({ status: "processing", target: body.target, scanId });
     } catch (e) {
       console.error("[ScanController.startScan] Error:", e);
-      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+      return createErrorResponse("SERVER_ERROR", "Internal Server Error", 500)
     }
   };
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context) {
-      return new Response("Bad Request", { status: 400 });
+      return createErrorResponse("BAD_REQUEST", "Bad request", 400)
     }
     const urlObj = new URL(req.url);
     const target = urlObj.searchParams.get("target");
@@ -210,7 +199,7 @@ export class ScanController {
       const numericTenantId = typeof tenantId === "number" ? Number(tenantId) : NaN;
 
       if (isNaN(numericTenantId)) {
-        return new Response("Not authorized", { status: 401 });
+        return createErrorResponse("UNAUTHORIZED", "Not authorized", 401)
       }
 
       const body = parseRadarWebhook(await req.json());
@@ -218,7 +207,7 @@ export class ScanController {
       const numericScanId = Number(scanId);
       console.log("webhook pasando por los IDS");
       if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
-        return new Response("Bad Request: Invalid ID format", { status: 400 });
+        return createErrorResponse("BAD_REQUEST", "Bad Request: Invalid ID format", 400)
       }
 
       const validScanContext = await this.scanService.belongsToTenantAndOrganization(
@@ -228,7 +217,7 @@ export class ScanController {
       );
       console.log("conexto validado", validScanContext);
       if (!validScanContext) {
-        return new Response("Bad Request: Scan context mismatch", { status: 400 });
+        return createErrorResponse("BAD_REQUEST", "Bad Request: Scan context mismatch", 400)
       }
 
       if (body.status === "completed" || body.event?.includes("finished")) {
@@ -303,7 +292,7 @@ export class ScanController {
       return new Response("OK", { status: 200 });
     } catch (error) {
       console.error("[ScanController.handleWebhook] Error:", error);
-      return new Response("Bad Request", { status: 400 });
+      return createErrorResponse("BAD_REQUEST", "Bad Request", 400)
     }
   };
 
@@ -398,7 +387,7 @@ export class ScanController {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
     if (!targetId || !context) {
-      return new Response("Bad Request", { status: 400 });
+      return createErrorResponse("BAD_REQUEST", "Bad Request: Missing requiered info", 400)
     }
     try {
       const data = await this.scanService.getHostDetailById(Number(targetId), context.tenantId);
@@ -413,7 +402,7 @@ export class ScanController {
       );
     } catch (e) {
       console.error("[ScanController.getHostDetailById] Error:", e);
-      return new Response("SERVER ERROR", { status: 500 });
+      return createErrorResponse("SERVER_ERROR", "SERVER ERROR", 500)
     }
   };
 
@@ -421,7 +410,7 @@ export class ScanController {
     const url = new URL(req.url);
     const scanId = url.searchParams.get("scanId");
     if (!scanId || !context?.tenantId) {
-      return new Response("Bad Request", { status: 400 });
+      return createErrorResponse("BAD_REQUEST", "Bad Request: Missing requiered info", 400)
     }
     try {
       const data = await this.scanService.getScanHostsForDelta(Number(scanId), context.tenantId);
@@ -434,19 +423,19 @@ export class ScanController {
       );
     } catch (e) {
       console.error("[ScanController.getScanById] Error:", e);
-      return new Response("Something went wrong", { status: 500 });
+      return createErrorResponse("SERVER_ERROR", "Something went wrong", 500)
     }
   };
 
   getScanReport = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context?.tenantId || !context.userId) {
-      return Response.json({ error: "No autorizado" }, { status: 401 });
+      return createErrorResponse("UNAUTHORIZED", "Unauthorized", 401)
     }
 
     const rawScanId = new URL(req.url).searchParams.get("scanId");
     const scanId = rawScanId ? Number(rawScanId) : NaN;
     if (!Number.isSafeInteger(scanId) || scanId <= 0) {
-      return Response.json({ error: "scanId debe ser un entero positivo" }, { status: 400 });
+      return createErrorResponse("BAD_REQUEST", "Ilegal request", 400)
     }
 
     try {
@@ -457,13 +446,10 @@ export class ScanController {
         context.tenant_type,
       );
       if (result.kind === "not_found") {
-        return Response.json({ error: "Scan no encontrado" }, { status: 404 });
+        return createErrorResponse("NOT_FOUND", "Scan not found", 404)
       }
       if (result.kind === "forbidden") {
-        return Response.json(
-          { error: "Solo MSSP auditors o internal owners pueden exportar este informe" },
-          { status: 403 },
-        );
+        return createErrorResponse("UNAUTHORIZED", "you dont have enough permission", 403)
       }
 
       return new Response(Buffer.from(result.pdf), {
@@ -477,7 +463,7 @@ export class ScanController {
       });
     } catch (error) {
       console.error("[ScanController.getScanReport] Error:", error);
-      return Response.json({ error: "No se pudo generar el informe" }, { status: 500 });
+      return createErrorResponse("SERVER_ERROR", "Something went wrong", 500)
     }
   };
 }

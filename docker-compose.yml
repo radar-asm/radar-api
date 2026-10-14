@@ -9,12 +9,12 @@ services:
       dockerfile: Dockerfile.api
     container_name: radar-api
     volumes:
-      - ./data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "8080:8080"
     environment:
-      - PORT=8080
+      PORT: 8080
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to a PostgreSQL connection string}
     networks:
       - radar-network
 

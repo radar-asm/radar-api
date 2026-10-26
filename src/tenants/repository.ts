@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { PostgresDatabase } from "../../infra/postgres";
 import type { GrantedRole, TenantRow, TenantType } from "../types";
 
 // 1. Interfaz para el resultado crudo de la SQL Query
@@ -21,8 +21,8 @@ export interface UserOrganizationDTO {
   last_scan_id: number | null;
 }
 
-export class SQLiteTenantRepository {
-  constructor(private db: Database) {}
+export class PostgresTenantRepository {
+  constructor(private db: PostgresDatabase) {}
 
   async createTenant({
     name,
@@ -32,10 +32,9 @@ export class SQLiteTenantRepository {
     tenantType: TenantType;
   }): Promise<number> {
     try {
-      const sql = `INSERT INTO tenants (name, tenant_type) VALUES (?, ?)`;
-      const result = this.db.prepare(sql).run(name, tenantType);
-
-      return Number(result.lastInsertRowid);
+      const sql = `INSERT INTO tenants (name, tenant_type) VALUES ($1, $2) RETURNING id`;
+      const result = (await this.db.prepare(sql).get(name, tenantType)) as { id: number };
+      return result.id;
     } catch (e) {
       console.error("[REPOSITORY ERROR] Falló al crear el tenant:", e);
       throw e;
@@ -50,10 +49,11 @@ export class SQLiteTenantRepository {
   ): Promise<void> {
     try {
       const sql = `
-        INSERT OR IGNORE INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (tenant_id, organization_id, user_id) DO NOTHING
       `;
-      this.db.prepare(sql).run(tenantId, organizationId, userId, grantedRole);
+      await this.db.prepare(sql).run(tenantId, organizationId, userId, grantedRole);
     } catch (e) {
       console.error("[REPOSITORY ERROR] Falló al vincular tenant con organización:", e);
       throw e;
@@ -62,8 +62,8 @@ export class SQLiteTenantRepository {
 
   async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     try {
-      const sql = `SELECT id, name, plan_tier, stripe_customer_id, tenant_type, created_at FROM tenants WHERE id = ?`;
-      const tenant = this.db.prepare(sql).get(tenantId) as TenantRow | null | undefined;
+      const sql = `SELECT id, name, plan_tier, stripe_customer_id, tenant_type, created_at FROM tenants WHERE id = $1`;
+      const tenant = (await this.db.prepare(sql).get(tenantId)) as TenantRow | undefined;
 
       return tenant ?? undefined;
     } catch (e) {
@@ -78,11 +78,11 @@ export class SQLiteTenantRepository {
       const sql = `
       SELECT COUNT(*) AS total 
       FROM scans 
-      WHERE tenant_id = ? 
-        AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')
+      WHERE tenant_id = $1
+        AND date_trunc('month', created_at) = date_trunc('month', CURRENT_TIMESTAMP)
     `;
 
-      const result = this.db.prepare(sql).get(tenantId) as { total: number } | undefined;
+      const result = (await this.db.prepare(sql).get(tenantId)) as { total: number } | undefined;
       return result ? result.total : 0;
     } catch (e) {
       console.error("[REPOSITORY ERROR] Falló al contar escaneos mensuales:", e);
@@ -101,18 +101,18 @@ export class SQLiteTenantRepository {
       (
         SELECT s.id 
         FROM scans s 
-        WHERE s.organization_id = o.id AND s.tenant_id = ?
+        WHERE s.organization_id = o.id AND s.tenant_id = $1
         ORDER BY s.created_at DESC, s.id DESC 
         LIMIT 1
       ) AS last_scan_id
     FROM tenant_organizations t_org
     INNER JOIN organizations o ON t_org.organization_id = o.id
-    WHERE t_org.tenant_id = ? AND t_org.user_id = ?
+    WHERE t_org.tenant_id = $2 AND t_org.user_id = $3
     ORDER BY o.name ASC
   `;
 
     // Casteamos el resultado de SQLite directamente a la interfaz de la fila
-    const rows = this.db.prepare(query).all(tenantId, tenantId, userId) as UserOrganizationRow[];
+    const rows = await this.db.prepare(query).all<UserOrganizationRow>(tenantId, tenantId, userId);
 
     return rows.map(
       (row): UserOrganizationDTO => ({

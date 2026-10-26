@@ -1,365 +1,265 @@
-import { db } from "../infra/db";
+import { db, initializeDatabase } from "../infra/db";
 
 async function runSeed(): Promise<void> {
-  console.log("🌱 Generando base de datos completa con Mocks (usando Bun Native APIs)...");
+  await initializeDatabase();
+  const passwordHash = await Bun.password.hash("Password123!", { algorithm: "bcrypt", cost: 10 });
 
-  // Native Bun hashing
-  const passwordHash = await Bun.password.hash("Password123!", {
-    algorithm: "bcrypt",
-    cost: 10,
+  await db.transaction(async (): Promise<void> => {
+    await db.exec(`
+      TRUNCATE TABLE ports, targets, infrastructure, scans, tenant_organizations,
+        users, whois_data, organizations, tenants RESTART IDENTITY CASCADE
+    `);
+
+    const tenantCompany = await db
+      .prepare(
+        `
+      INSERT INTO tenants (name, tenant_type, plan_tier)
+      VALUES ('Acme Corp Internal', 'company_internal', 'premium') RETURNING id
+    `,
+      )
+      .get<{ id: number }>();
+    const tenantMssp = await db
+      .prepare(
+        `
+      INSERT INTO tenants (name, tenant_type, plan_tier)
+      VALUES ('CyberSec MSSP Ltd', 'mssp_auditor', 'premium') RETURNING id
+    `,
+      )
+      .get<{ id: number }>();
+    if (!tenantCompany || !tenantMssp) throw new Error("No se pudieron crear tenants de seed");
+
+    const orgAcme = await db
+      .prepare(
+        `
+      INSERT INTO organizations (name, root_domain, verified)
+      VALUES ('Acme Corporation', 'acme.com', 1) RETURNING id
+    `,
+      )
+      .get<{ id: number }>();
+    const orgInitech = await db
+      .prepare(
+        `
+      INSERT INTO organizations (name, root_domain, verified)
+      VALUES ('Initech Systems', 'initech.com', 1) RETURNING id
+    `,
+      )
+      .get<{ id: number }>();
+    const orgNmap = await db
+      .prepare(
+        `
+      INSERT INTO organizations (name, root_domain, verified)
+      VALUES ('Nmap Scanme', 'nmap.org', 1) RETURNING id
+    `,
+      )
+      .get<{ id: number }>();
+    if (!orgAcme || !orgInitech || !orgNmap)
+      throw new Error("No se pudieron crear organizaciones de seed");
+
+    await db
+      .prepare(
+        `
+      INSERT INTO whois_data (root_domain, registrar, creationdate, expirationdate, nameservers, raw)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `,
+      )
+      .run(
+        "acme.com",
+        "MarkMonitor Inc.",
+        "1997-01-15",
+        "2028-01-15",
+        "ns1.acme.com, ns2.acme.com",
+        "Raw WHOIS Data...",
+      );
+    await db
+      .prepare(
+        `
+      INSERT INTO whois_data (root_domain, registrar, creationdate, expirationdate, nameservers, raw)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `,
+      )
+      .run(
+        "initech.com",
+        "GoDaddy LLC",
+        "2005-03-10",
+        "2029-03-10",
+        "ns1.initech.com, ns2.initech.com",
+        "Raw WHOIS Data...",
+      );
+    await db
+      .prepare(
+        `
+      INSERT INTO whois_data (root_domain, registrar, creationdate, expirationdate, nameservers, raw)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `,
+      )
+      .run(
+        "nmap.org",
+        "Namecheap Inc.",
+        "2001-08-28",
+        "2028-08-28",
+        "ns1.linode.com, ns2.linode.com",
+        "Raw WHOIS Data for nmap.org",
+      );
+
+    const addUser = async (tenantId: number, email: string, role = "user"): Promise<number> => {
+      const user = await db
+        .prepare(
+          `
+        INSERT INTO users (tenant_id, email, password_hash, role, status)
+        VALUES ($1, $2, $3, $4, 'active') RETURNING id
+      `,
+        )
+        .get<{ id: number }>(tenantId, email, passwordHash, role);
+      if (!user) throw new Error(`No se pudo crear usuario de seed: ${email}`);
+      return user.id;
+    };
+    const platformAdminId = await addUser(tenantCompany.id, "admin@platform.com", "platform_admin");
+    const ownerAcmeId = await addUser(tenantCompany.id, "owner@acme.com");
+    const employeeAcmeId = await addUser(tenantCompany.id, "employee@acme.com");
+    const auditorAloneId = await addUser(tenantMssp.id, "auditor-alone@mssp.com");
+    const auditorGuestId = await addUser(tenantMssp.id, "auditor-guest@mssp.com");
+    const tenantInitech = await db
+      .prepare(
+        `
+      INSERT INTO tenants (name, tenant_type, plan_tier)
+      VALUES ('Initech Systems', 'company_internal', 'premium') RETURNING id
+    `,
+      )
+      .get<{ id: number }>();
+    if (!tenantInitech) throw new Error("No se pudo crear tenant Initech");
+    const ownerInitechId = await addUser(tenantInitech.id, "owner@initech.com");
+    const auditorMultiId = await addUser(tenantMssp.id, "multi-auditor@mssp.com");
+    const ownerNmapId = await addUser(tenantCompany.id, "owner@nmap.org");
+    const employeeNmapId = await addUser(tenantCompany.id, "employee@nmap.org");
+
+    const link = async (
+      tenantId: number,
+      orgId: number,
+      userId: number,
+      role: string,
+      invitedBy?: number,
+    ): Promise<void> => {
+      await db
+        .prepare(
+          `
+        INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role, invited_by)
+        VALUES ($1, $2, $3, $4, $5)
+      `,
+        )
+        .run(tenantId, orgId, userId, role, invitedBy ?? null);
+    };
+    await link(tenantCompany.id, orgAcme.id, ownerAcmeId, "internal_owner");
+    await link(tenantCompany.id, orgAcme.id, employeeAcmeId, "viewer");
+    await link(tenantMssp.id, orgAcme.id, auditorGuestId, "external_auditor", ownerAcmeId);
+    await link(tenantInitech.id, orgInitech.id, ownerInitechId, "internal_owner");
+    await link(tenantMssp.id, orgAcme.id, auditorMultiId, "external_auditor", ownerAcmeId);
+    await link(tenantMssp.id, orgInitech.id, auditorMultiId, "external_auditor", ownerInitechId);
+    await link(tenantCompany.id, orgNmap.id, ownerNmapId, "internal_owner");
+    await link(tenantCompany.id, orgNmap.id, employeeNmapId, "viewer");
+
+    const addScan = async (
+      tenantId: number,
+      userId: number,
+      orgId: number,
+      root: string,
+    ): Promise<number> => {
+      const scan = await db
+        .prepare(
+          `
+        INSERT INTO scans (tenant_id, user_id, organization_id, status, target_root)
+        VALUES ($1, $2, $3, 'completed', $4) RETURNING id
+      `,
+        )
+        .get<{ id: number }>(tenantId, userId, orgId, root);
+      if (!scan) throw new Error(`No se pudo crear scan de seed para ${root}`);
+      return scan.id;
+    };
+    const scanAcmeId = await addScan(tenantCompany.id, ownerAcmeId, orgAcme.id, "acme.com");
+    const scanInitechId = await addScan(
+      tenantInitech.id,
+      ownerInitechId,
+      orgInitech.id,
+      "initech.com",
+    );
+
+    await db
+      .prepare(
+        `
+      INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, hosting, iscloud)
+      VALUES ($1, '192.0.2.1', 'AS13335', 'Cloudflare Inc.', 'US', 1, 1)
+    `,
+      )
+      .run(scanAcmeId);
+
+    const addTarget = async (
+      scanId: number,
+      host: string,
+      ip: string,
+      url: string,
+      root: string,
+      title: string,
+      cdn: number,
+      hsts: number,
+    ): Promise<number> => {
+      const target = await db
+        .prepare(
+          `
+        INSERT INTO targets (scan_id, host, ip, url, root_domain, title, status_code, scan_status, cdn, hsts)
+        VALUES ($1, $2, $3, $4, $5, $6, 200, 'DONE', $7, $8) RETURNING id
+      `,
+        )
+        .get<{ id: number }>(scanId, host, ip, url, root, title, cdn, hsts);
+      if (!target) throw new Error(`No se pudo crear target de seed: ${host}`);
+      return target.id;
+    };
+    const apiTargetId = await addTarget(
+      scanAcmeId,
+      "api.acme.com",
+      "192.0.2.1",
+      "https://api.acme.com",
+      "acme.com",
+      "Acme API Gateway",
+      1,
+      1,
+    );
+    const vpnTargetId = await addTarget(
+      scanAcmeId,
+      "vpn.acme.com",
+      "192.0.2.2",
+      "https://vpn.acme.com",
+      "acme.com",
+      "GlobalProtect Portal",
+      0,
+      0,
+    );
+    const initechTargetId = await addTarget(
+      scanInitechId,
+      "portal.initech.com",
+      "198.51.100.42",
+      "https://portal.initech.com",
+      "initech.com",
+      "Initech Employee Portal",
+      0,
+      1,
+    );
+
+    for (const [targetId, port, service, version] of [
+      [apiTargetId, 443, "https", "nginx/1.18.0"],
+      [vpnTargetId, 443, "https", "Palo Alto VPN"],
+      [initechTargetId, 8443, "https-alt", "Apache/2.4.41"],
+    ] as const) {
+      await db
+        .prepare(`INSERT INTO ports (target_id, port, service, version) VALUES ($1, $2, $3, $4)`)
+        .run(targetId, port, service, version);
+    }
+    void platformAdminId;
+    void auditorAloneId;
   });
 
-  // 0. WIPE TOTAL DE LA BASE DE DATOS
-  db.exec(`
-    PRAGMA foreign_keys = OFF;   
-    DELETE FROM ports;
-    DELETE FROM targets;
-    DELETE FROM infrastructure;
-    DELETE FROM scans;
-    DELETE FROM tenant_organizations;
-    DELETE FROM users;
-    DELETE FROM whois_data;
-    DELETE FROM organizations;
-    DELETE FROM tenants;
-
-    -- Reiniciar los contadores de IDs Autoincrementales
-    DELETE FROM sqlite_sequence;
-
-    PRAGMA foreign_keys = ON;
-  `);
-
-  // 1. TENANTS
-  const tenantCompany = db
-    .prepare(
-      `
-    INSERT INTO tenants (name, tenant_type, plan_tier) 
-    VALUES ('Acme Corp Internal', 'company_internal', 'premium') 
-    RETURNING id
-  `,
-    )
-    .get() as { id: number };
-
-  const tenantMSSP = db
-    .prepare(
-      `
-    INSERT INTO tenants (name, tenant_type, plan_tier) 
-    VALUES ('CyberSec MSSP Ltd', 'mssp_auditor', 'premium') 
-    RETURNING id
-  `,
-    )
-    .get() as { id: number };
-
-  // 2. ORGANIZACIÓN Y WHOIS
-  const orgAcme = db
-    .prepare(
-      `
-    INSERT INTO organizations (name, root_domain, verified) 
-    VALUES ('Acme Corporation', 'acme.com', 1) 
-    RETURNING id
-  `,
-    )
-    .get() as { id: number };
-
-  db.prepare(
-    `
-    INSERT INTO whois_data (root_domain, registrar, creationDate, expirationDate, nameServers, raw)
-    VALUES ('acme.com', 'MarkMonitor Inc.', '1997-01-15', '2028-01-15', 'ns1.acme.com, ns2.acme.com', 'Raw WHOIS Data...')
-  `,
-  ).run();
-
-  // 3. USUARIOS (Todos 'active' y contraseñas procesadas con Bun.password)
-  db.prepare(
-    `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'admin@platform.com', ?, 'platform_admin', 'active')
-  `,
-  ).run(tenantCompany.id, passwordHash);
-
-  const userOwner = db
-    .prepare(
-      `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'owner@acme.com', ?, 'user', 'active') 
-    RETURNING id
-  `,
-    )
-    .get(tenantCompany.id, passwordHash) as { id: number };
-
-  const userMember = db
-    .prepare(
-      `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'employee@acme.com', ?, 'user', 'active') 
-    RETURNING id
-  `,
-    )
-    .get(tenantCompany.id, passwordHash) as { id: number };
-
-  db.prepare(
-    `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'auditor-alone@mssp.com', ?, 'user', 'active')
-  `,
-  ).run(tenantMSSP.id, passwordHash);
-
-  const userMSSPGuest = db
-    .prepare(
-      `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'auditor-guest@mssp.com', ?, 'user', 'active') 
-    RETURNING id
-  `,
-    )
-    .get(tenantMSSP.id, passwordHash) as { id: number };
-
-  // 4. RBAC (tenant_organizations)
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) 
-    VALUES (?, ?, ?, 'internal_owner')
-  `,
-  ).run(tenantCompany.id, orgAcme.id, userOwner.id);
-
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) 
-    VALUES (?, ?, ?, 'viewer')
-  `,
-  ).run(tenantCompany.id, orgAcme.id, userMember.id);
-
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role, invited_by) 
-    VALUES (?, ?, ?, 'external_auditor', ?)
-  `,
-  ).run(tenantMSSP.id, orgAcme.id, userMSSPGuest.id, userOwner.id);
-
-  // 5. MOCKS DE ESCANEO
-  const scan = db
-    .prepare(
-      `
-    INSERT INTO scans (tenant_id, user_id, organization_id, status, target_root) 
-    VALUES (?, ?, ?, 'completed', 'acme.com') 
-    RETURNING id
-  `,
-    )
-    .get(tenantCompany.id, userOwner.id, orgAcme.id) as { id: number };
-
-  db.prepare(
-    `
-    INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, hosting, isCloud)
-    VALUES (?, '192.0.2.1', 'AS13335', 'Cloudflare Inc.', 'US', 1, 1)
-  `,
-  ).run(scan.id);
-
-  const target1 = db
-    .prepare(
-      `
-    INSERT INTO targets (scan_id, host, ip, url, root_domain, title, status_code, scan_status, cdn, hsts)
-    VALUES (?, 'api.acme.com', '192.0.2.1', 'https://api.acme.com', 'acme.com', 'Acme API Gateway', 200, 'DONE', 1, 1)
-    RETURNING id
-  `,
-    )
-    .get(scan.id) as { id: number };
-
-  const target2 = db
-    .prepare(
-      `
-    INSERT INTO targets (scan_id, host, ip, url, root_domain, title, status_code, scan_status, cdn, hsts)
-    VALUES (?, 'vpn.acme.com', '192.0.2.2', 'https://vpn.acme.com', 'acme.com', 'GlobalProtect Portal', 200, 'DONE', 0, 0)
-    RETURNING id
-  `,
-    )
-    .get(scan.id) as { id: number };
-
-  db.prepare(
-    `
-    INSERT INTO ports (target_id, port, service, version) 
-    VALUES (?, 443, 'https', 'nginx/1.18.0')
-  `,
-  ).run(target1.id);
-
-  db.prepare(
-    `
-    INSERT INTO ports (target_id, port, service, version) 
-    VALUES (?, 443, 'https', 'Palo Alto VPN')
-  `,
-  ).run(target2.id);
-
-  // ==========================================
-  // NUEVO ESCENARIO: SEGUNDA ORGANIZACIÓN Y MULTI-AUDITOR
-  // ==========================================
-
-  // 1. Tenant de la segunda empresa
-  const tenantInitech = db
-    .prepare(
-      `
-    INSERT INTO tenants (name, tenant_type, plan_tier) 
-    VALUES ('Initech Systems', 'company_internal', 'premium') 
-    RETURNING id
-  `,
-    )
-    .get() as { id: number };
-
-  // 2. Organización Initech
-  const orgInitech = db
-    .prepare(
-      `
-    INSERT INTO organizations (name, root_domain, verified) 
-    VALUES ('Initech Systems', 'initech.com', 1) 
-    RETURNING id
-  `,
-    )
-    .get() as { id: number };
-
-  db.prepare(
-    `
-    INSERT INTO whois_data (root_domain, registrar, creationDate, expirationDate, nameServers, raw)
-    VALUES ('initech.com', 'GoDaddy LLC', '2005-03-10', '2029-03-10', 'ns1.initech.com, ns2.initech.com', 'Raw WHOIS Data...')
-  `,
-  ).run();
-
-  // 3. Owner de Initech
-  const userInitechOwner = db
-    .prepare(
-      `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'owner@initech.com', ?, 'user', 'active') 
-    RETURNING id
-  `,
-    )
-    .get(tenantInitech.id, passwordHash) as { id: number };
-
-  // 4. Nuevo MSSP Auditor (Asignado a MÚLTIPLES organizaciones)
-  const userMSSPMulti = db
-    .prepare(
-      `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'multi-auditor@mssp.com', ?, 'user', 'active') 
-    RETURNING id
-  `,
-    )
-    .get(tenantMSSP.id, passwordHash) as { id: number };
-
-  // 5. Asignaciones de RBAC en tenant_organizations
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) 
-    VALUES (?, ?, ?, 'internal_owner')
-  `,
-  ).run(tenantInitech.id, orgInitech.id, userInitechOwner.id);
-
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role, invited_by) 
-    VALUES (?, ?, ?, 'external_auditor', ?)
-  `,
-  ).run(tenantMSSP.id, orgAcme.id, userMSSPMulti.id, userOwner.id);
-
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role, invited_by) 
-    VALUES (?, ?, ?, 'external_auditor', ?)
-  `,
-  ).run(tenantMSSP.id, orgInitech.id, userMSSPMulti.id, userInitechOwner.id);
-
-  // 6. Escaneo y Targets de MOCK para Initech Systems
-  const scanInitech = db
-    .prepare(
-      `
-    INSERT INTO scans (tenant_id, user_id, organization_id, status, target_root) 
-    VALUES (?, ?, ?, 'completed', 'initech.com') 
-    RETURNING id
-  `,
-    )
-    .get(tenantInitech.id, userInitechOwner.id, orgInitech.id) as { id: number };
-
-  const targetInitech = db
-    .prepare(
-      `
-    INSERT INTO targets (scan_id, host, ip, url, root_domain, title, status_code, scan_status, cdn, hsts)
-    VALUES (?, 'portal.initech.com', '198.51.100.42', 'https://portal.initech.com', 'initech.com', 'Initech Employee Portal', 200, 'DONE', 0, 1)
-    RETURNING id
-  `,
-    )
-    .get(scanInitech.id) as { id: number };
-
-  db.prepare(
-    `
-    INSERT INTO ports (target_id, port, service, version) 
-    VALUES (?, 8443, 'https-alt', 'Apache/2.4.41')
-  `,
-  ).run(targetInitech.id);
-
-  // ==========================================
-  // 7. ORGANIZACIÓN REAL DE PRUEBA: SCANME.NMAP.ORG
-  // ==========================================
-  const orgScanme = db
-    .prepare(
-      `
-    INSERT INTO organizations (name, root_domain, verified) 
-    VALUES ('Nmap Scanme', 'nmap.org', 1) 
-    RETURNING id
-  `,
-    )
-    .get() as { id: number };
-
-  db.prepare(
-    `
-    INSERT INTO whois_data (root_domain, registrar, creationDate, expirationDate, nameServers, raw)
-    VALUES ('nmap.org', 'Namecheap Inc.', '2001-08-28', '2028-08-28', 'ns1.linode.com, ns2.linode.com', 'Raw WHOIS Data for nmap.org')
-  `,
-  ).run();
-
-  // Owner de nmap.org
-  const userScanmeOwner = db
-    .prepare(
-      `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'owner@nmap.org', ?, 'user', 'active') 
-    RETURNING id
-  `,
-    )
-    .get(tenantCompany.id, passwordHash) as { id: number };
-
-  // Viewer / Employee de nmap.org
-  const userScanmeEmployee = db
-    .prepare(
-      `
-    INSERT INTO users (tenant_id, email, password_hash, role, status) 
-    VALUES (?, 'employee@nmap.org', ?, 'user', 'active') 
-    RETURNING id
-  `,
-    )
-    .get(tenantCompany.id, passwordHash) as { id: number };
-
-  // Asignaciones de roles para nmap.org
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) 
-    VALUES (?, ?, ?, 'internal_owner')
-  `,
-  ).run(tenantCompany.id, orgScanme.id, userScanmeOwner.id);
-
-  db.prepare(
-    `
-    INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) 
-    VALUES (?, ?, ?, 'viewer')
-  `,
-  ).run(tenantCompany.id, orgScanme.id, userScanmeEmployee.id);
-
-  console.log("🚀 Base de datos populada con éxito.");
-  console.log("👥 Cuentas creadas:");
-  console.log("   - admin@platform.com");
-  console.log("   - owner@acme.com");
-  console.log("   - owner@nmap.org (internal_owner de nmap.org)");
-  console.log("   - employee@nmap.org (viewer de nmap.org)");
-  console.log("   - employee@acme.com");
-  console.log("   - owner@initech.com");
-  console.log("   - auditor-alone@mssp.com");
-  console.log("   - auditor-guest@mssp.com");
-  console.log("   - multi-auditor@mssp.com");
-  console.log("🔑 Password universal: Password123!");
+  console.log("Seed PostgreSQL creado. Password universal: Password123!");
 }
 
-runSeed().catch(console.error);
+runSeed().catch((error: unknown): void => {
+  console.error(error);
+  process.exitCode = 1;
+});

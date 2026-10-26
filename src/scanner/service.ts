@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { type FinalizationTarget, type SQLiteScanRepository } from "./repository";
+import { PostgresScanRepository, type FinalizationTarget } from './repository';
 import { SENSORS } from "../const";
 import { calculatePriority } from "./services/calculatePriority";
 import { refineInfraExposure } from "./services/refineExposure";
@@ -20,7 +19,7 @@ import type {
 
 export class ScanService {
   constructor(
-    private scanRepository: SQLiteScanRepository,
+    private scanRepository: PostgresScanRepository,
     private httpAttemptsService: HttpAttemptsService,
     private scanReportPdfService: ScanReportPdfService,
   ) {}
@@ -350,13 +349,7 @@ export class ScanService {
       nosniff: boolean;
     };
     ports: OpenPort[];
-    httpStack: {
-      port: number;
-      service: string;
-      version: string | null;
-      protocol: number;
-      transport: number;
-    }[];
+    httpStack: { name: string; version: string | null }[];
     infra: {
       asn: string;
       asnOwner: string;

@@ -1,28 +1,27 @@
-import { Database } from "bun:sqlite";
+import type { PostgresDatabase } from "../../infra/postgres";
 import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 
-export class SQLiteOrganizationRepository {
-  constructor(private db: Database) {}
+export class PostgresOrganizationRepository {
+  constructor(private db: PostgresDatabase) {}
 
   async findByDomain(domain: string): Promise<OrganizationRow | null> {
     const sql = `
-      SELECT id, name, root_domain as rootDomain, verification_token, verified 
+      SELECT id, name, root_domain AS "rootDomain", verification_token, verified
       FROM organizations 
-      WHERE root_domain = ?
+      WHERE root_domain = $1
     `;
 
-    const result = this.db.query<OrganizationRow, [string]>(sql).get(domain);
+    const result = (await this.db.query(sql).get(domain)) as OrganizationRow | undefined;
 
-    return result;
+    return result ?? null;
   }
 
-  async create(name: string, domain: string, token: string): Promise<number | bigint> {
-    const sql = `INSERT INTO organizations (name, root_domain,verification_token) VALUES (?, ?,?)`;
-    const result = this.db.prepare(sql).run(name, domain, token);
-    return result.lastInsertRowid;
+  async create(name: string, domain: string, token: string): Promise<number> {
+    const sql = `INSERT INTO organizations (name, root_domain, verification_token) VALUES ($1, $2, $3) RETURNING id`;
+    const result = (await this.db.prepare(sql).get(name, domain, token)) as { id: number };
+    return result.id;
   }
 
-  // En tu SQLiteOrganizationRepository
   async createToken(domain: string): Promise<string> {
     const existing = await this.findByDomain(domain);
 
@@ -32,10 +31,10 @@ export class SQLiteOrganizationRepository {
 
       const updateSql = `
       UPDATE organizations 
-      SET verification_token = ? 
-      WHERE root_domain = ?
+      SET verification_token = $1
+      WHERE root_domain = $2
     `;
-      this.db.prepare(updateSql).run(uniqueToken, domain);
+      await this.db.prepare(updateSql).run(uniqueToken, domain);
       return uniqueToken;
     }
 
@@ -46,7 +45,7 @@ export class SQLiteOrganizationRepository {
   }
 
   async findOrCreate(domain: string): Promise<number> {
-    const existing = (await this.findByDomain(domain)) as { id: number } | undefined;
+    const existing = await this.findByDomain(domain);
     if (existing) {
       return existing.id;
     }
@@ -78,13 +77,13 @@ export class SQLiteOrganizationRepository {
         to_rel.granted_role
       FROM organizations o
       INNER JOIN tenant_organizations to_rel ON o.id = to_rel.organization_id
-      WHERE o.root_domain = ? 
-        AND to_rel.user_id = ? 
-        AND to_rel.tenant_id = ?
+      WHERE o.root_domain = $1
+        AND to_rel.user_id = $2
+        AND to_rel.tenant_id = $3
       LIMIT 1;
     `;
 
-    const row = this.db.prepare(sql).get(domain, userId, tenantId) as
+    const row = (await this.db.prepare(sql).get(domain, userId, tenantId)) as
       | {
           organization_id: number;
           root_domain: string;
@@ -109,19 +108,19 @@ export class SQLiteOrganizationRepository {
     INSERT INTO tenant_organizations (
       tenant_id, organization_id, user_id, granted_role, invited_by
     )
-    VALUES (?, ?, ?, ?, ?)
+    VALUES ($1, $2, $3, $4, $5)
     ON CONFLICT(tenant_id, user_id, organization_id) 
     DO UPDATE SET 
       granted_role = excluded.granted_role,
       invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
   `;
-    this.db.prepare(sql).run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
+    await this.db.prepare(sql).run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
   }
 
   // 2. Marcar la organización como verificada
   async markAsVerified(organizationId: number): Promise<void> {
-    const sql = `UPDATE organizations SET verified = 1 WHERE id = ?`;
-    this.db.prepare(sql).run(organizationId);
+    const sql = `UPDATE organizations SET verified = 1 WHERE id = $1`;
+    await this.db.prepare(sql).run(organizationId);
   }
 
   // 3. Verificar si un Tenant tiene acceso a una Organización (Autorización)
@@ -129,9 +128,9 @@ export class SQLiteOrganizationRepository {
   async isTenantOwner(tenantId: number, organizationId: number): Promise<boolean> {
     const sql = `
       SELECT 1 FROM tenant_organizations 
-      WHERE tenant_id = ? AND organization_id = ?
+      WHERE tenant_id = $1 AND organization_id = $2
     `;
-    const result = this.db.query(sql).get(tenantId, organizationId);
+    const result = await this.db.query(sql).get(tenantId, organizationId);
     return !!result;
   }
 
@@ -143,11 +142,11 @@ export class SQLiteOrganizationRepository {
   ): Promise<boolean> {
     const sql = `
     UPDATE tenant_organizations 
-    SET granted_role = ? 
-    WHERE tenant_id = ? AND organization_id = ? AND user_id = ?
+    SET granted_role = $1
+    WHERE tenant_id = $2 AND organization_id = $3 AND user_id = $4
   `;
 
-    const result = this.db.prepare(sql).run(role, tenantId, organizationId, userId);
+    const result = await this.db.prepare(sql).run(role, tenantId, organizationId, userId);
     return result.changes > 0;
   }
   async addMember(
@@ -165,9 +164,9 @@ export class SQLiteOrganizationRepository {
       granted_role, 
       invited_by
     )
-    VALUES (?, ?, ?, ?, ?)
+    VALUES ($1, $2, $3, $4, $5)
   `;
-    const result = this.db
+    const result = await this.db
       .prepare(sql)
       .run(tenantId, organizationId, userId, role, invitedByUserId);
     return result.changes > 0;
@@ -183,16 +182,16 @@ export class SQLiteOrganizationRepository {
   } | null> {
     const sql = `
       SELECT
-        to_rel.granted_role AS grantedRole,
-        o.root_domain AS orgDomain,
-        to_rel.organization_id AS organizationId
+        to_rel.granted_role AS "grantedRole",
+        o.root_domain AS "orgDomain",
+        to_rel.organization_id AS "organizationId"
       FROM tenant_organizations to_rel
       JOIN organizations o ON o.id = to_rel.organization_id
-      WHERE to_rel.user_id = ? AND to_rel.organization_id = ?
+      WHERE to_rel.user_id = $1 AND to_rel.organization_id = $2
       LIMIT 1;
     `;
 
-    const row = this.db.prepare(sql).get(userId, organizationId) as
+    const row = (await this.db.prepare(sql).get(userId, organizationId)) as
       | { grantedRole: GrantedRole; orgDomain: string; organizationId: number }
       | undefined;
 
@@ -201,18 +200,18 @@ export class SQLiteOrganizationRepository {
   async getAllMembersByOrgId(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
     const sql = `
       SELECT 
-        u.id as userId,
+        u.id AS "userId",
         u.email,
-        to_rel.granted_role as grantedRole,
-        to_rel.created_at as joinedAt,
-        inviter.email as invitedByEmail
+        to_rel.granted_role AS "grantedRole",
+        to_rel.created_at AS "joinedAt",
+        inviter.email AS "invitedByEmail"
       FROM tenant_organizations to_rel
       JOIN users u ON to_rel.user_id = u.id
       LEFT JOIN users inviter ON to_rel.invited_by = inviter.id
-      WHERE to_rel.organization_id = ? AND to_rel.tenant_id = ?
+      WHERE to_rel.organization_id = $1 AND to_rel.tenant_id = $2
     `;
 
-    const rows = this.db.prepare(sql).all(organizationId, tenantId) as MemberDTO[];
+    const rows = await this.db.prepare(sql).all<MemberDTO>(organizationId, tenantId);
     return rows;
   }
 
@@ -229,49 +228,53 @@ export class SQLiteOrganizationRepository {
     const sql = `
       INSERT INTO invitations (
         tenant_id, organization_id, email, token, role, invited_by, status, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
+      ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', $7)
+      RETURNING id
     `;
-    const res = this.db
+    const res = (await this.db
       .prepare(sql)
-      .run(tenantId, organizationId, email, token, role, invitedByUserId, expiresAt);
-    return Number(res.lastInsertRowid);
+      .get(tenantId, organizationId, email, token, role, invitedByUserId, expiresAt)) as {
+      id: number;
+    };
+    return res.id;
   }
 
   async findInvitationByToken(token: string): Promise<InvitationRow | null> {
-    const sql = `SELECT * FROM invitations WHERE token = ? LIMIT 1`;
-    const row = this.db.prepare(sql).get(token) as InvitationRow | undefined;
+    const sql = `SELECT * FROM invitations WHERE token = $1 LIMIT 1`;
+    const row = (await this.db.prepare(sql).get(token)) as InvitationRow | undefined;
     return row ?? null;
   }
 
   async findPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {
-    const sql = `SELECT * FROM invitations WHERE tenant_id = ? AND organization_id = ? AND status = 'PENDING'`;
-    const rows = this.db.prepare(sql).all(tenantId, organizationId) as InvitationRow[];
+    const sql = `SELECT * FROM invitations WHERE tenant_id = $1 AND organization_id = $2 AND status = 'PENDING'`;
+    const rows = await this.db.prepare(sql).all<InvitationRow>(tenantId, organizationId);
     return rows;
   }
 
   async markInvitationAccepted(invitationId: number, acceptedByUserId: number): Promise<boolean> {
-    const sql = `UPDATE invitations SET status = 'ACCEPTED', accepted = 1, accepted_by = ? WHERE id = ? AND status = 'PENDING'`;
-    const res = this.db.prepare(sql).run(acceptedByUserId, invitationId);
+    const sql = `UPDATE invitations SET status = 'ACCEPTED', accepted = 1, accepted_by = $1 WHERE id = $2 AND status = 'PENDING'`;
+    const res = await this.db.prepare(sql).run(acceptedByUserId, invitationId);
     return res.changes > 0;
   }
 
   async markInvitationRejected(invitationId: number): Promise<boolean> {
-    const sql = `UPDATE invitations SET status = 'REJECTED' WHERE id = ? AND status = 'PENDING'`;
-    const res = this.db.prepare(sql).run(invitationId);
+    const sql = `UPDATE invitations SET status = 'REJECTED' WHERE id = $1 AND status = 'PENDING'`;
+    const res = await this.db.prepare(sql).run(invitationId);
     return res.changes > 0;
   }
 
   async revokeInvitation(invitationId: number): Promise<boolean> {
-    const sql = `UPDATE invitations SET status = 'REVOKED' WHERE id = ? AND status = 'PENDING'`;
-    const res = this.db.prepare(sql).run(invitationId);
+    const sql = `UPDATE invitations SET status = 'REVOKED' WHERE id = $1 AND status = 'PENDING'`;
+    const res = await this.db.prepare(sql).run(invitationId);
     return res.changes > 0;
   }
-  createUnverifiedOrg(domain: string): number {
+  async createUnverifiedOrg(domain: string): Promise<number> {
     const insertSql = `
       INSERT INTO organizations (name, root_domain, verified) 
-      VALUES (?, ?, 0)
+      VALUES ($1, $2, 0)
+      RETURNING id
     `;
-    const result = this.db.prepare(insertSql).run(domain, domain);
-    return Number(result.lastInsertRowid);
+    const result = (await this.db.prepare(insertSql).get(domain, domain)) as { id: number };
+    return result.id;
   }
 }

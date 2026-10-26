@@ -17,7 +17,7 @@
     "typescript-eslint": "^8.60.1"
   },
   "scripts": {
-    "dev": "bun run --watch src/index.ts",
+    "dev": "bun run --watch server.ts",
     "lint": "eslint \"src/**/*.ts\"",
     "lint:fix": "eslint \"src/**/*.ts\" --fix",
     "format": "prettier --write \"src/**/*.ts\"",
@@ -27,9 +27,11 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@aws-sdk/client-ecs": "^3.1149.0",
     "jose": "^6.2.3",
     "nodemailer": "^9.0.3",
     "pdf-lib": "^1.17.1",
+    "postgres": "^3.4.9",
     "tldts": "^7.4.10",
     "validator": "^13.15.35",
     "xss": "^1.0.14",

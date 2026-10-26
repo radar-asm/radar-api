@@ -1,4 +1,24 @@
-import { Database } from "bun:sqlite";
+import type { PostgresDatabase } from "../../infra/postgres";
+import type { DeltaFilters } from "./deltaContract";
+
+export type DeltaScanInfo = {
+  targetRoot: string;
+  tenantId: number;
+};
+
+export type DeltaTargetSnapshot = {
+  host: string;
+  [field: string]: unknown;
+};
+
+export type DeltaChange = {
+  host: string;
+  changeType: 1 | 2 | 3;
+  field: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+};
+
 type ChangeTypeItem = {
   typeId: number;
   totalChanges: number;
@@ -52,12 +72,113 @@ export interface GlobalAnalyticsDTO {
   };
 }
 
-export class SQLiteDeltaRepository {
+export class PostgresDeltaRepository {
   private cache: GlobalAnalyticsDTO | null = null;
   private lastFetchTime: number = 0;
   private readonly cacheTTLMs: number = 10 * 60 * 1000; // 10 minutos
 
-  constructor(private db: Database) {}
+  constructor(private db: PostgresDatabase) {}
+
+  async getScanInfo(scanId: number): Promise<DeltaScanInfo | null> {
+    const scan = await this.db
+      .prepare(
+        'SELECT target_root AS "targetRoot", tenant_id AS "tenantId" FROM scans WHERE id = $1',
+      )
+      .get<DeltaScanInfo>(scanId);
+    return scan ?? null;
+  }
+
+  async getPreviousScanId(scanInfo: DeltaScanInfo, currentScanId: number): Promise<number | null> {
+    const previousScan = await this.db
+      .prepare(
+        `SELECT id FROM scans
+         WHERE target_root = $1 AND tenant_id = $2
+           AND id < $3 AND status = 'completed'
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get<{ id: number }>(scanInfo.targetRoot, scanInfo.tenantId, currentScanId);
+    return previousScan?.id ?? null;
+  }
+
+  async getTargetsForScan(scanId: number): Promise<DeltaTargetSnapshot[]> {
+    return this.db
+      .prepare(
+        `SELECT host, ip, status_code, webserver, app_status, title
+         FROM targets WHERE scan_id = $1`,
+      )
+      .all<DeltaTargetSnapshot>(scanId);
+  }
+
+  async saveChangesForScan(scanId: number, changes: DeltaChange[]): Promise<void> {
+    await this.db.transaction(async (): Promise<void> => {
+      await this.db.prepare("DELETE FROM scan_changes WHERE scan_id = $1").run(scanId);
+      const statement = this.db.prepare(
+        `INSERT INTO scan_changes
+          (scan_id, host, change_type, field_changed, old_value, new_value)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+      );
+      for (const change of changes) {
+        await statement.run(
+          scanId,
+          change.host,
+          change.changeType,
+          change.field,
+          change.oldValue,
+          change.newValue,
+        );
+      }
+    });
+  }
+
+  async getFilteredChanges(
+    scanId: number,
+    filters?: DeltaFilters,
+  ): Promise<
+    Array<{
+      host: string;
+      changeType: number;
+      field: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }>
+  > {
+    let query = `
+            SELECT host, change_type AS "changeType", field_changed AS field,
+              old_value AS "oldValue", new_value AS "newValue", created_at AS "createdAt"
+      FROM scan_changes
+            WHERE scan_id = $1
+    `;
+    const params: Array<number | string> = [scanId];
+
+    if (filters?.app_status?.length) {
+      const startIndex = params.length + 1;
+      const placeholders = filters.app_status
+        .map((_, index): string => `$${startIndex + index}`)
+        .join(",");
+      query += ` AND (field_changed = 'app_status' AND new_value IN (${placeholders}))`;
+      params.push(...filters.app_status.map(String));
+    }
+
+    if (filters?.webservers?.length) {
+      const startIndex = params.length + 1;
+      const placeholders = filters.webservers
+        .map((_, index): string => `$${startIndex + index}`)
+        .join(",");
+      query += ` AND (field_changed = 'webserver' AND new_value IN (${placeholders}))`;
+      params.push(...filters.webservers.map(String));
+    }
+
+    query += " ORDER BY id ASC";
+    return this.db.prepare(query).all<{
+      host: string;
+      changeType: number;
+      field: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }>(...params);
+  }
 
   private readonly LATEST_TARGETS_CTE = `
     WITH latest_targets AS (
@@ -71,7 +192,7 @@ export class SQLiteDeltaRepository {
           ) AS rn
         FROM targets t
         INNER JOIN scans s ON s.id = t.scan_id
-        WHERE s.created_at >= datetime('now', '-30 days')
+        WHERE s.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
       )
       WHERE rn = 1
     )
@@ -88,19 +209,19 @@ export class SQLiteDeltaRepository {
     const sqlCoverage = `
       ${this.LATEST_TARGETS_CTE}
       SELECT
-        (SELECT COUNT(*) FROM latest_targets) AS totalTargets,
+        (SELECT COUNT(*)::INTEGER FROM latest_targets) AS "totalTargets",
         (
           SELECT COUNT(*)
           FROM scans
-          WHERE created_at >= datetime('now', '-30 days')
-        ) AS totalScans,
+          WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+        )::INTEGER AS "totalScans",
         (
           SELECT COUNT(DISTINCT ip)
           FROM latest_targets
           WHERE ip IS NOT NULL AND ip != ''
-        ) AS totalIps;
+        )::INTEGER AS "totalIps";
     `;
-    const coverage = this.db.prepare(sqlCoverage).get() as {
+    const coverage = (await this.db.prepare(sqlCoverage).get()) as {
       totalTargets: number;
       totalScans: number;
       totalIps: number;
@@ -117,13 +238,13 @@ export class SQLiteDeltaRepository {
           FROM latest_targets t
           INNER JOIN ports p ON p.target_id = t.id
           WHERE p.port IN (21, 22, 23, 3306, 5432, 6379, 1433, 27017)
-        ) AS targetsWithCriticalPorts,
+        )::INTEGER AS "targetsWithCriticalPorts",
 
         (
           SELECT COUNT(*)
           FROM latest_targets
           WHERE hsts = 0 OR csp = 0 OR xfo = 0 OR nosniff = 0
-        ) AS targetsWithInsecureHeaders,
+        )::INTEGER AS "targetsWithInsecureHeaders",
 
         (
           SELECT COUNT(*)
@@ -134,9 +255,9 @@ export class SQLiteDeltaRepository {
               WHERE p.target_id = t.id 
                 AND p.port IN (21, 22, 23, 3306, 5432, 6379, 1433, 27017)
             )
-        ) AS targetsWithoutKnownIssues;
+        )::INTEGER AS "targetsWithoutKnownIssues";
     `;
-    const postureRaw = this.db.prepare(sqlPosture).get() as {
+    const postureRaw = (await this.db.prepare(sqlPosture).get()) as {
       targetsWithCriticalPorts: number;
       targetsWithInsecureHeaders: number;
       targetsWithoutKnownIssues: number;
@@ -155,15 +276,15 @@ export class SQLiteDeltaRepository {
       SELECT
         p.port,
         MAX(p.service) AS service,
-        COUNT(DISTINCT p.target_id) AS totalExposed
+        COUNT(DISTINCT p.target_id)::INTEGER AS "totalExposed"
       FROM ports p
       INNER JOIN latest_targets t ON t.id = p.target_id
       WHERE p.port IN (21, 22, 23, 3306, 5432, 6379, 1433, 27017)
       GROUP BY p.port
-      ORDER BY totalExposed DESC
+      ORDER BY "totalExposed" DESC
       LIMIT 10;
     `;
-    const topExposedPorts = this.db.prepare(sqlPorts).all() as Array<{
+    const topExposedPorts = (await this.db.prepare(sqlPorts).all()) as Array<{
       port: number;
       service: string | null;
       totalExposed: number;
@@ -174,14 +295,14 @@ export class SQLiteDeltaRepository {
       ${this.LATEST_TARGETS_CTE}
       SELECT
         webserver AS server,
-        COUNT(*) AS totalTargets
+        COUNT(*)::INTEGER AS "totalTargets"
       FROM latest_targets
       WHERE webserver IS NOT NULL AND webserver != ''
       GROUP BY webserver
-      ORDER BY totalTargets DESC
+      ORDER BY "totalTargets" DESC
       LIMIT 10;
     `;
-    const topWebServers = this.db.prepare(sqlWebServers).all() as Array<{
+    const topWebServers = (await this.db.prepare(sqlWebServers).all()) as Array<{
       server: string;
       totalTargets: number;
     }>;
@@ -191,16 +312,16 @@ export class SQLiteDeltaRepository {
       ${this.LATEST_TARGETS_CTE}
       SELECT
         i.country,
-        COUNT(DISTINCT t.host) AS totalTargets,
-        COUNT(DISTINCT CASE WHEN i.isProxy = 1 THEN t.host END) AS proxyTargets
+        COUNT(DISTINCT t.host)::INTEGER AS "totalTargets",
+        COUNT(DISTINCT CASE WHEN i.isProxy = 1 THEN t.host END)::INTEGER AS "proxyTargets"
       FROM latest_targets t
       INNER JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
       WHERE i.country IS NOT NULL AND i.country != ''
       GROUP BY i.country
-      ORDER BY totalTargets DESC
+      ORDER BY "totalTargets" DESC
       LIMIT 15;
     `;
-    const geoDistribution = this.db.prepare(sqlGeo).all() as Array<{
+    const geoDistribution = (await this.db.prepare(sqlGeo).all()) as Array<{
       country: string;
       totalTargets: number;
       proxyTargets: number;
@@ -208,24 +329,24 @@ export class SQLiteDeltaRepository {
 
     // 6. Evolución
     const sqlEvolutionTotal = `
-      SELECT COUNT(*) AS changesDetected
+      SELECT COUNT(*)::INTEGER AS "changesDetected"
       FROM scan_changes
-      WHERE created_at >= datetime('now', '-30 days');
+      WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days';
     `;
-    const evolutionTotal = this.db.prepare(sqlEvolutionTotal).get() as {
+    const evolutionTotal = (await this.db.prepare(sqlEvolutionTotal).get()) as {
       changesDetected: number;
     };
 
     const sqlChangeTypes = `
       SELECT
-        change_type AS typeId,
-        COUNT(*) AS totalChanges
+        change_type AS "typeId",
+        COUNT(*)::INTEGER AS "totalChanges"
       FROM scan_changes
-      WHERE created_at >= datetime('now', '-30 days')
+      WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
       GROUP BY change_type
-      ORDER BY totalChanges DESC;
+      ORDER BY "totalChanges" DESC;
     `;
-    const rawChangeTypes = this.db.prepare(sqlChangeTypes).all() as Array<{
+    const rawChangeTypes = (await this.db.prepare(sqlChangeTypes).all()) as Array<{
       typeId: number;
       totalChanges: number;
     }>;
@@ -248,16 +369,16 @@ export class SQLiteDeltaRepository {
     const sqlMostChangedFields = `
       SELECT
         field_changed AS field,
-        COUNT(*) AS totalChanges
+        COUNT(*)::INTEGER AS "totalChanges"
       FROM scan_changes
-      WHERE created_at >= datetime('now', '-30 days')
+      WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
         AND field_changed IS NOT NULL
         AND field_changed != ''
       GROUP BY field_changed
-      ORDER BY totalChanges DESC
+      ORDER BY "totalChanges" DESC
       LIMIT 10;
     `;
-    const mostChangedFields = this.db.prepare(sqlMostChangedFields).all() as Array<{
+    const mostChangedFields = (await this.db.prepare(sqlMostChangedFields).all()) as Array<{
       field: string;
       totalChanges: number;
     }>;

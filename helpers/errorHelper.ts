@@ -57,6 +57,8 @@ export const Errors = {
 
   InvalidDomain: (message = "The provided domain is invalid.") =>
     new AppError("INVALID_DOMAIN", message, 400),
+  InvalidIdFormat: (message = "Bad Request: Invalid ID format.") =>
+    new AppError("INVALID_ID_FORMAT", message, 400),
 
   OrgNotVerified: (extra: Record<string, unknown> = {}) =>
     new AppError(
@@ -65,6 +67,8 @@ export const Errors = {
       403,
       extra
     ),
+   BadRequest: (message = "Bad request.") =>
+    new AppError("BAD_REQUEST", message, 400),
 
   UserNotInOrg: (extra: Record<string, unknown> = {}) =>
     new AppError(
@@ -73,7 +77,6 @@ export const Errors = {
       403,
       extra
     ),
-
   UnauthorizedRole: (message = "You do not have permission to perform this action.") =>
     new AppError("UNAUTHORIZED", message, 403),
 

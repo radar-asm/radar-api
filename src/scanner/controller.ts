@@ -1,7 +1,5 @@
 import { type ScanService } from "./service";
 import type { AuthContext } from "../types";
-import { sendToApiProccessedData } from "../../helpers/webhookapievent";
-import { EventEmitter } from "node:events";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";

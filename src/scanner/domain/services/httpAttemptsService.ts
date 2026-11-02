@@ -1,8 +1,8 @@
-import type { BypassAttempt } from "../../types";
-import type { PostgresScanRepository } from "../repository";
+import type { BypassAttempt } from "../../../types";
+import type { PostgresScanRepository } from "../../repository";
 
 export class HttpAttemptsService {
-  constructor(private readonly scanRepository: PostgresScanRepository) {}
+  constructor(private readonly scanRepository: PostgresScanRepository) { }
 
   async saveForTarget(
     scanId: number | bigint,

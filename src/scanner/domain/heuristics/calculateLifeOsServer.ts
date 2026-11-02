@@ -1,5 +1,5 @@
-import { STATUS_WEIGHTS } from "../../const";
-import type { AnalyzedTarget } from "../../types";
+import { STATUS_WEIGHTS } from "../../../const";
+import type { AnalyzedTarget } from "../../../types";
 
 /**
  * Estima si un host está vivo y cuánto valor aporta su respuesta HTTP al riesgo.

@@ -1,4 +1,4 @@
-import type { AnalyzedTarget } from "../../types";
+import type { AnalyzedTarget } from "../../../types";
 
 /**
  * Calcula la superficie de red expuesta por un activo.

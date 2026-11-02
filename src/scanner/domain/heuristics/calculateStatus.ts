@@ -1,4 +1,4 @@
-import type { AnalyzedTarget, HttpIntel, Technology } from "../../types";
+import type { AnalyzedTarget, HttpIntel, Technology } from "../../../types";
 
 export function calculateStatus(item: AnalyzedTarget): number {
   if (item.ip === "0.0.0.0") {
@@ -28,9 +28,9 @@ export function getServerInfo(
   const techSummary =
     stack.length > 0
       ? stack
-          .map((t: Technology): string => t.name)
-          .join(", ")
-          .slice(0, 30)
+        .map((t: Technology): string => t.name)
+        .join(", ")
+        .slice(0, 30)
       : "--";
 
   return {

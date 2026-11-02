@@ -1,5 +1,5 @@
-import { criticalKeywords, SENSORS } from "../../const";
-import type { AnalyzedTarget } from "../../types";
+import { criticalKeywords, SENSORS } from "../../../const";
+import type { AnalyzedTarget } from "../../../types";
 
 /**
  * Calcula el impacto de negocio asociado al activo analizado.

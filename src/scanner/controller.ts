@@ -2,19 +2,19 @@ import { type ScanService } from "./service";
 import type { AuthContext } from "../types";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import { EventEmitter } from "node:events";
-import { type DeltaEngineService } from "../delta/deltaService";
-import { OrganizationController } from "../organizations/controller";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
 import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper';
+import type { StreamService } from './domain/services/streamService';
 
 export class ScanController {
   constructor(
 
     private scanService: ScanService,
-    private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
+    private streamService: StreamService
   ) { }
+
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
@@ -116,61 +116,17 @@ export class ScanController {
 
   streamEvents = (req: Request, context: AuthContext | undefined): Response => {
     if (!context?.tenantId || !context?.userId) {
-      return new Response("Unauthorized", { status: 401 });
+      return createErrorResponse(Errors.UnauthorizedRole()); // O un 401 custom
     }
 
     const userId = context.userId;
-    let heartbeatTimer: Timer;
-    let currentController: ReadableStreamDefaultController;
 
-    const cleanup = (): void => {
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
-      if (currentController) {
-        this.removeTenantController(userId, currentController);
-      }
-    };
+    // 1. Pedimos el ReadableStream limpio al servicio
+    const stream = this.streamService.createClientStream(userId);
 
-    req.signal.addEventListener("abort", (): void => {
-      console.log(`[STREAM-TRACE] Abort detectado para UserId: ${userId}. Limpiando socket...`);
-      cleanup();
-    });
-
-    const stream = new ReadableStream({
-      start: (controller): void => {
-        currentController = controller;
-        const existingConnections = this.openConnections.get(userId);
-        if (existingConnections && existingConnections.size > 0) {
-          existingConnections.forEach((prevController): void => {
-            try {
-              prevController.close();
-            } catch {
-              // Ya estaba cerrado
-            }
-          });
-          existingConnections.clear();
-        } else {
-          this.openConnections.set(userId, new Set());
-        }
-        this.openConnections.get(userId)!.add(controller);
-        // 🚨 FIX 2: Log exacto de conexiones reales guardadas
-        const activeCount = this.openConnections.get(userId)?.size || 0;
-        console.log(
-          `[STREAM-TRACE 2] Cliente SSE conectado. UserId: ${userId} | Conexiones activas: ${activeCount}`,
-        );
-
-        controller.enqueue(`data: {"status":"connected"}\n\n`);
-
-        heartbeatTimer = setInterval((): void => {
-          try {
-            controller.enqueue(":\n\n");
-          } catch {
-            cleanup();
-          }
-        }, 5000);
-      },
-      cancel: (): void => {
-        cleanup();
-      },
+    // 2. El controlador solo maneja el transporte HTTP y los headers
+    req.signal.addEventListener("abort", () => {
+      console.log(`[StreamController] Abort detectado para UserId: ${userId}`);
     });
 
     return new Response(stream, {
@@ -186,19 +142,6 @@ export class ScanController {
       },
     });
   };
-
-  private removeTenantController(
-    tenantOrUserId: number,
-    controller: ReadableStreamDefaultController,
-  ): void {
-    const controllers = this.openConnections.get(tenantOrUserId);
-    if (controllers) {
-      controllers.delete(controller);
-      if (controllers.size === 0) {
-        this.openConnections.delete(tenantOrUserId);
-      }
-    }
-  }
 
   getHostDetailById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);

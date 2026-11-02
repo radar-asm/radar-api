@@ -1,9 +1,9 @@
 import { PostgresScanRepository, type FinalizationTarget } from './repository';
 import { SENSORS } from "../const";
-import { calculatePriority } from "./services/calculatePriority";
-import { refineInfraExposure } from "./services/refineExposure";
-import { HttpAttemptsService } from "./services/httpAttemptsService";
-import { ScanReportPdfService } from "./services/scanReportPdfService";
+import { calculatePriority } from "./domain/heuristics/calculatePriority";
+import { refineInfraExposure } from "./domain/heuristics/refineExposure";
+import { HttpAttemptsService } from "./domain/services/httpAttemptsService";
+import { ScanReportPdfService } from "./domain/services/scanReportPdfService";
 import type {
   ASNIntel,
   AnalyzedTarget,
@@ -704,6 +704,5 @@ export class ScanService {
       `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
     );
     return "processed"
-
   }
 }

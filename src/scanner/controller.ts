@@ -55,14 +55,22 @@ export class ScanController {
     }
   };
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
-    if (!context) {
-      return createErrorResponse("BAD_REQUEST", "Bad request", 400)
-    }
-    const urlObj = new URL(req.url);
-    const target = urlObj.searchParams.get("target");
+    try {
+      if (!context) {
+        return createErrorResponse("BAD_REQUEST", "Bad request", 400)
+      }
+      const urlObj = new URL(req.url);
+      const target = urlObj.searchParams.get("target");
 
-    const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId);
-    return Response.json(dashboardData);
+      const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId);
+      return Response.json(dashboardData);
+    } catch (error) {
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
+    }
+
   };
 
   // POST /api/webhook
@@ -99,12 +107,9 @@ export class ScanController {
     } catch (error) {
       console.error("[ScanController.handleWebhook] Error:", error);
 
-      // Si es un error de dominio de nuestro catálogo, lo traducimos limpio
       if (error instanceof AppError) {
         return createErrorResponse(error);
       }
-
-      // Si ocurre cualquier otra cosa inesperada
       return createErrorResponse(Errors.InternalError());
     }
   };

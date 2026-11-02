@@ -3,9 +3,9 @@ import type { GrantedRole, TenantRow, TenantType } from "../types";
 import { PostgresTenantRepository } from "./repository";
 
 export class TenantService {
-  constructor(private tenantRepository: PostgresTenantRepository) {}
+  constructor(private tenantRepository: PostgresTenantRepository) { }
 
-  // Busca el tenant completo (lo usás en el login para sacar el plan_tier)
+  // Busca el tenant completo
   async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     return await this.tenantRepository.getTenantById(tenantId);
   }
@@ -14,7 +14,7 @@ export class TenantService {
     return await this.tenantRepository.createTenant({ name, tenantType });
   }
 
-  // Vincula el tenant con una organización (infraestructura descubierta)
+  // Vincula el tenant con una organización 
   async linkOrganization(
     tenantId: number,
     organizationId: number,
@@ -36,7 +36,7 @@ export class TenantService {
 
     const currentScans = await this.tenantRepository.getMonthlyScanCount(tenantId);
 
-    // Si es premium, barra libre, no hay límite
+    // Si es premium no hay límite
     if (tenant.plan_tier === "premium") {
       return { allowed: true, current: currentScans, max: Infinity };
     }

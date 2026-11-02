@@ -1,7 +1,7 @@
 import { type EmailService } from "../../helpers/emailService";
 import type { AuthContext, TenantType } from "../types";
 import { type UserService } from "./service";
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
 import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper';
@@ -142,67 +142,33 @@ export class UserController {
     }
   }
 
-  async verifyEmail(req: Request): Promise<Response> {
+  verifyEmail = async (req: Request): Promise<Response> => {
     try {
       const url = new URL(req.url);
       const token = url.searchParams.get("token");
       console.log("[EMAIL VERIFICATION:]", { token });
+
       if (!token) {
-        return Response.json(
-          {
-            error: "MISSING_TOKEN",
-            message: "Verification token is required.",
-          },
-          { status: 400 },
-        );
+        return createErrorResponse("MISSING_TOKEN", "Verification token is required.", 400);
       }
 
       const { payload } = await jwtVerify(token, JWT_SECRET);
-      const tenantId = payload.userId;
-      const email = payload.email;
-      const purpose = payload.purpose;
-      console.log("[VALIDATION PAYLOAD:]", tenantId, email, purpose);
-      if (purpose !== "email_verification") {
-        return Response.json(
-          {
-            error: "INVALID_TOKEN_PURPOSE",
-            message: "The provided token is not valid for email verification.",
-          },
-          { status: 400 },
-        );
-      }
-      if (typeof tenantId !== "number" || tenantId <= 0 || typeof email !== "string") {
-        return Response.json(
-          {
-            error: "MALFORMED_TOKEN_PAYLOAD",
-            message: "Token payload structure is invalid.",
-          },
-          { status: 400 },
-        );
-      }
+      const tenantId = payload.tenantId as number;
+      const email = (payload.email as string).trim().toLowerCase();
+      const purpose = payload.purpose as string;
 
-      const user = await this.userService.findUserByEmail(email.trim().toLowerCase());
-      console.log("[USER FOUND BY EMAIL:]", { user });
-      if (!user || user.tenant_id !== tenantId) {
-        console.log("[USER NOT FOUND ERROR:]", user?.id, tenantId);
-        return Response.json(
-          {
-            error: "USER_NOT_FOUND",
-            message: "User associated with this token was not found.",
-          },
-          { status: 404 },
-        );
-      }
-      if (user.status === "active") {
+      console.log("[VALIDATION PAYLOAD:]", tenantId, email, purpose);
+
+      const resultState = await this.userService.verifyEmail(purpose, tenantId, email);
+
+      if (resultState === "already_verified") {
         return Response.json({ message: "Account is already verified." }, { status: 200 });
       }
 
-      const isUserActive = await this.userService.activateUser(user.id);
-      console.log("[VALIDATING USER:]", isUserActive);
       return Response.json({ message: "Account verified successfully." }, { status: 200 });
+
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error("[UserController.verifyEmail] Error:", message);
+      console.error("[UserController.verifyEmail] Error:", error);
       if (error instanceof AppError) {
         return createErrorResponse(error);
       }

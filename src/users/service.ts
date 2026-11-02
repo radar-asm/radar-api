@@ -60,7 +60,7 @@ export class UserService {
         return { tenantId, orgId };
       }
       const verificationToken = await new SignJWT({
-        userId: Number(tenantId),
+        tenantId: Number(tenantId),
         email: email,
         purpose: "email_verification",
       })
@@ -136,5 +136,30 @@ export class UserService {
       .setExpirationTime(`${JWT_SESSION_EXPIRATION_SECONDS}s`)
       .sign(JWT_SECRET);
     return { user, tenant, jwt }
+  }
+  async verifyEmail(purpose: string, tenantId: number, email: string): Promise<string> {
+    if (purpose !== "email_verification") {
+      throw Errors.BadRequest("The provided token is not valid for email verification.");
+    }
+    if (typeof tenantId !== "number" || tenantId <= 0 || typeof email !== "string") {
+      throw Errors.BadRequest("Token payload structure is invalid.");
+    }
+
+    const user = await this.findUserByEmail(email);
+    console.log("[USER FOUND BY EMAIL:]", { user });
+
+    if (!user || user.tenant_id !== tenantId) {
+      console.log("[USER NOT FOUND ERROR:]", user?.id, tenantId);
+      throw Errors.BadRequest("User associated with this token was not found.");
+    }
+
+    if (user.status === "active") {
+      return "already_verified";
+    }
+
+    await this.activateUser(user.id);
+    console.log("[VALIDATING USER: Activated]");
+
+    return "verified";
   }
 }

@@ -11,11 +11,9 @@ import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper
 
 export class ScanController {
   constructor(
-    private deltaService: DeltaEngineService,
+
     private scanService: ScanService,
-    private apiEvents: EventEmitter,
     private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
-    private orgController: OrganizationController, // la puedo eliminar esta dependencia
   ) { }
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
@@ -73,108 +71,41 @@ export class ScanController {
     try {
       console.log("[WEBHOOK STREAM Iniciando....:]");
       const url = new URL(req.url);
-      const orgId = url.searchParams.get("org_id");
+
       const tenantIdFromQuery = url.searchParams.get("tenant_id");
-      const tenantId =context?.tenantId 
-      const numericOrgId = Number(orgId);
+      const tenantId = context?.tenantId
       const numericTenantId = typeof tenantId === "number" ? Number(tenantId) : NaN;
 
-      if (isNaN(numericTenantId) || tenantId!== Number(tenantIdFromQuery)) {
-        return createErrorResponse("UNAUTHORIZED", "Not authorized", 401)
-      }
+      const orgId = url.searchParams.get("org_id");
+      const numericOrgId = Number(orgId);
 
       const body = parseRadarWebhook(await req.json());
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
-      console.log("webhook pasando por los IDS");
 
-      if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
-        return createErrorResponse("BAD_REQUEST", "Bad Request: Invalid ID format", 400)
-      }
-
-      const validScanContext = await this.scanService.belongsToTenantAndOrganization(
+      const result = await this.scanService.handleWebhook({
+        numericOrgId,
+        tenantId,
+        tenantIdFromQuery,
         numericScanId,
         numericTenantId,
-        numericOrgId,
-      );
-      console.log("conexto validado", validScanContext);
-      if (!validScanContext) {
-        return createErrorResponse("BAD_REQUEST", "Bad Request: Scan context mismatch", 400)
-      }
-
-      if (body.status === "completed" || body.event?.includes("finished")) {
-        console.log("webhook completo o finalizado");
-        if (scanId) {
-          this.scanService
-            .enrichScanIPsInBulk(Number(scanId))
-            .then(async (): Promise<void> => {
-              await this.scanService.finalizeScan(Number(scanId));
-              await this.deltaService.computeDelta(Number(scanId));
-              const ownerUserId = await this.scanService.getScanOwnerUserId(Number(scanId));
-              console.log("[SCAN COMPLETED]");
-              this.apiEvents.emit("radar_event", {
-                ...body,
-                status: "completed",
-                analysisState: "complete",
-                tenantId: numericTenantId,
-                userId: ownerUserId,
-              });
-            })
-            .catch((err): void =>
-              console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err),
-            );
-        }
-        return new Response("OK", { status: 200 });
-      }
-
-      // CASO 2: Evento en progreso (streaming)
-      const {
-        enrichedResponse,
-        payload,
-        priorityCalculated,
-        statusCalculated,
-        isTrustful,
-        scoringTarget,
-      } = sendToApiProccessedData(body);
-      console.log("Enviado a processar la data");
-      const ownerUserId = await this.scanService.getScanOwnerUserId(Number(payload.scanId));
-      console.log("[WEBHOOK: OwnerUserId]", ownerUserId);
-      const savedResults = await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
-        priority: priorityCalculated,
-        appStatus: statusCalculated,
-        isServerTrustful: !!isTrustful,
-      });
-
-      if (!savedResults) {
+        body,
+        scanId
+      })
+      if (result === "stale") {
         return new Response("Stale webhook ignored", { status: 200 });
       }
+      return new Response("OK", { status: 200 });
+    } catch (error) {
+      console.error("[ScanController.handleWebhook] Error:", error);
 
-      if (scoringTarget.analysis_phase === 3 || scoringTarget.analysis_state === "complete") {
-        await this.scanService.saveHttpAttempts(
-          payload.scanId,
-          scoringTarget.host,
-          scoringTarget.http_intel?.attempts || [],
-        );
+      // Si es un error de dominio de nuestro catálogo, lo traducimos limpio
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
       }
 
-      this.apiEvents.emit("radar_event", {
-        ...enrichedResponse,
-        payload: {
-          ...enrichedResponse.payload,
-          id: savedResults,
-        },
-        analysisState: scoringTarget.analysis_state ?? "partial",
-        tenantId: numericTenantId,
-        userId: ownerUserId,
-      });
-      console.log(
-        `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
-      );
-
-      return new Response("OK", { status: 200 });
-    } catch (error) { 
-      console.error("[ScanController.handleWebhook] Error:", error);
-      return createErrorResponse("BAD_REQUEST", "Bad Request", 400)
+      // Si ocurre cualquier otra cosa inesperada
+      return createErrorResponse(Errors.InternalError());
     }
   };
 
@@ -194,7 +125,6 @@ export class ScanController {
       }
     };
 
-    // 🚨 EL FIX: Escuchar la desconexión inmediata emitida por el navegador a nivel HTTP
     req.signal.addEventListener("abort", (): void => {
       console.log(`[STREAM-TRACE] Abort detectado para UserId: ${userId}. Limpiando socket...`);
       cleanup();

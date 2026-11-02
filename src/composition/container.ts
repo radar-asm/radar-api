@@ -38,12 +38,11 @@ export const scanService = new ScanService(
   scanRepository,
   httpAttemptsService,
   scanReportPdfService,
-  orgService
+  orgService,
+  deltaService,
+  apiEvents,
 );
 export const scanController = new ScanController(
-  deltaService,
   scanService,
-  apiEvents,
   userConnections,
-  orgController,
 );

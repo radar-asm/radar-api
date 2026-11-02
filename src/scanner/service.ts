@@ -16,17 +16,23 @@ import type {
   AnalysisPhase,
   AnalysisState,
   AuthContext,
+  RadarWebhookRequest,
 } from "../types";
 import cloudWorker from '../../infra/scannerWorker';
 import type { OrganizationService } from '../organizations/service';
 import { Errors, createErrorResponse } from '../../helpers/errorHelper';
+import type { EventEmitter } from 'nodemailer/lib/xoauth2';
+import { sendToApiProccessedData } from '../../helpers/webhookapievent';
+import type { DeltaEngineService } from '../delta/deltaService';
 
 export class ScanService {
   constructor(
     private scanRepository: PostgresScanRepository,
     private httpAttemptsService: HttpAttemptsService,
     private scanReportPdfService: ScanReportPdfService,
-    private organizationService: OrganizationService
+    private organizationService: OrganizationService,
+    private deltaService: DeltaEngineService,
+    private apiEvents: EventEmitter,
   ) { }
 
   async saveWebhookTarget(
@@ -588,5 +594,116 @@ export class ScanService {
     organizationId: number,
   ): Promise<boolean> {
     return this.scanRepository.belongsToTenantAndOrganization(scanId, tenantId, organizationId);
+  }
+
+  async handleWebhook(
+    {
+      numericOrgId,
+      tenantId,
+      tenantIdFromQuery,
+      numericScanId,
+      numericTenantId,
+      body,
+      scanId
+    }: {
+      numericOrgId: number,
+      tenantId: number | undefined,
+      tenantIdFromQuery: string | null,
+      numericScanId: number,
+      numericTenantId: number,
+      body: RadarWebhookRequest,
+      scanId: number | bigint
+    }
+  ) {
+    if (isNaN(numericTenantId) || tenantId !== Number(tenantIdFromQuery)) {
+      throw Errors.UnauthorizedRole()
+    }
+    if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
+      throw Errors.InvalidIdFormat()
+    }
+    const validScanContext = await this.belongsToTenantAndOrganization(
+      numericScanId,
+      numericTenantId,
+      numericOrgId,
+    );
+    if (!validScanContext) {
+      throw Errors.BadRequest("Bad Request: Scan context mismatch")
+    }
+    console.log("conexto validado", validScanContext);
+
+
+    if (body.status === "completed" || body.event?.includes("finished")) {
+      console.log("webhook completo o finalizado");
+      if (scanId) {
+        this
+          .enrichScanIPsInBulk(Number(scanId))
+          .then(async (): Promise<void> => {
+            await this.finalizeScan(Number(scanId));
+            await this.deltaService.computeDelta(Number(scanId));
+            const ownerUserId = await this.getScanOwnerUserId(Number(scanId));
+            console.log("[SCAN COMPLETED]");
+            this.apiEvents.emit("radar_event", {
+              ...body,
+              status: "completed",
+              analysisState: "complete",
+              tenantId: numericTenantId,
+              userId: ownerUserId,
+            });
+          })
+          .catch((err): void =>
+            console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err),
+          );
+      }
+      return "completed"
+    }
+
+    // CASO 2: Evento en progreso (streaming)
+    const {
+      enrichedResponse,
+      payload,
+      priorityCalculated,
+      statusCalculated,
+      isTrustful,
+      scoringTarget,
+    } = sendToApiProccessedData(body);
+
+    console.log("Enviado a processar la data");
+
+    const ownerUserId = await this.getScanOwnerUserId(Number(payload.scanId));
+    console.log("[WEBHOOK: OwnerUserId]", ownerUserId);
+
+    const savedResults = await this.saveWebhookTarget(payload.scanId, scoringTarget, {
+      priority: priorityCalculated,
+      appStatus: statusCalculated,
+      isServerTrustful: !!isTrustful,
+    });
+
+    if (!savedResults) {
+      return "stale"
+    }
+
+    if (scoringTarget.analysis_phase === 3 || scoringTarget.analysis_state === "complete") {
+      const savedAttempt = await this.saveHttpAttempts(
+        payload.scanId,
+        scoringTarget.host,
+        scoringTarget.http_intel?.attempts || [],
+      );
+    }
+
+    this.apiEvents.emit("radar_event", {
+      ...enrichedResponse,
+      payload: {
+        ...enrichedResponse.payload,
+        id: savedResults,
+      },
+      analysisState: scoringTarget.analysis_state ?? "partial",
+      tenantId: numericTenantId,
+      userId: ownerUserId,
+    });
+    console.log(
+      `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
+    );
+    return "processed"
+
   }
 }

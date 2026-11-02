@@ -1,16 +1,82 @@
-// helpers/response.ts
 export function createErrorResponse(
-  error: string,
-  message: string,
-  status: number,
+  errorOrCode: AppError | string,
+  message?: string,
+  status?: number,
   extra: Record<string, unknown> = {}
 ): Response {
+  // Si recibe una instancia de AppError
+  if (errorOrCode instanceof AppError) {
+    return Response.json(
+      {
+        error: errorOrCode.code,
+        message: errorOrCode.message,
+        ...errorOrCode.extra,
+      },
+      { status: errorOrCode.statusCode }
+    );
+  }
+
+  // Si se le pasan los parámetros de forma manual
   return Response.json(
     {
-      error,
-      message,
+      error: errorOrCode,
+      message: message ?? "An unexpected error occurred.",
       ...extra,
     },
-    { status }
+    { status: status ?? 500 }
   );
 }
+
+// types/errors.ts
+export class AppError extends Error {
+  public readonly code: string;
+  public readonly statusCode: number;
+  public readonly extra: Record<string, unknown>;
+
+  constructor(
+    code: string,
+    message: string,
+    statusCode: number = 400,
+    extra: Record<string, unknown> = {}
+  ) {
+    super(message);
+    this.name = "AppError";
+    this.code = code;
+    this.statusCode = statusCode;
+    this.extra = extra;
+
+    // Mantiene el prototype chain correcto al extender de Error en TS
+    Object.setPrototypeOf(this, AppError.prototype);
+  }
+}
+
+// Catálogo de errores centralizado (en inglés y tipado correctamente)
+export const Errors = {
+  MissingFields: (message = "Missing required fields.") =>
+    new AppError("MISSING_REQUIRED_FIELDS", message, 400),
+
+  InvalidDomain: (message = "The provided domain is invalid.") =>
+    new AppError("INVALID_DOMAIN", message, 400),
+
+  OrgNotVerified: (extra: Record<string, unknown> = {}) =>
+    new AppError(
+      "ORGANIZATION_NOT_VERIFIED",
+      "Organization does not exist or verification is required.",
+      403,
+      extra
+    ),
+
+  UserNotInOrg: (extra: Record<string, unknown> = {}) =>
+    new AppError(
+      "FORBIDDEN",
+      "You do not belong to this organization.",
+      403,
+      extra
+    ),
+
+  UnauthorizedRole: (message = "You do not have permission to perform this action.") =>
+    new AppError("UNAUTHORIZED", message, 403),
+
+  InternalError: (message = "An internal server error occurred.") =>
+    new AppError("INTERNAL_SERVER_ERROR", message, 500),
+};

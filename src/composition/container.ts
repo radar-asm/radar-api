@@ -38,6 +38,7 @@ export const scanService = new ScanService(
   scanRepository,
   httpAttemptsService,
   scanReportPdfService,
+  orgService
 );
 export const scanController = new ScanController(
   deltaService,

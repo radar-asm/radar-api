@@ -15,14 +15,19 @@ import type {
   AnalysisConfidence,
   AnalysisPhase,
   AnalysisState,
+  AuthContext,
 } from "../types";
+import cloudWorker from '../../infra/scannerWorker';
+import type { OrganizationService } from '../organizations/service';
+import { Errors, createErrorResponse } from '../../helpers/errorHelper';
 
 export class ScanService {
   constructor(
     private scanRepository: PostgresScanRepository,
     private httpAttemptsService: HttpAttemptsService,
     private scanReportPdfService: ScanReportPdfService,
-  ) {}
+    private organizationService: OrganizationService
+  ) { }
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -101,7 +106,7 @@ export class ScanService {
         asn: string | null;
         priority: number;
         webserver: string;
-        statusCode?: number; // 👈 Agregar el campo desde la DB
+        statusCode?: number;
         hsts: boolean;
         csp: boolean;
         xfo: boolean;
@@ -444,7 +449,7 @@ export class ScanService {
       ),
       proximityNotice:
         "Infrastructure and related hosts are associated by IP proximity; this does not imply they were scanned like the primary host.",
-    }; 
+    };
   }
 
   async getScanHostsForDelta(scanId: number, tenantId: number): Promise<RadarReport> {
@@ -512,16 +517,64 @@ export class ScanService {
   }
   async startScan(
     tenantId: number,
-    orgId: number,
     target: string,
+    isOsint: boolean,
+    context: AuthContext,
+    normalizedDomain: string,
+    body: { target?: string; isOsintMode?: boolean },
     userId?: number,
   ): Promise<number> {
+    let targetOrgId: number;
+
+    if (isOsint) {
+      const unverifiedOrg = await this.organizationService.findOrCreateUnverifiedOrg(
+        normalizedDomain,
+        context.tenantId,
+        context.userId,
+      );
+      console.log("[IS OSINT MODE: GETTING UNVERIFIED ORG:]", { unverifiedOrg });
+      if (!unverifiedOrg) {
+        throw Errors.InvalidDomain();
+      }
+      targetOrgId = unverifiedOrg;
+    } else {
+      const org = await this.organizationService.findOrg(target);
+      console.log("[IS ORGANIZATION VERIFIED:", { org });
+      if (!org?.verified) {
+        // Lanzamos un error tipado o con un identificador claro para el negocio
+        throw Errors.OrgNotVerified({ requiresVerification: true });
+      }
+
+      const userOrg = await this.organizationService.findUserOrganizationByDomain(
+        normalizedDomain,
+        context.userId,
+        context.tenantId,
+      );
+      if (!userOrg) {
+        throw Errors.UserNotInOrg({ requiresVerification: false });
+      }
+
+      if (userOrg.granted_role === "banned" || userOrg.granted_role === "viewer") {
+        throw Errors.UnauthorizedRole();
+      }
+
+      targetOrgId = userOrg.organization_id;
+    }
+
     const scanId = await this.scanRepository.createScanWithOptionalUser(
       tenantId,
-      orgId,
+      targetOrgId,
       target,
       userId,
     );
+
+    await cloudWorker({
+      body,
+      isOsint,
+      context,
+      targetOrgId,
+      scanId,
+    });
     return scanId;
   }
 

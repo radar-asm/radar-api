@@ -4,12 +4,13 @@ import { type UserService } from "./service";
 import { SignJWT, jwtVerify } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
+import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper';
+import { password } from 'bun';
 
 export class UserController {
   constructor(
     private userService: UserService,
-    private emailService: EmailService,
-  ) {}
+  ) { }
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
@@ -20,40 +21,16 @@ export class UserController {
     };
 
     if (!body.password || !body.email || !body.tenantType) {
-      return Response.json(
-        {
-          error: "MISSING_REQUIRED_FIELDS",
-          message: "Email, password, and tenantType are required.",
-        },
-        { status: 400 },
-      );
+      return createErrorResponse("MISSING_REQUIRED_FIELDS", "Email, password, and tenantType are required.", 400)
     }
     if (!isEmail(body.email)) {
-      return Response.json(
-        {
-          error: "INVALID_EMAIL_FORMAT",
-          message: "The provided email address is invalid.",
-        },
-        { status: 400 },
-      );
+      return createErrorResponse("INVALID_EMAIL_FORMAT", "The provided email address is invalid.", 400)
     }
     if (body.password.length < 8) {
-      return Response.json(
-        {
-          error: "PASSWORD_TOO_SHORT",
-          message: "Password must be at least 8 characters long.",
-        },
-        { status: 400 },
-      );
+      return createErrorResponse("PASSWORD_TOO_SHORT", "PASSWORD_TOO_SHORT", 400)
     }
     if (body.tenantType !== "company_internal" && body.tenantType !== "mssp_auditor") {
-      return Response.json(
-        {
-          error: "INVALID_TENANT_TYPE",
-          message: "The provided tenantType is not supported.",
-        },
-        { status: 400 },
-      );
+      return createErrorResponse("INVALID_TENANT_TYPE", "The provided tenantType is not supported.", 400)
     }
 
     const cleanEmail = body.email.trim().toLowerCase();
@@ -61,23 +38,7 @@ export class UserController {
     const domainRoot = emailParts[1];
 
     if (emailParts.length < 2 || !domainRoot) {
-      return Response.json(
-        {
-          error: "INVALID_EMAIL_FORMAT",
-          message: "The provided email address is invalid.",
-        },
-        { status: 400 },
-      );
-    }
-    const userExists = await this.userService.findUserByEmail(cleanEmail);
-    if (userExists) {
-      return Response.json(
-        {
-          error: "USER_ALREADY_EXISTS",
-          message: "An account with this email already exists.",
-        },
-        { status: 400 },
-      );
+      return createErrorResponse("INVALID_EMAIL_FORMAT", "The provided email address is invalid.", 400)
     }
 
     const tenantName = `${domainRoot} Workspace`;
@@ -91,18 +52,6 @@ export class UserController {
         domainRoot: domainRoot,
       });
 
-      const verificationToken = await new SignJWT({
-        userId: Number(result.tenantId),
-        email: cleanEmail,
-        purpose: "email_verification",
-      })
-        .setProtectedHeader({ alg: "HS256" })
-        .setIssuedAt()
-        .setExpirationTime("24h")
-        .sign(JWT_SECRET);
-
-      await this.emailService.sendVerificationEmail(cleanEmail, verificationToken);
-
       return Response.json(
         {
           status: "success",
@@ -113,13 +62,10 @@ export class UserController {
       );
     } catch (error) {
       console.error("[CONTROLLER ERROR] Registration failed:", error);
-      return Response.json(
-        {
-          error: "INTERNAL_SERVER_ERROR",
-          message: "An unexpected error occurred during registration.",
-        },
-        { status: 500 },
-      );
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
     }
   };
 
@@ -136,55 +82,9 @@ export class UserController {
         );
       }
 
-      const user = await this.userService.findUserByEmail(body.email.trim().toLowerCase());
-      if (!user) {
-        return Response.json(
-          {
-            error: "INVALID_CREDENTIALS",
-            message: "Invalid email or password.",
-          },
-          { status: 401 },
-        );
-      }
+      const email = body.email.trim().toLowerCase()
 
-      console.log("[USER LOGGED IN:]", user);
-      const isPasswordValid = await Bun.password.verify(body.password, user.password_hash);
-      if (!isPasswordValid) {
-        return Response.json(
-          {
-            error: "INVALID_CREDENTIALS",
-            message: "Invalid email or password.",
-          },
-          { status: 401 },
-        );
-      }
-
-      const tenant = await this.userService.getTenantById(user.tenant_id);
-      console.log("[TENANT y USER ID:]", tenant, user.id);
-
-      if (user.status !== "active") {
-        return Response.json(
-          {
-            error: "ACCOUNT_NOT_VERIFIED",
-            message: "Please confirm your email to sign in.",
-          },
-          { status: 403 },
-        );
-      }
-
-      const jwt = await new SignJWT({
-        userId: user.id,
-        tenantId: user.tenant_id,
-        role: user.role,
-        tenant_type: tenant?.tenant_type,
-        planTier: tenant?.plan_tier || "premium",
-        userStatus: user.status,
-        purpose: "session",
-      })
-        .setProtectedHeader({ alg: "HS256" })
-        .setIssuedAt()
-        .setExpirationTime(`${JWT_SESSION_EXPIRATION_SECONDS}s`)
-        .sign(JWT_SECRET);
+      const { user, tenant, jwt } = await this.userService.login(email, body.password)
 
       return new Response(
         JSON.stringify({
@@ -210,13 +110,10 @@ export class UserController {
       );
     } catch (error) {
       console.error("[LOGIN ERROR]", error);
-      return Response.json(
-        {
-          error: "INTERNAL_SERVER_ERROR",
-          message: "An unexpected error occurred during login.",
-        },
-        { status: 500 },
-      );
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
     }
   };
 
@@ -236,15 +133,12 @@ export class UserController {
     try {
       const user = await this.userService.getUserById(id);
       return Response.json({ status: 200, body: user });
-    } catch (e) {
-      console.error("[UserController.getUserById] Error:", e);
-      return Response.json(
-        {
-          error: "INTERNAL_SERVER_ERROR",
-          message: "Failed to retrieve user information.",
-        },
-        { status: 500 },
-      );
+    } catch (error) {
+      console.error("[UserController.getUserById] Error:", error);
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
     }
   }
 
@@ -309,13 +203,10 @@ export class UserController {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[UserController.verifyEmail] Error:", message);
-      return Response.json(
-        {
-          error: "INVALID_OR_EXPIRED_TOKEN",
-          message: message || "The verification token is invalid or expired.",
-        },
-        { status: 400 },
-      );
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
     }
   }
 
@@ -326,15 +217,12 @@ export class UserController {
         context.userId,
       );
       return Response.json({ data: organizations }, { status: 200 });
-    } catch (e) {
-      console.error("[Tenant Organizations]", e);
-      return Response.json(
-        {
-          error: "INTERNAL_SERVER_ERROR",
-          message: "Failed to retrieve tenant organizations.",
-        },
-        { status: 500 },
-      );
+    } catch (error) {
+      console.error("[Tenant Organizations]", error);
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
     }
   }
 }

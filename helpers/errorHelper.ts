@@ -54,7 +54,10 @@ export class AppError extends Error {
 export const Errors = {
   MissingFields: (message = "Missing required fields.") =>
     new AppError("MISSING_REQUIRED_FIELDS", message, 400),
-
+  NotFound: (message = "Not Found.") =>
+    new AppError("NOT_FOUND", message, 404),
+  InvalidCredentials: (message = "Invalid credentials.") =>
+    new AppError("INVALID_CREDENTIALS", message, 400),
   InvalidDomain: (message = "The provided domain is invalid.") =>
     new AppError("INVALID_DOMAIN", message, 400),
   InvalidIdFormat: (message = "Bad Request: Invalid ID format.") =>
@@ -67,7 +70,7 @@ export const Errors = {
       403,
       extra
     ),
-   BadRequest: (message = "Bad request.") =>
+  BadRequest: (message = "Bad request.") =>
     new AppError("BAD_REQUEST", message, 400),
 
   UserNotInOrg: (extra: Record<string, unknown> = {}) =>

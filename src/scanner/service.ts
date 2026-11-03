@@ -488,8 +488,8 @@ export class ScanService {
     };
   }
 
-  async getScanHostsForDelta(scanId: number, tenantId: number): Promise<RadarReport> {
-    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId, tenantId);
+  async getScanHostsForDelta(scanId: number, tenantId: number, page = 1, limit = 50): Promise<RadarReport> {
+    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId, tenantId, page, limit);
 
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape

@@ -10,7 +10,7 @@ export class ScanController {
   constructor(
     private scanService: ScanService,
     private streamService: StreamService,
-  ) {}
+  ) { }
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
@@ -56,8 +56,10 @@ export class ScanController {
       }
       const urlObj = new URL(req.url);
       const target = urlObj.searchParams.get("target");
+      const page = Math.max(1, parseInt(urlObj.searchParams.get("page") || "1", 10));
+      const limit = Math.min(100, Math.max(1, parseInt(urlObj.searchParams.get("limit") || "50", 10)))
 
-      const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId);
+      const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId, page, limit);
       return Response.json(dashboardData);
     } catch (error) {
       if (error instanceof AppError) {
@@ -165,11 +167,13 @@ export class ScanController {
   getScanById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
     const scanId = url.searchParams.get("scanId");
+    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10));
+    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10)))
     if (!scanId || !context?.tenantId) {
       return createErrorResponse(ERROR.BAD_REQUEST, "Bad Request: Missing requiered info", 400);
     }
     try {
-      const data = await this.scanService.getScanHostsForDelta(Number(scanId), context.tenantId);
+      const data = await this.scanService.getScanHostsForDelta(Number(scanId), context.tenantId, page, limit);
       return new Response(
         JSON.stringify({
           success: true,

@@ -32,7 +32,7 @@ export function createOrganizationRouter(): Router {
         }
 
         // 2. Llamar a tu controlador/servicio de organizaciones
-        const organization = await orgController.findOrgByDomain(domain);
+        const organization = await orgController.findOrgByDomainAndCreateOrgToken(domain);
 
         if (!organization) {
           return Response.json({ error: "Organización no encontrada" }, { status: 404 });

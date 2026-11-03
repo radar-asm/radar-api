@@ -11,7 +11,7 @@ import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 
 export class OrganizationService {
-  constructor(private repo: PostgresOrganizationRepository) {}
+  constructor(private repo: PostgresOrganizationRepository) { }
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -51,14 +51,26 @@ export class OrganizationService {
     }
   }
   async findOrCreateOrganization(domain: string): Promise<number> {
-    const normalizedDomain = normalizeOrgDomain(domain);
-    const res = await this.repo.findOrCreate(normalizedDomain || domain);
+    const res = await this.repo.findOrCreate(domain);
     return res;
   }
   async findOrg(domain: string): Promise<OrganizationRow | null> {
-    const normalizedDomain = normalizeOrgDomain(domain);
-    const org: null | OrganizationRow = await this.repo.findByDomain(normalizedDomain || domain);
+    const org: null | OrganizationRow = await this.repo.findByDomain(domain);
     return org;
+  }
+  async findOrgByDomainAndCreateOrgToken(domain: string): Promise<OrganizationRow | null> {
+    const orgFound = await this.findOrg(domain)
+    if (!orgFound) {
+      console.log("NO HAY ORGANIZACION, CREANDO ORGANIZACION");
+      const newOrg = await this.findOrCreateOrganization(domain);
+      console.log("RESULTADO DLE INTENTO DE CREAR ORGANIZACION", newOrg);
+      return await this.findOrg(domain);
+    }
+    if (orgFound.verified === 0 || !orgFound.verification_token) {
+      const orgToken = await this.createOrgToken(domain);
+      return orgFound;
+    }
+    return orgFound
   }
 
   /**
@@ -274,11 +286,11 @@ export class OrganizationService {
     tenantId: number,
   ): Promise<
     | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
+      organization_id: number;
+      root_domain: string;
+      verified: number;
+      granted_role: string;
+    }
     | undefined
   > {
     const isUserFoundedInOrganization = await this.repo.findUserOrganizationByDomain(

@@ -450,6 +450,8 @@ export class PostgresScanRepository {
   async findTargetsMetadataByScanId(
     scanId: number,
     tenantId: number,
+    page = 1,
+    limit = 50,
   ): Promise<
     Array<{
       id: number;
@@ -472,8 +474,11 @@ export class PostgresScanRepository {
       evidenceJson: string | null;
       open_ports_raw: string;
       http_stack_raw: string;
+      attempts_raw: string;
     }>
   > {
+    const offset = (page - 1) * limit;
+
     return this.db
       .prepare(
         `
@@ -485,12 +490,18 @@ export class PostgresScanRepository {
         COALESCE((SELECT json_agg(json_build_object('port', p.port, 'protocol', p.protocol, 'transport', p.transport,
           'service', p.service, 'version', p.version))::text FROM ports p WHERE p.target_id = t.id), '[]') AS open_ports_raw,
         COALESCE((SELECT json_agg(json_build_object('name', h.name, 'version', h.version))::text
-          FROM http_stack h WHERE h.target_id = t.id), '[]') AS http_stack_raw
+          FROM http_stack h WHERE h.target_id = t.id), '[]') AS http_stack_raw,
+        COALESCE((SELECT json_agg(json_build_object('ordinal', a.ordinal, 'kind', a.kind, 'method', a.method,
+          'requestHeader', a.request_header, 'statusCode', a.status_code, 'sizeBytes', a.size_bytes,
+          'sizeComplete', a.size_complete, 'error', a.error, 'attemptedAt', a.attempted_at))::text
+          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS attempts_raw
       FROM targets t LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
       JOIN scans s ON s.id = t.scan_id WHERE t.scan_id = $1 AND s.tenant_id = $2
+      ORDER BY t.priority DESC, t.host ASC
+      LIMIT $3 OFFSET $4
     `,
       )
-      .all(scanId, tenantId);
+      .all(scanId, tenantId, limit, offset);
   }
 
   async countAssetsInPreviousScan(

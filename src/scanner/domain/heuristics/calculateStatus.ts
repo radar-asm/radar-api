@@ -1,4 +1,4 @@
-import type { AnalyzedTarget, HttpIntel, Technology } from "../../types";
+import type { AnalyzedTarget, HttpIntel, Technology } from "../../../types";
 
 export function calculateStatus(item: AnalyzedTarget): number {
   if (item.ip === "0.0.0.0") {

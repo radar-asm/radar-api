@@ -1,22 +1,15 @@
 import { type ScanService } from "./service";
 import type { AuthContext } from "../types";
-import { sendToApiProccessedData } from "../../helpers/webhookapievent";
-import { EventEmitter } from "node:events";
-import { type DeltaEngineService } from "../delta/deltaService";
-import { OrganizationController } from "../organizations/controller";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
-import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
-import { createErrorResponse } from '../../helpers/errorHelper';
+import { AppError, ERROR, Errors, createErrorResponse } from "../../helpers/errorHelper";
+import type { StreamService } from "./domain/services/streamService";
 
 export class ScanController {
   constructor(
-    private deltaService: DeltaEngineService,
     private scanService: ScanService,
-    private apiEvents: EventEmitter,
-    private openConnections: Map<number, Set<ReadableStreamDefaultController>>,
-    private orgController: OrganizationController,
+    private streamService: StreamService,
   ) { }
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
@@ -24,336 +17,110 @@ export class ScanController {
       const body = (await req.json()) as { target?: string; isOsintMode?: boolean };
 
       if (!body.target || !context?.tenantId || !context?.userId) {
-        return createErrorResponse(
-          "BAD_REQUEST", "Missin required fields.", 400
-        )
-
+        return createErrorResponse(ERROR.BAD_REQUEST, "Missing required fields.", 400);
       }
 
       const normalizedDomain = normalizeOrgDomain(body.target);
       if (!normalizedDomain) {
-        return createErrorResponse(
-          "BAD_REQUEST", "Invalid Domain.", 400
-        )
+        return createErrorResponse(ERROR.BAD_REQUEST, "Invalid Domain.", 400);
       }
 
       const isOsint = !!body.isOsintMode;
-      let targetOrgId: number;
-
-      if (isOsint) {
-        const unverifiedOrg = await this.orgController.findOrCreateUnverifiedOrg(
-          normalizedDomain,
-          context.tenantId,
-          context.userId,
-        );
-        console.log("[IS OSINT MODE: GETTING UNVERIFIED ORG:]", { unverifiedOrg });
-        if (!unverifiedOrg)
-          return Response.json({ error: "Internal Server Error" }, { status: 500 });
-        targetOrgId = unverifiedOrg;
-      } else {
-        // 1. Verificar si la organización global está validada (DNS/HTTP challenge)
-        const org = await this.orgController.findOrgByDomain(body.target);
-        console.log("[IS ORGANIZATION VERIFIED:", { org });
-        if (!org?.verified) {
-          return createErrorResponse(
-            "FORBIDEN", "Organization does not exist or verification is requiered.", 403, { requiresVerification: true }
-          )
-        }
-
-        console.log("[CHECKING USER MEMBERSHIP:]");
-        // 2. Verificar membresía del usuario en la org
-        const userOrg = await this.orgController.findUserOrganizationByDomain(
-          normalizedDomain,
-          context.userId,
-          context.tenantId,
-        );
-        console.log("[USER MEMBERSHIP:]", { userOrg });
-        if (!userOrg) {
-          return createErrorResponse(
-            "FORBIDEN", "You do not belong to this organization.", 403, { requiresVerification: false }
-          )
-        }
-        console.log("[CHECKING USER ROLE]", userOrg.granted_role);
-
-        if (userOrg.granted_role === "banned" || userOrg.granted_role === "viewer") {
-          return createErrorResponse(
-            "UNAUTHORIZED",
-            "You do not have permission to scan this organization.",
-            403,
-          );
-        }
-
-        targetOrgId = userOrg.organization_id;
-      }
-
-      // ==========================================
-      // EJECUCIÓN DEL ESCANEO (Común para ambos)
-      // ==========================================
+      // El servicio ahora ejecuta todo y devuelve el scanId o tira un error de negocio
       const scanId = await this.scanService.startScan(
         context.tenantId,
-        targetOrgId,
         body.target,
+        isOsint,
+        context,
+        normalizedDomain,
+        body,
         context.userId,
       );
-
-      //// ECS AMAZON CONFIGURACION
-      const publicApiUrl = process.env.PUBLIC_API_URL;
-      const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
-      const cluster = process.env.ECS_CLUSTER;
-      const taskDefinition = process.env.ECS_TASK_DEFINITION;
-      const containerName = process.env.ECS_CONTAINER_NAME;
-      const assignPublicIp = process.env.ECS_ASSIGN_PUBLIC_IP || "ENABLED";
-      const subnets = (process.env.ECS_SUBNETS || "")
-        .split(",")
-        .map((subnet): string => subnet.trim())
-        .filter(Boolean);
-      const securityGroups = (process.env.ECS_SECURITY_GROUPS || "")
-        .split(",")
-        .map((securityGroup): string => securityGroup.trim())
-        .filter(Boolean);
-
-      if (
-        !region ||
-        !cluster ||
-        !taskDefinition ||
-        !containerName ||
-        subnets.length === 0 ||
-        securityGroups.length === 0 ||
-        (assignPublicIp !== "ENABLED" && assignPublicIp !== "DISABLED") ||
-        !publicApiUrl
-      ) {
-        console.error("[ScanController.startScan] ECS configuration is incomplete");
-        return createErrorResponse("SERVER_ERROR", "Scan worker is not configured", 503
-        )
-      }
-
-      const ecsClient = new ECSClient({ region });
-      const webhookUrl = `${publicApiUrl.replace(/\/$/, "")}/api/webhook?tenant_id=${context.tenantId}&org_id=${targetOrgId}`;
-      const runTaskResponse = await ecsClient.send(
-        new RunTaskCommand({
-          cluster,
-          taskDefinition,
-          launchType: "FARGATE",
-          networkConfiguration: {
-            awsvpcConfiguration: {
-              subnets,
-              securityGroups,
-              assignPublicIp,
-            },
-          },
-          overrides: {
-            containerOverrides: [
-              {
-                name: containerName,
-                command: ["run", "src/app/use-cases/index.ts", body.target.trim().toLowerCase()],
-                environment: [
-                  { name: "WEBHOOK_URL", value: webhookUrl },
-                  { name: "SCAN_ID", value: String(scanId) },
-                  { name: "IS_OSINT", value: String(isOsint) },
-                ],
-              },
-            ],
-          },
-        }),
-      );
-
-      if (!runTaskResponse.tasks?.length || runTaskResponse.failures?.length) {
-        console.error("[ScanController.startScan] ECS failed to run task", {
-          failures: runTaskResponse.failures,
-        });
-        return createErrorResponse("SERVER_ERROR", "Unable to dispatch scan to worker", 502)
-      }
-
-      console.log("[ScanController.startScan] ECS task launched", {
-        taskArn: runTaskResponse.tasks[0]?.taskArn,
-      });
 
       return Response.json({ status: "processing", target: body.target, scanId });
     } catch (e) {
       console.error("[ScanController.startScan] Error:", e);
-      return createErrorResponse("SERVER_ERROR", "Internal Server Error", 500)
+
+      if (e instanceof AppError) {
+        return createErrorResponse(e);
+      }
+
+      return createErrorResponse(Errors.InternalError());
     }
   };
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
-    if (!context) {
-      return createErrorResponse("BAD_REQUEST", "Bad request", 400)
-    }
-    const urlObj = new URL(req.url);
-    const target = urlObj.searchParams.get("target");
+    try {
+      if (!context) {
+        return createErrorResponse(ERROR.BAD_REQUEST, "Bad request", 400);
+      }
+      const urlObj = new URL(req.url);
+      const target = urlObj.searchParams.get("target");
+      const page = Math.max(1, parseInt(urlObj.searchParams.get("page") || "1", 10));
+      const limit = Math.min(100, Math.max(1, parseInt(urlObj.searchParams.get("limit") || "50", 10)))
 
-    const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId);
-    return Response.json(dashboardData);
+      const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId, page, limit);
+      return Response.json(dashboardData);
+    } catch (error) {
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
+    }
   };
 
   // POST /api/webhook
   handleWebhook = async (req: Request, context: AuthContext | undefined): Promise<Response> => {
-    console.log("estoy en el webhook");
+    console.log("[WEBHOOK STREAM] 📥 Solicitud de webhook recibida desde AWS ECS");
     try {
       console.log("[WEBHOOK STREAM Iniciando....:]");
       const url = new URL(req.url);
-      const orgId = url.searchParams.get("org_id");
-      const tenantIdFromQuery = url.searchParams.get("tenant_id");
-      const tenantId =
-        context?.tenantId ?? (tenantIdFromQuery ? Number(tenantIdFromQuery) : undefined);
-      const numericOrgId = Number(orgId);
-      const numericTenantId = typeof tenantId === "number" ? Number(tenantId) : NaN;
 
-      if (isNaN(numericTenantId)) {
-        return createErrorResponse("UNAUTHORIZED", "Not authorized", 401)
-      }
+      const tenantIdFromQuery = url.searchParams.get("tenant_id");
+      const numericTenantId = Number(tenantIdFromQuery)
+
+      const orgId = url.searchParams.get("org_id");
+      const numericOrgId = Number(orgId);
 
       const body = parseRadarWebhook(await req.json());
+      console.log("[WEBHOOK STREAM] 📦 Payload recibido:", JSON.stringify(body, null, 2));
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
-      console.log("webhook pasando por los IDS");
-      if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
-        return createErrorResponse("BAD_REQUEST", "Bad Request: Invalid ID format", 400)
-      }
 
-      const validScanContext = await this.scanService.belongsToTenantAndOrganization(
+      const result = await this.scanService.handleWebhook({
+        numericOrgId,
         numericScanId,
         numericTenantId,
-        numericOrgId,
-      );
-      console.log("conexto validado", validScanContext);
-      if (!validScanContext) {
-        return createErrorResponse("BAD_REQUEST", "Bad Request: Scan context mismatch", 400)
-      }
-
-      if (body.status === "completed" || body.event?.includes("finished")) {
-        console.log("webhook completo o finalizado");
-        if (scanId) {
-          this.scanService
-            .enrichScanIPsInBulk(Number(scanId))
-            .then(async (): Promise<void> => {
-              await this.scanService.finalizeScan(Number(scanId));
-              await this.deltaService.computeDelta(Number(scanId));
-              const ownerUserId = await this.scanService.getScanOwnerUserId(Number(scanId));
-              console.log("[SCAN COMPLETED]");
-              this.apiEvents.emit("radar_event", {
-                ...body,
-                status: "completed",
-                analysisState: "complete",
-                tenantId: numericTenantId,
-                userId: ownerUserId,
-              });
-            })
-            .catch((err): void =>
-              console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err),
-            );
-        }
-        return new Response("OK", { status: 200 });
-      }
-
-      // CASO 2: Evento en progreso (streaming)
-      const {
-        enrichedResponse,
-        payload,
-        priorityCalculated,
-        statusCalculated,
-        isTrustful,
-        scoringTarget,
-      } = sendToApiProccessedData(body);
-      console.log("Enviado a processar la data");
-      const ownerUserId = await this.scanService.getScanOwnerUserId(Number(payload.scanId));
-      console.log("[WEBHOOK: OwnerUserId]", ownerUserId);
-      const savedResults = await this.scanService.saveWebhookTarget(payload.scanId, scoringTarget, {
-        priority: priorityCalculated,
-        appStatus: statusCalculated,
-        isServerTrustful: !!isTrustful,
+        body,
+        scanId,
       });
-
-      if (!savedResults) {
+      if (result === "stale") {
         return new Response("Stale webhook ignored", { status: 200 });
       }
-
-      if (scoringTarget.analysis_phase === 3 || scoringTarget.analysis_state === "complete") {
-        await this.scanService.saveHttpAttempts(
-          payload.scanId,
-          scoringTarget.host,
-          scoringTarget.http_intel?.attempts || [],
-        );
-      }
-
-      this.apiEvents.emit("radar_event", {
-        ...enrichedResponse,
-        payload: {
-          ...enrichedResponse.payload,
-          id: savedResults,
-        },
-        analysisState: scoringTarget.analysis_state ?? "partial",
-        tenantId: numericTenantId,
-        userId: ownerUserId,
-      });
-      console.log(
-        `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
-      );
-
+      console.log("[WEBHOOK STREAM] ✅ Webhook procesado exitosamente con resultado:", result);
       return new Response("OK", { status: 200 });
     } catch (error) {
       console.error("[ScanController.handleWebhook] Error:", error);
-      return createErrorResponse("BAD_REQUEST", "Bad Request", 400)
+
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
     }
   };
 
   streamEvents = (req: Request, context: AuthContext | undefined): Response => {
     if (!context?.tenantId || !context?.userId) {
-      return new Response("Unauthorized", { status: 401 });
+      return createErrorResponse(Errors.UnauthorizedRole()); // O un 401 custom
     }
 
     const userId = context.userId;
-    let heartbeatTimer: Timer;
-    let currentController: ReadableStreamDefaultController;
 
-    const cleanup = (): void => {
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
-      if (currentController) {
-        this.removeTenantController(userId, currentController);
-      }
-    };
+    // 1. Pedimos el ReadableStream limpio al servicio
+    const stream = this.streamService.createClientStream(userId);
 
-    // 🚨 EL FIX: Escuchar la desconexión inmediata emitida por el navegador a nivel HTTP
+    // 2. El controlador solo maneja el transporte HTTP y los headers
     req.signal.addEventListener("abort", (): void => {
-      console.log(`[STREAM-TRACE] Abort detectado para UserId: ${userId}. Limpiando socket...`);
-      cleanup();
-    });
-
-    const stream = new ReadableStream({
-      start: (controller): void => {
-        currentController = controller;
-        const existingConnections = this.openConnections.get(userId);
-        if (existingConnections && existingConnections.size > 0) {
-          existingConnections.forEach((prevController): void => {
-            try {
-              prevController.close();
-            } catch {
-              // Ya estaba cerrado
-            }
-          });
-          existingConnections.clear();
-        } else {
-          this.openConnections.set(userId, new Set());
-        }
-        this.openConnections.get(userId)!.add(controller);
-        // 🚨 FIX 2: Log exacto de conexiones reales guardadas
-        const activeCount = this.openConnections.get(userId)?.size || 0;
-        console.log(
-          `[STREAM-TRACE 2] Cliente SSE conectado. UserId: ${userId} | Conexiones activas: ${activeCount}`,
-        );
-
-        controller.enqueue(`data: {"status":"connected"}\n\n`);
-
-        heartbeatTimer = setInterval((): void => {
-          try {
-            controller.enqueue(":\n\n");
-          } catch {
-            cleanup();
-          }
-        }, 5000);
-      },
-      cancel: (): void => {
-        cleanup();
-      },
+      console.log(`[StreamController] Abort detectado para UserId: ${userId}`);
     });
 
     return new Response(stream, {
@@ -370,24 +137,11 @@ export class ScanController {
     });
   };
 
-  private removeTenantController(
-    tenantOrUserId: number,
-    controller: ReadableStreamDefaultController,
-  ): void {
-    const controllers = this.openConnections.get(tenantOrUserId);
-    if (controllers) {
-      controllers.delete(controller);
-      if (controllers.size === 0) {
-        this.openConnections.delete(tenantOrUserId);
-      }
-    }
-  }
-
   getHostDetailById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
     if (!targetId || !context) {
-      return createErrorResponse("BAD_REQUEST", "Bad Request: Missing requiered info", 400)
+      return createErrorResponse(ERROR.BAD_REQUEST, "Bad Request: Missing requiered info", 400);
     }
     try {
       const data = await this.scanService.getHostDetailById(Number(targetId), context.tenantId);
@@ -402,18 +156,20 @@ export class ScanController {
       );
     } catch (e) {
       console.error("[ScanController.getHostDetailById] Error:", e);
-      return createErrorResponse("SERVER_ERROR", "SERVER ERROR", 500)
+      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "SERVER ERROR", 500);
     }
   };
 
   getScanById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
     const scanId = url.searchParams.get("scanId");
+    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10));
+    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10)))
     if (!scanId || !context?.tenantId) {
-      return createErrorResponse("BAD_REQUEST", "Bad Request: Missing requiered info", 400)
+      return createErrorResponse(ERROR.BAD_REQUEST, "Bad Request: Missing requiered info", 400);
     }
     try {
-      const data = await this.scanService.getScanHostsForDelta(Number(scanId), context.tenantId);
+      const data = await this.scanService.getScanHostsForDelta(Number(scanId), context.tenantId, page, limit);
       return new Response(
         JSON.stringify({
           success: true,
@@ -423,19 +179,19 @@ export class ScanController {
       );
     } catch (e) {
       console.error("[ScanController.getScanById] Error:", e);
-      return createErrorResponse("SERVER_ERROR", "Something went wrong", 500)
+      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "Something went wrong", 500);
     }
   };
 
   getScanReport = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context?.tenantId || !context.userId) {
-      return createErrorResponse("UNAUTHORIZED", "Unauthorized", 401)
+      return createErrorResponse(ERROR.UNAUTHORIZED, "Unauthorized", 401);
     }
 
     const rawScanId = new URL(req.url).searchParams.get("scanId");
     const scanId = rawScanId ? Number(rawScanId) : NaN;
     if (!Number.isSafeInteger(scanId) || scanId <= 0) {
-      return createErrorResponse("BAD_REQUEST", "Ilegal request", 400)
+      return createErrorResponse(ERROR.BAD_REQUEST, "Ilegal request", 400);
     }
 
     try {
@@ -446,10 +202,10 @@ export class ScanController {
         context.tenant_type,
       );
       if (result.kind === "not_found") {
-        return createErrorResponse("NOT_FOUND", "Scan not found", 404)
+        return createErrorResponse(ERROR.NOT_FOUND, "Scan not found", 404);
       }
       if (result.kind === "forbidden") {
-        return createErrorResponse("UNAUTHORIZED", "you dont have enough permission", 403)
+        return createErrorResponse(ERROR.UNAUTHORIZED, "you dont have enough permission", 403);
       }
 
       return new Response(Buffer.from(result.pdf), {
@@ -463,7 +219,7 @@ export class ScanController {
       });
     } catch (error) {
       console.error("[ScanController.getScanReport] Error:", error);
-      return createErrorResponse("SERVER_ERROR", "Something went wrong", 500)
+      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "Something went wrong", 500);
     }
   };
 }

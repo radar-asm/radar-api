@@ -1,9 +1,9 @@
-import type { AnalyzedTarget } from "../../types";
+import type { AnalyzedTarget } from "../../../types";
 import { scoreExposure } from "./calculateExposure";
 import { scoreImpact } from "./calculateImpact";
 import { scoreLifeOfServer } from "./calculateLifeOsServer";
 import { scoreWeakness } from "./calculateWeakness";
-import { SENSORS } from "../../const";
+import { SENSORS } from "../../../const";
 
 /**
  * Clasifica un activo según su riesgo técnico y su disponibilidad observable.

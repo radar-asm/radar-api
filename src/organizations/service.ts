@@ -7,11 +7,17 @@ import type {
   ValidateOwnershipParams,
 } from "../types";
 import { type PostgresOrganizationRepository } from "./repository";
-import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
+import type { UserService } from "../users/service";
+import { Errors } from "../../helpers/errorHelper";
+import type { EmailService } from "../../helpers/emailService";
 
 export class OrganizationService {
-  constructor(private repo: PostgresOrganizationRepository) {}
+  constructor(
+    private repo: PostgresOrganizationRepository,
+    private userService: UserService,
+    private emailService: EmailService,
+  ) {}
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -51,14 +57,26 @@ export class OrganizationService {
     }
   }
   async findOrCreateOrganization(domain: string): Promise<number> {
-    const normalizedDomain = normalizeOrgDomain(domain);
-    const res = await this.repo.findOrCreate(normalizedDomain || domain);
+    const res = await this.repo.findOrCreate(domain);
     return res;
   }
   async findOrg(domain: string): Promise<OrganizationRow | null> {
-    const normalizedDomain = normalizeOrgDomain(domain);
-    const org: null | OrganizationRow = await this.repo.findByDomain(normalizedDomain || domain);
+    const org: null | OrganizationRow = await this.repo.findByDomain(domain);
     return org;
+  }
+  async findOrgByDomainAndCreateOrgToken(domain: string): Promise<OrganizationRow | null> {
+    const orgFound = await this.findOrg(domain);
+    if (!orgFound) {
+      console.log("NO HAY ORGANIZACION, CREANDO ORGANIZACION");
+      const newOrg = await this.findOrCreateOrganization(domain);
+      console.log("RESULTADO DLE INTENTO DE CREAR ORGANIZACION", newOrg);
+      return await this.findOrg(domain);
+    }
+    if (orgFound.verified === 0 || !orgFound.verification_token) {
+      await this.createOrgToken(domain);
+      return orgFound;
+    }
+    return orgFound;
   }
 
   /**
@@ -151,14 +169,21 @@ export class OrganizationService {
   async addMember(
     tenantId: number,
     organizationId: number,
-    guestUserId: number,
     newRole: GrantedRole,
     invitedByUserId: number,
+    invitedEmail: string,
   ): Promise<boolean> {
+    const targetUser = await this.userService.findUserByEmail(invitedEmail);
+    if (!targetUser) {
+      throw Errors.NotFound("user not found with that email");
+    }
+    if (targetUser.tenant_type !== undefined && targetUser.tenant_type !== "mssp_auditor") {
+      throw Errors.BadRequest("Only mssp Auditors users can be added to organizations");
+    }
     const added = await this.repo.addMember(
       tenantId,
       organizationId,
-      guestUserId,
+      targetUser.id,
       newRole,
       invitedByUserId,
     );
@@ -195,7 +220,26 @@ export class OrganizationService {
       invitedByUserId,
       expiresAt,
     );
-    return { id: Number(id), token };
+
+    const numericId = Number(id);
+    const acceptUrl = `${process.env.FRONTEND_URL || `http://localhost:${3000}`}/api/org/invite/accept?token=${token}`;
+
+    try {
+      // 2. Intentamos enviar el correo
+      await this.emailService.sendInvitationEmail(email, token, acceptUrl);
+
+      return { id: numericId, token };
+    } catch (emailError) {
+      console.error(
+        "[CreateInvitation] Error enviando email de invitación, borrando registro huérfano...",
+        emailError,
+      );
+
+      // Si el correo falla, borramos la invitación para que no quede fantasma
+      await this.revokeInvitationByToken(token, tenantId, organizationId);
+
+      throw Errors.InternalError("Failed to send invitation email. Please try again.");
+    }
   }
 
   async listPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {

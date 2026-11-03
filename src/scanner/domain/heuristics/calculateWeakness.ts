@@ -1,5 +1,5 @@
-import { CDN_PROVIDERS } from "../../const";
-import type { AnalyzedTarget, Fingerprint, SecurityHeaders } from "../../types";
+import { CDN_PROVIDERS } from "../../../const";
+import type { AnalyzedTarget, Fingerprint, SecurityHeaders } from "../../../types";
 
 export function fingerprintServer(server: string | null): Fingerprint {
   if (!server) return { product: null, server: null, version: null };

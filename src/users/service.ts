@@ -3,6 +3,10 @@ import { type PostgresUserRepository } from "./repository";
 import { type PostgresOrganizationRepository } from "../organizations/repository";
 import type { GrantedRole, TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
 import { type PostgresTenantRepository } from "../tenants/repository";
+import { SignJWT } from "jose";
+import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
+import type { EmailService } from "../../helpers/emailService";
+import { Errors } from "../../helpers/errorHelper";
 
 export class UserService {
   constructor(
@@ -10,6 +14,7 @@ export class UserService {
     private tenantRepo: PostgresTenantRepository,
     private userRepo: PostgresUserRepository,
     private orgRepo: PostgresOrganizationRepository,
+    private emailService: EmailService,
   ) {}
 
   async registerUser({
@@ -25,6 +30,10 @@ export class UserService {
     tenantType: TenantType;
     domainRoot: string;
   }): Promise<{ tenantId: number; orgId: number | null }> {
+    const userExists = await this.findUserByEmail(email);
+    if (userExists) {
+      throw Errors.BadRequest("An account with this email already exists");
+    }
     const hashedPassword = await Bun.password.hash(password, {
       algorithm: "bcrypt",
       cost: 10,
@@ -50,6 +59,17 @@ export class UserService {
 
         return { tenantId, orgId };
       }
+      const verificationToken = await new SignJWT({
+        tenantId: Number(tenantId),
+        email: email,
+        purpose: "email_verification",
+      })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt()
+        .setExpirationTime("24h")
+        .sign(JWT_SECRET);
+
+      await this.emailService.sendVerificationEmail(email, verificationToken);
 
       return { tenantId, orgId: null };
     });
@@ -85,5 +105,67 @@ export class UserService {
     }>
   > {
     return await this.tenantRepo.getUserOrganizations(tenantId, userId);
+  }
+  async login(
+    email: string,
+    password: string,
+  ): Promise<{ user: UserRow; tenant: TenantRow; jwt: string }> {
+    const user = await this.findUserByEmail(email);
+    if (!user) {
+      throw Errors.NotFound();
+    }
+    console.log("[USER LOGGED IN:]", user);
+    const isPasswordValid = await Bun.password.verify(password, user.password_hash);
+    if (!isPasswordValid) {
+      throw Errors.InvalidCredentials();
+    }
+    const tenant = await this.getTenantById(user.tenant_id);
+    console.log("[TENANT y USER ID:]", tenant, user.id);
+    if (!tenant) {
+      throw Errors.InternalError();
+    }
+
+    if (user.status !== "active") {
+      throw Errors.UnauthorizedRole("Please confirm your email to sign in.");
+    }
+    const jwt = await new SignJWT({
+      userId: user.id,
+      tenantId: user.tenant_id,
+      role: user.role,
+      tenant_type: tenant?.tenant_type,
+      planTier: tenant?.plan_tier || "premium",
+      userStatus: user.status,
+      purpose: "session",
+    })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuedAt()
+      .setExpirationTime(`${JWT_SESSION_EXPIRATION_SECONDS}s`)
+      .sign(JWT_SECRET);
+    return { user, tenant, jwt };
+  }
+  async verifyEmail(purpose: string, tenantId: number, email: string): Promise<string> {
+    if (purpose !== "email_verification") {
+      throw Errors.BadRequest("The provided token is not valid for email verification.");
+    }
+    if (typeof tenantId !== "number" || tenantId <= 0 || typeof email !== "string") {
+      throw Errors.BadRequest("Token payload structure is invalid.");
+    }
+
+    const user = await this.findUserByEmail(email);
+    console.log("[USER FOUND BY EMAIL:]", { user });
+
+    if (!user || user.tenant_id !== tenantId) {
+      console.log("[USER NOT FOUND ERROR:]", user?.id, tenantId);
+      throw Errors.BadRequest("User associated with this token was not found.");
+    }
+
+    if (user.status === "active") {
+      return "already_verified";
+    }
+
+    await this.activateUser(user.id);
+    console.log("[VALIDATING USER: Activated]");
+
+    return "verified";
   }
 }

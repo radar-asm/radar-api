@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import type { ScanReportData } from "../repository";
+import type { ScanReportData } from "../../repository";
 
 type JsonRecord = Record<string, unknown>;
 type PortRow = { port: number; service: string | null; version: string | null };

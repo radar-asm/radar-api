@@ -1,5 +1,5 @@
-import { SENSORS } from "../../const";
-import type { AnalyzedTarget } from "../../types";
+import { SENSORS } from "../../../const";
+import type { AnalyzedTarget } from "../../../types";
 
 export function refineInfraExposure(target: AnalyzedTarget): AnalyzedTarget {
   const serverHeader = (target.webserver || "").toLowerCase();

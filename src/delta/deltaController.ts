@@ -2,6 +2,7 @@ import type { AuthContext } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
+import { ERROR } from "../../helpers/errorHelper";
 
 export class DeltaController {
   constructor(private deltaService: DeltaEngineService) {}
@@ -11,7 +12,7 @@ export class DeltaController {
 
       const validationError = validateDeltaPayload(body);
       if (!validationError) {
-        return new Response("Bad Request", { status: 400 });
+        return new Response(ERROR.BAD_REQUEST, { status: 400 });
       }
 
       const deltaResults = await this.deltaService.getFilteredChanges(
@@ -48,8 +49,8 @@ export class DeltaController {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       console.error("[HISTORIC_DELTA_ERROR]:", message);
-      // 🟢 Tip: e.message asegura que el error no viaje como un objeto vacío '{}'
-      return new Response(JSON.stringify({ error: message || "Internal Error" }), {
+      // 🟢 Tip: e.message ensures the error does not travel as an empty object '{}'
+      return new Response(JSON.stringify({ error: message || ERROR.INTERNAL_SERVER_ERROR }), {
         status: 500,
         headers: { "Content-Type": "application/json" },
       });
@@ -63,14 +64,14 @@ export class DeltaController {
       const domain = url.searchParams.get("domain")?.trim();
 
       if (isNaN(tenantId)) {
-        return new Response(JSON.stringify({ error: "tenantId debe ser un número válido" }), {
+        return new Response(JSON.stringify({ error: "tenantId must be a valid number" }), {
           status: 400,
           headers: { "Content-Type": "application/json" },
         });
       }
 
       if (!domain) {
-        return new Response(JSON.stringify({ error: "domain es obligatorio en la query string" }), {
+        return new Response(JSON.stringify({ error: "domain is required in the query string" }), {
           status: 400,
           headers: { "Content-Type": "application/json" },
         });
@@ -78,7 +79,7 @@ export class DeltaController {
 
       const normalizedDomain = normalizeOrgDomain(domain);
       if (!normalizedDomain) {
-        return new Response(JSON.stringify({ error: "domain no es válido" }), {
+        return new Response(JSON.stringify({ error: "domain is invalid" }), {
           status: 400,
           headers: { "Content-Type": "application/json" },
         });
@@ -94,8 +95,8 @@ export class DeltaController {
       const message = e instanceof Error ? e.message : String(e);
 
       console.error("[HISTORIC_DELTA_ERROR]:", message);
-      // 🟢 Tip: e.message asegura que el error no viaje como un objeto vacío '{}'
-      return new Response(JSON.stringify({ error: message || "Internal Error" }), {
+      // 🟢 Tip: e.message ensures the error does not travel as an empty object '{}'
+      return new Response(JSON.stringify({ error: message || ERROR.INTERNAL_SERVER_ERROR }), {
         status: 500,
         headers: { "Content-Type": "application/json" },
       });

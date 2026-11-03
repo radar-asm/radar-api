@@ -28,7 +28,7 @@ export function createScannerRouter(): Router {
   );
 
   router.get(
-    "/api/scan/last",
+    "/api/scan/last", //dashboard
     async (req, context): Promise<Response> => scanController.getLastScan(req, context!),
     true,
   );
@@ -51,7 +51,7 @@ export function createScannerRouter(): Router {
   );
 
   router.get(
-    "/api/scan",
+    "/api/scan", //delta log by scan id
     async (req, context): Promise<Response> => scanController.getScanById(req, context!),
     true,
   );

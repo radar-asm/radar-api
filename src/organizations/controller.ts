@@ -4,7 +4,6 @@ import type { AuthContext, GrantedRole, OrganizationRow, OrgAuthContext } from "
 import { z } from "zod";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
-import { emailService } from "../../helpers/emailService";
 import { AppError, createErrorResponse, ERROR, Errors } from '../../helpers/errorHelper';
 
 export class OrganizationController {
@@ -237,7 +236,7 @@ export class OrganizationController {
           role: z
             .string()
             .refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
-              message: `El rol debe ser uno de los siguientes: ${allowedRoles.join(", ")}`,
+              message: `Role must be one of the following: ${allowedRoles.join(", ")}`,
             }),
         })
         .strict();
@@ -245,7 +244,7 @@ export class OrganizationController {
       const parsed = AddSchema.safeParse(await req.json());
       if (!parsed.success) {
         return Response.json(
-          { error: "Bad Request", message: parsed.error.flatten() },
+          { error: ERROR.BAD_REQUEST, message: parsed.error.flatten() },
           { status: 400 },
         );
       }
@@ -271,7 +270,7 @@ export class OrganizationController {
       }
 
       return Response.json(
-        { message: "Miembro agregado correctamente a la organización.", data: added },
+        { message: "member was successfully added to organization.", data: added },
         { status: 200 },
       );
     } catch (error) {
@@ -297,7 +296,7 @@ export class OrganizationController {
         role: z
           .string()
           .refine((val): val is GrantedRole => allowedRoles.includes(val as GrantedRole), {
-            message: `Solo se permite invitar con los siguientes roles: ${allowedRoles.join(", ")}`,
+            message: `you can only invites next roles: ${allowedRoles.join(", ")}`,
           }),
       })
       .strict();
@@ -348,7 +347,7 @@ export class OrganizationController {
       const tokenFromQuery: string | null = new URL(req.url).searchParams.get("token");
       const token = parsed.success && parsed.data.token ? parsed.data.token : tokenFromQuery;
       if (!token || typeof token !== "string") {
-        return Response.json({ error: "Token requerido" }, { status: 400 });
+        return Response.json({ error: "token is required" }, { status: 400 });
       }
 
       const user = await this.userService.getUserById(context.userId);
@@ -359,9 +358,9 @@ export class OrganizationController {
       const accepted = await this.service.acceptInvitation(token, context.userId, user.email);
       console.log(`[ACCEPTED INVITATION:]${accepted}]`);
       if (!accepted) {
-        return Response.json({ error: "Invalid or expired token" }, { status: 400 });
+        return createErrorResponse(Errors.InvalidCredentials())
       }
-      return Response.json({ message: "Invitación aceptada", data: accepted }, { status: 200 });
+      return Response.json({ message: "invitation accepted", data: accepted }, { status: 200 });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[OrganizationController.acceptInvite] Error:", message);
@@ -394,7 +393,7 @@ export class OrganizationController {
 
     try {
       await this.service.revokeInvitationByToken(parsed.token, parsed.targetUserId, context.orgId);
-      return Response.json({ message: "Invitación revocada" }, { status: 200 });
+      return Response.json({ message: "invitation revoked" }, { status: 200 });
     } catch (error) {
       console.error("[OrganizationController.revokeInvite] Error:", error);
       if (error instanceof AppError) {
@@ -424,16 +423,16 @@ export class OrganizationController {
     const parsed = RejectSchema.safeParse(await req.json());
     if (!parsed.success) {
       return Response.json(
-        { error: "Bad Request", message: parsed.error.flatten() },
+        { error: ERROR.BAD_REQUEST, message: parsed.error.flatten() },
         { status: 400 },
       );
     }
 
     try {
       const user = await this.userService.getUserById(context.userId);
-      if (!user) return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
+      if (!user) return Response.json({ error: "user not found" }, { status: 404 });
       await this.service.rejectInvitation(parsed.data.token, user.email);
-      return Response.json({ message: "Invitación rechazada" }, { status: 200 });
+      return Response.json({ message: "invitation rejected" }, { status: 200 });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[OrganizationController.rejectInvite] Error:", message);

@@ -23,7 +23,7 @@ const userRepository = new PostgresUserRepository(db);
 export const orgRepository = new PostgresOrganizationRepository(db);
 
 export const userService = new UserService(db, tenantRepository, userRepository, orgRepository, emailService);
-export const orgService = new OrganizationService(orgRepository, userService);
+export const orgService = new OrganizationService(orgRepository, userService, emailService);
 export const userController = new UserController(userService,);
 export const orgController = new OrganizationController(orgService, userService);
 

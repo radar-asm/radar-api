@@ -5,7 +5,7 @@ import { z } from "zod";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
 import { emailService } from "../../helpers/emailService";
-import { AppError, createErrorResponse, Errors } from '../../helpers/errorHelper';
+import { AppError, createErrorResponse, ERROR, Errors } from '../../helpers/errorHelper';
 
 export class OrganizationController {
   constructor(
@@ -21,10 +21,10 @@ export class OrganizationController {
       const org = await this.findOrgByDomainOrCreate(domain);
       console.log(org);
       if (!org) {
-        return Response.json({ error: "Not Found" }, { status: 404 });
+        return createErrorResponse(Errors.NotFound())
       }
       return Response.json({ success: "ok", data: org });
-    } catch(error) {
+    } catch (error) {
       if (error instanceof AppError) {
         return createErrorResponse(error);
       }
@@ -96,7 +96,7 @@ export class OrganizationController {
 
   async validateOrg(req: Request, context: AuthContext | undefined): Promise<Response> {
     if (!context?.userId || !context?.tenantId) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
+      return createErrorResponse(Errors.UnauthorizedRole())
     }
 
     console.log("validateOrg controller");
@@ -108,35 +108,17 @@ export class OrganizationController {
       };
 
       if (!body.domain) {
-        return Response.json(
-          {
-            error: "Bad Request",
-            message: "El campo 'domain' es obligatorio",
-          },
-          { status: 400 },
-        );
+        return createErrorResponse(Errors.BadRequest("domain field is required"))
       }
       console.log("normalizando el dominio");
       const domain = normalizeOrgDomain(body.domain);
       if (!domain) {
-        return Response.json(
-          {
-            error: "Bad Request",
-            message: "Dominio inválido",
-          },
-          { status: 400 },
-        );
+        return createErrorResponse(Errors.BadRequest("invalid domain"))
       }
       //metodo interno del controller
       const org = await this.findOrgByDomainOrCreate(domain);
       if (!org) {
-        return Response.json(
-          {
-            error: "Bad Request",
-            message: "No se pudo crear  o encontrar la organizacion",
-          },
-          { status: 400 },
-        );
+        return createErrorResponse(Errors.BadRequest("cannot create or found the organization"))
       }
       console.log("organizacion encontrada o creada id:", org);
       const method = body.method || "dns";
@@ -152,20 +134,13 @@ export class OrganizationController {
       if (isValidated) {
         return Response.json(
           {
-            message: "La Organización se validó exitosamente",
+            message: "The organization was validated",
             domain,
           },
           { status: 200 },
         );
       }
-
-      return Response.json(
-        {
-          error: "Verification Failed",
-          message: `No se pudo verificar el reto ${method.toUpperCase()} para ${domain}.`,
-        },
-        { status: 400 },
-      );
+      return createErrorResponse(Errors.BadRequest(`No se pudo verificar el reto ${method.toUpperCase()} para ${domain}.`))
     } catch (error) {
       console.error("[OrganizationController.validateOrg] Error:", error);
       if (error instanceof AppError) {
@@ -180,7 +155,7 @@ export class OrganizationController {
 
     try {
       if (!context) {
-        return Response.json({ error: "No autenticado" }, { status: 401 });
+        return createErrorResponse(Errors.UnauthorizedRole())
       }
 
       const UpdateSchema = z.object({
@@ -197,8 +172,8 @@ export class OrganizationController {
       if (!parsed.success) {
         return Response.json(
           {
-            error: "Bad Request",
-            details: parsed.error.flatten(),
+            error: ERROR.BAD_REQUEST,
+            message: parsed.error.flatten(),
           },
           { status: 400 },
         );
@@ -218,10 +193,10 @@ export class OrganizationController {
         console.log("[ UPDATED :]", updated);
         return Response.json({ body: updated }, { status: 200 });
       }
-      return Response.json({ message: "Something went wrong" }, { status: 500 });
+      return createErrorResponse(Errors.InternalError());
     } catch (error) {
       console.error("[OrganizationController.updateMember] Error:", error);
-     if (error instanceof AppError) {
+      if (error instanceof AppError) {
         return createErrorResponse(error);
       }
       return createErrorResponse(Errors.InternalError());
@@ -230,7 +205,7 @@ export class OrganizationController {
 
   async getAllMembers(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
     if (!context) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
+      return createErrorResponse(Errors.Unauthenticated())
     }
 
     try {
@@ -238,7 +213,7 @@ export class OrganizationController {
       return Response.json({ members }, { status: 200 });
     } catch (error) {
       console.error("[OrganizationController.getAllMembers] Error:", error);
-     if (error instanceof AppError) {
+      if (error instanceof AppError) {
         return createErrorResponse(error);
       }
       return createErrorResponse(Errors.InternalError());
@@ -250,7 +225,7 @@ export class OrganizationController {
     const allowedRoles: GrantedRole[] = ["external_auditor", "viewer", "banned"];
 
     if (!context) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
+      return createErrorResponse(Errors.Unauthenticated())
     }
 
     try {
@@ -270,36 +245,23 @@ export class OrganizationController {
       const parsed = AddSchema.safeParse(await req.json());
       if (!parsed.success) {
         return Response.json(
-          { error: "Bad Request", details: parsed.error.flatten() },
+          { error: "Bad Request", message: parsed.error.flatten() },
           { status: 400 },
         );
       }
 
       if (parsed.data.orgId !== context.orgId) {
-        return Response.json(
-          { error: "Forbidden", message: "El orgId no coincide con el contexto autenticado." },
-          { status: 403 },
-        );
+        return createErrorResponse(Errors.UnauthorizedRole())
       }
 
       const invitedEmail = parsed.data.email.trim().toLowerCase();
       console.log("EMAIL INVITADO:", invitedEmail);
       const targetUser = await this.userService.findUserByEmail(invitedEmail);
       if (!targetUser) {
-        return Response.json(
-          { error: "Usuario no encontrado", message: "No existe ningún usuario con ese email." },
-          { status: 404 },
-        );
+        return createErrorResponse(Errors.NotFound("user not found with that email"))
       }
       if (targetUser.tenant_type !== undefined && targetUser.tenant_type !== "mssp_auditor") {
-        return Response.json(
-          {
-            error: "Forbidden",
-            message:
-              "Solo se pueden agregar usuarios con cuenta de tipo MSSP Auditor a otras organizaciones.",
-          },
-          { status: 403 },
-        );
+        return createErrorResponse(Errors.BadRequest("Only mssp Auditors users can be added to organizations"))
       }
       console.log("PARAMETROS PARA AÑADIR EL USUARIO:", context, targetUser.id, parsed.data);
       const added = await this.service.addMember(
@@ -311,10 +273,7 @@ export class OrganizationController {
       );
       console.log("USUARIO AÑADIDO", added);
       if (!added) {
-        return Response.json(
-          { error: "No se pudo agregar el miembro a la organización." },
-          { status: 400 },
-        );
+        return createErrorResponse(Errors.BadRequest("user cannot be added to organization"))
       }
 
       return Response.json(
@@ -323,7 +282,7 @@ export class OrganizationController {
       );
     } catch (error) {
       console.error("[OrganizationController.addMember] Error:", error);
-     if (error instanceof AppError) {
+      if (error instanceof AppError) {
         return createErrorResponse(error);
       }
       return createErrorResponse(Errors.InternalError());
@@ -334,7 +293,7 @@ export class OrganizationController {
     const allowedRoles: GrantedRole[] = ["external_auditor", "viewer"];
 
     if (!context) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
+      return createErrorResponse(Errors.Unauthenticated())
     }
 
     const InviteSchema = z
@@ -354,16 +313,13 @@ export class OrganizationController {
       console.log("DATA PARSEADA:", parsed.data);
       if (!parsed.success) {
         return Response.json(
-          { error: "Bad Request", details: parsed.error.flatten() },
+          { error: "Bad Request", message: parsed.error.flatten() },
           { status: 400 },
         );
       }
 
       if (parsed.data.orgId !== context.orgId) {
-        return Response.json(
-          { error: "Forbidden", message: "El orgId no coincide con el contexto autenticado." },
-          { status: 403 },
-        );
+        return createErrorResponse(Errors.BadRequest("you cannot perform that action"))
       }
       const invitedEmail = parsed.data.email.trim().toLowerCase();
       console.log("EMAIL INVITADO:", invitedEmail, "BY CONTEXT:", context);
@@ -376,7 +332,7 @@ export class OrganizationController {
       );
       console.log("CREATED INVITATION:", created);
       if (!created) {
-        return Response.json({ error: "No se pudo crear la invitación." }, { status: 500 });
+        return createErrorResponse(Errors.InternalError("invitation cannot be created"))
       }
 
       try {
@@ -398,7 +354,7 @@ export class OrganizationController {
 
   async acceptInvite(req: Request, context: AuthContext | undefined): Promise<Response> {
     if (!context) {
-      return Response.json({ error: "No autenticado" }, { status: 401 });
+      return createErrorResponse(Errors.Unauthenticated())
     }
     try {
       const AcceptSchema = z.object({ token: z.string().min(10).optional() }).strict();
@@ -423,29 +379,29 @@ export class OrganizationController {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[OrganizationController.acceptInvite] Error:", message);
-      return Response.json({ error: message }, { status: 400 });
-      
+      return createErrorResponse(Errors.BadRequest(message))
+
     }
   }
 
   async listInvites(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
-    if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
+    if (!context) return createErrorResponse(Errors.Unauthenticated())
     if (context.orgRole !== "internal_owner") {
-      return Response.json({ error: "Forbidden" }, { status: 403 });
+      return createErrorResponse(Errors.UnauthorizedRole())
     }
     try {
       const invites = await this.service.listPendingInvitations(context.tenantId, context.orgId);
       return Response.json({ invites }, { status: 200 });
     } catch (e) {
       console.error("[OrganizationController.listInvites] Error:", e);
-      return Response.json({ error: "Internal Server Error" }, { status: 500 });
+      return createErrorResponse(Errors.InternalError())
     }
   }
 
   async revokeInvite(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
-    if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
+    if (!context) return createErrorResponse(Errors.Unauthenticated())
     if (context.orgRole !== "internal_owner") {
-      return Response.json({ error: "Forbidden" }, { status: 403 });
+      return createErrorResponse(Errors.UnauthorizedRole())
     }
     const parsed = (await req.json()) as { orgId: number; token: string; targetUserId: number };
     console.log("PARSED", parsed);
@@ -455,7 +411,7 @@ export class OrganizationController {
       return Response.json({ message: "Invitación revocada" }, { status: 200 });
     } catch (error) {
       console.error("[OrganizationController.revokeInvite] Error:", error);
-     if (error instanceof AppError) {
+      if (error instanceof AppError) {
         return createErrorResponse(error);
       }
       return createErrorResponse(Errors.InternalError());
@@ -476,13 +432,13 @@ export class OrganizationController {
   }
 
   async rejectInvite(req: Request, context: AuthContext | undefined): Promise<Response> {
-    if (!context) return Response.json({ error: "No autenticado" }, { status: 401 });
+    if (!context) return createErrorResponse(Errors.Unauthenticated())
 
     const RejectSchema = z.object({ token: z.string().min(5) }).strict();
     const parsed = RejectSchema.safeParse(await req.json());
     if (!parsed.success) {
       return Response.json(
-        { error: "Bad Request", details: parsed.error.flatten() },
+        { error: "Bad Request", message: parsed.error.flatten() },
         { status: 400 },
       );
     }
@@ -495,7 +451,7 @@ export class OrganizationController {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[OrganizationController.rejectInvite] Error:", message);
-      return Response.json({ error: message }, { status: 400 });
+      return createErrorResponse(Errors.BadRequest(message))
     }
   }
 }

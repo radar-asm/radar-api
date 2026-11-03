@@ -3,7 +3,7 @@ import type { AuthContext } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
-import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper';
+import { AppError, ERROR, Errors, createErrorResponse } from '../../helpers/errorHelper';
 import type { StreamService } from './domain/services/streamService';
 
 export class ScanController {
@@ -19,12 +19,12 @@ export class ScanController {
       const body = (await req.json()) as { target?: string; isOsintMode?: boolean };
 
       if (!body.target || !context?.tenantId || !context?.userId) {
-        return createErrorResponse("BAD_REQUEST", "Missing required fields.", 400);
+        return createErrorResponse(ERROR.BAD_REQUEST, "Missing required fields.", 400);
       }
 
       const normalizedDomain = normalizeOrgDomain(body.target);
       if (!normalizedDomain) {
-        return createErrorResponse("BAD_REQUEST", "Invalid Domain.", 400);
+        return createErrorResponse(ERROR.BAD_REQUEST, "Invalid Domain.", 400);
       }
 
       const isOsint = !!body.isOsintMode;
@@ -55,7 +55,7 @@ export class ScanController {
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       if (!context) {
-        return createErrorResponse("BAD_REQUEST", "Bad request", 400)
+        return createErrorResponse(ERROR.BAD_REQUEST, "Bad request", 400)
       }
       const urlObj = new URL(req.url);
       const target = urlObj.searchParams.get("target");
@@ -145,7 +145,7 @@ export class ScanController {
     const url = new URL(req.url);
     const targetId = url.searchParams.get("scanId");
     if (!targetId || !context) {
-      return createErrorResponse("BAD_REQUEST", "Bad Request: Missing requiered info", 400)
+      return createErrorResponse(ERROR.BAD_REQUEST, "Bad Request: Missing requiered info", 400)
     }
     try {
       const data = await this.scanService.getHostDetailById(Number(targetId), context.tenantId);
@@ -160,7 +160,7 @@ export class ScanController {
       );
     } catch (e) {
       console.error("[ScanController.getHostDetailById] Error:", e);
-      return createErrorResponse("SERVER_ERROR", "SERVER ERROR", 500)
+      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "SERVER ERROR", 500)
     }
   };
 
@@ -168,7 +168,7 @@ export class ScanController {
     const url = new URL(req.url);
     const scanId = url.searchParams.get("scanId");
     if (!scanId || !context?.tenantId) {
-      return createErrorResponse("BAD_REQUEST", "Bad Request: Missing requiered info", 400)
+      return createErrorResponse(ERROR.BAD_REQUEST, "Bad Request: Missing requiered info", 400)
     }
     try {
       const data = await this.scanService.getScanHostsForDelta(Number(scanId), context.tenantId);
@@ -181,19 +181,19 @@ export class ScanController {
       );
     } catch (e) {
       console.error("[ScanController.getScanById] Error:", e);
-      return createErrorResponse("SERVER_ERROR", "Something went wrong", 500)
+      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "Something went wrong", 500)
     }
   };
 
   getScanReport = async (req: Request, context: AuthContext): Promise<Response> => {
     if (!context?.tenantId || !context.userId) {
-      return createErrorResponse("UNAUTHORIZED", "Unauthorized", 401)
+      return createErrorResponse(ERROR.UNAUTHORIZED, "Unauthorized", 401)
     }
 
     const rawScanId = new URL(req.url).searchParams.get("scanId");
     const scanId = rawScanId ? Number(rawScanId) : NaN;
     if (!Number.isSafeInteger(scanId) || scanId <= 0) {
-      return createErrorResponse("BAD_REQUEST", "Ilegal request", 400)
+      return createErrorResponse(ERROR.BAD_REQUEST, "Ilegal request", 400)
     }
 
     try {
@@ -204,10 +204,10 @@ export class ScanController {
         context.tenant_type,
       );
       if (result.kind === "not_found") {
-        return createErrorResponse("NOT_FOUND", "Scan not found", 404)
+        return createErrorResponse(ERROR.NOT_FOUND, "Scan not found", 404)
       }
       if (result.kind === "forbidden") {
-        return createErrorResponse("UNAUTHORIZED", "you dont have enough permission", 403)
+        return createErrorResponse(ERROR.UNAUTHORIZED, "you dont have enough permission", 403)
       }
 
       return new Response(Buffer.from(result.pdf), {
@@ -221,7 +221,7 @@ export class ScanController {
       });
     } catch (error) {
       console.error("[ScanController.getScanReport] Error:", error);
-      return createErrorResponse("SERVER_ERROR", "Something went wrong", 500)
+      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "Something went wrong", 500)
     }
   };
 }

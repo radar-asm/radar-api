@@ -50,14 +50,23 @@ export class AppError extends Error {
   }
 }
 
+export const ERROR = {
+  UNAUTHORIZED: "UNAUTHORIZED",
+  INTERNAL_SERVER_ERROR: "INTERNAL_SERVER_ERROR",
+  NOT_FOUND: "NOT_FOUND",
+  BAD_REQUEST: "BAD_REQUEST",
+  MISSING_REQUIRED_FIELDS: "MISSING_REQUIRED_FIELDS",
+  INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
+  FORBIDEN: "FORBIDEN"
+} as const
 // Catálogo de errores centralizado (en inglés y tipado correctamente)
 export const Errors = {
   MissingFields: (message = "Missing required fields.") =>
-    new AppError("MISSING_REQUIRED_FIELDS", message, 400),
+    new AppError(ERROR.MISSING_REQUIRED_FIELDS, message, 400),
   NotFound: (message = "Not Found.") =>
-    new AppError("NOT_FOUND", message, 404),
+    new AppError(ERROR.NOT_FOUND, message, 404),
   InvalidCredentials: (message = "Invalid credentials.") =>
-    new AppError("INVALID_CREDENTIALS", message, 400),
+    new AppError(ERROR.INVALID_CREDENTIALS, message, 400),
   InvalidDomain: (message = "The provided domain is invalid.") =>
     new AppError("INVALID_DOMAIN", message, 400),
   InvalidIdFormat: (message = "Bad Request: Invalid ID format.") =>
@@ -71,18 +80,22 @@ export const Errors = {
       extra
     ),
   BadRequest: (message = "Bad request.") =>
-    new AppError("BAD_REQUEST", message, 400),
+    new AppError(ERROR.BAD_REQUEST, message, 400),
 
   UserNotInOrg: (extra: Record<string, unknown> = {}) =>
     new AppError(
-      "FORBIDDEN",
+      ERROR.FORBIDEN,
       "You do not belong to this organization.",
       403,
       extra
     ),
+  Unauthenticated: (message = "You are not authenticated.") =>
+    new AppError(ERROR.UNAUTHORIZED, message, 401),
   UnauthorizedRole: (message = "You do not have permission to perform this action.") =>
-    new AppError("UNAUTHORIZED", message, 403),
+    new AppError(ERROR.UNAUTHORIZED, message, 403),
 
   InternalError: (message = "An internal server error occurred.") =>
-    new AppError("INTERNAL_SERVER_ERROR", message, 500),
+    new AppError(ERROR.INTERNAL_SERVER_ERROR, message, 500),
 };
+
+

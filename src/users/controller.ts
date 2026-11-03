@@ -1,11 +1,10 @@
-import { type EmailService } from "../../helpers/emailService";
 import type { AuthContext, TenantType } from "../types";
 import { type UserService } from "./service";
-import { SignJWT, jwtVerify, type JWTPayload } from "jose";
+import {  jwtVerify } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
 import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper';
-import { password } from 'bun';
+
 
 export class UserController {
   constructor(

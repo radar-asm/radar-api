@@ -3,10 +3,10 @@ import { type PostgresUserRepository } from "./repository";
 import { type PostgresOrganizationRepository } from "../organizations/repository";
 import type { GrantedRole, TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
 import { type PostgresTenantRepository } from "../tenants/repository";
-import { SignJWT } from 'jose';
-import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from '../auth';
-import type { EmailService } from '../../helpers/emailService';
-import { Errors } from '../../helpers/errorHelper';
+import { SignJWT } from "jose";
+import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
+import type { EmailService } from "../../helpers/emailService";
+import { Errors } from "../../helpers/errorHelper";
 
 export class UserService {
   constructor(
@@ -14,8 +14,8 @@ export class UserService {
     private tenantRepo: PostgresTenantRepository,
     private userRepo: PostgresUserRepository,
     private orgRepo: PostgresOrganizationRepository,
-    private emailService: EmailService
-  ) { }
+    private emailService: EmailService,
+  ) {}
 
   async registerUser({
     email,
@@ -32,7 +32,7 @@ export class UserService {
   }): Promise<{ tenantId: number; orgId: number | null }> {
     const userExists = await this.findUserByEmail(email);
     if (userExists) {
-      throw Errors.BadRequest("An account with this email already exists")
+      throw Errors.BadRequest("An account with this email already exists");
     }
     const hashedPassword = await Bun.password.hash(password, {
       algorithm: "bcrypt",
@@ -106,21 +106,27 @@ export class UserService {
   > {
     return await this.tenantRepo.getUserOrganizations(tenantId, userId);
   }
-  async login(email: string, password: string) {
+  async login(
+    email: string,
+    password: string,
+  ): Promise<{ user: UserRow; tenant: TenantRow; jwt: string }> {
     const user = await this.findUserByEmail(email);
     if (!user) {
-      throw Errors.NotFound()
+      throw Errors.NotFound();
     }
     console.log("[USER LOGGED IN:]", user);
     const isPasswordValid = await Bun.password.verify(password, user.password_hash);
     if (!isPasswordValid) {
-      throw Errors.InvalidCredentials()
+      throw Errors.InvalidCredentials();
     }
     const tenant = await this.getTenantById(user.tenant_id);
     console.log("[TENANT y USER ID:]", tenant, user.id);
+    if (!tenant) {
+      throw Errors.InternalError();
+    }
 
     if (user.status !== "active") {
-      throw Errors.UnauthorizedRole("Please confirm your email to sign in.")
+      throw Errors.UnauthorizedRole("Please confirm your email to sign in.");
     }
     const jwt = await new SignJWT({
       userId: user.id,
@@ -135,7 +141,7 @@ export class UserService {
       .setIssuedAt()
       .setExpirationTime(`${JWT_SESSION_EXPIRATION_SECONDS}s`)
       .sign(JWT_SECRET);
-    return { user, tenant, jwt }
+    return { user, tenant, jwt };
   }
   async verifyEmail(purpose: string, tenantId: number, email: string): Promise<string> {
     if (purpose !== "email_verification") {

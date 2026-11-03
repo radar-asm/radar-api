@@ -3,7 +3,7 @@ import type { GrantedRole, TenantRow, TenantType } from "../types";
 import { PostgresTenantRepository } from "./repository";
 
 export class TenantService {
-  constructor(private tenantRepository: PostgresTenantRepository) { }
+  constructor(private tenantRepository: PostgresTenantRepository) {}
 
   // Busca el tenant completo
   async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
@@ -14,7 +14,7 @@ export class TenantService {
     return await this.tenantRepository.createTenant({ name, tenantType });
   }
 
-  // Vincula el tenant con una organización 
+  // Vincula el tenant con una organización
   async linkOrganization(
     tenantId: number,
     organizationId: number,

@@ -2,10 +2,10 @@ import type { AuthContext } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
-import { ERROR } from '../../helpers/errorHelper';
+import { ERROR } from "../../helpers/errorHelper";
 
 export class DeltaController {
-  constructor(private deltaService: DeltaEngineService) { }
+  constructor(private deltaService: DeltaEngineService) {}
   getCustomDelta = async (req: Request, _context?: AuthContext): Promise<Response> => {
     try {
       const body: unknown = await req.json();

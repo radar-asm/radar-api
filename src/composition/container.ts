@@ -8,7 +8,7 @@ import { PostgresOrganizationRepository } from "../organizations/repository";
 import { PostgresDeltaRepository } from "../delta/deltaRepositorio";
 import { OrganizationService } from "../organizations/service";
 import { ScanController } from "../scanner/controller";
-import { PostgresScanRepository } from '../scanner/repository';
+import { PostgresScanRepository } from "../scanner/repository";
 import { ScanService } from "../scanner/service";
 import { HttpAttemptsService } from "../scanner/domain/services/httpAttemptsService";
 import { ScanReportPdfService } from "../scanner/domain/services/scanReportPdfService";
@@ -22,9 +22,15 @@ const deltaRepository = new PostgresDeltaRepository(db);
 const userRepository = new PostgresUserRepository(db);
 export const orgRepository = new PostgresOrganizationRepository(db);
 
-export const userService = new UserService(db, tenantRepository, userRepository, orgRepository, emailService);
+export const userService = new UserService(
+  db,
+  tenantRepository,
+  userRepository,
+  orgRepository,
+  emailService,
+);
 export const orgService = new OrganizationService(orgRepository, userService, emailService);
-export const userController = new UserController(userService,);
+export const userController = new UserController(userService);
 export const orgController = new OrganizationController(orgService, userService);
 
 export const scanRepository = new PostgresScanRepository(db);
@@ -42,7 +48,4 @@ export const scanService = new ScanService(
   deltaService,
   apiEvents,
 );
-export const scanController = new ScanController(
-  scanService,
-  streamService
-);
+export const scanController = new ScanController(scanService, streamService);

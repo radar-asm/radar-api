@@ -12,6 +12,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "8080:8080"
+    env_file:
+      - .env
     environment:
       PORT: 8080
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to a PostgreSQL connection string}

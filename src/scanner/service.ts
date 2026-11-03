@@ -1,4 +1,4 @@
-import { PostgresScanRepository, type FinalizationTarget } from './repository';
+import { PostgresScanRepository, type FinalizationTarget } from "./repository";
 import { SENSORS } from "../const";
 import { calculatePriority } from "./domain/heuristics/calculatePriority";
 import { refineInfraExposure } from "./domain/heuristics/refineExposure";
@@ -18,12 +18,12 @@ import type {
   AuthContext,
   RadarWebhookRequest,
 } from "../types";
-import cloudWorker from '../../infra/scannerWorker';
-import type { OrganizationService } from '../organizations/service';
-import { Errors, createErrorResponse } from '../../helpers/errorHelper';
-import type { EventEmitter } from 'nodemailer/lib/xoauth2';
-import { sendToApiProccessedData } from '../../helpers/webhookapievent';
-import type { DeltaEngineService } from '../delta/deltaService';
+import cloudWorker from "../../infra/scannerWorker";
+import type { OrganizationService } from "../organizations/service";
+import { Errors } from "../../helpers/errorHelper";
+import type { EventEmitter } from "nodemailer/lib/xoauth2";
+import { sendToApiProccessedData } from "../../helpers/webhookapievent";
+import type { DeltaEngineService } from "../delta/deltaService";
 
 export class ScanService {
   constructor(
@@ -88,6 +88,8 @@ export class ScanService {
   async getLatestScanDashboard(
     target: string | null,
     tenantId: number,
+    page = 1,
+    limit = 50,
   ): Promise<RadarReport | null> {
     const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId);
     if (!lastScan) return null;
@@ -95,13 +97,16 @@ export class ScanService {
     const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(
       lastScan.scanId,
       tenantId,
+      page,
+      limit,
     );
+
     const previousAssetsCount = await this.scanRepository.countAssetsInPreviousScan(
       lastScan.targetRoot,
       lastScan.scanId,
       tenantId,
     );
-    console.log({ rawTargets });
+
     const hosts = rawTargets.map(
       (row: {
         id: number;
@@ -123,12 +128,12 @@ export class ScanService {
         evidenceJson: string | null;
         open_ports_raw: string;
         http_stack_raw: string;
+        attempts_raw: string;
       }): Partial<FrontendAnalyzedTarget> => {
-        // Manejo de JSON.parse seguro por si vienen vacíos
         const openPorts = row.open_ports_raw ? JSON.parse(row.open_ports_raw) : [];
         const httpStack = row.http_stack_raw ? JSON.parse(row.http_stack_raw) : [];
+        const attemptsData = row.attempts_raw ? JSON.parse(row.attempts_raw) : [];
         const realStatusCode = row.statusCode ?? 0;
-        console.log(realStatusCode, row.statusCode, row.status);
 
         return {
           id: row.id,
@@ -153,29 +158,54 @@ export class ScanService {
               xfo: Boolean(row.xfo),
               nosniff: Boolean(row.nosniff),
             },
-            cookies: false,
+            cookies: false, // Si en el futuro agregas detección de cookies, se mapea aquí
             server: row.webserver || "Desconocido",
             poweredBy: httpStack[0]?.name || null,
-            attempts: [
-              {
-                method: "GET",
-                header: null,
-                status: realStatusCode,
-                size: 0,
-                timestamp: new Date().toISOString(),
-              },
-            ],
-            error: null,
+            // 🟢 Mapeo de intentos reales obtenidos de la base de datos
+            attempts:
+              attemptsData.length > 0
+                ? attemptsData.map(
+                  (a: {
+                    method: string;
+                    requestHeader: string;
+                    statusCode: number;
+                    sizeBytes: number;
+                    attemptedAt: Date;
+                  }): {
+                    method: string;
+                    header: string | null;
+                    status: number;
+                    size: number;
+                    timestamp: Date
+                  } => ({
+                    method: a.method || "GET",
+                    header: a.requestHeader || null,
+                    status: a.statusCode ?? realStatusCode,
+                    size: a.sizeBytes || 0,
+                    timestamp: a.attemptedAt || new Date().toISOString(),
+                  }),
+                )
+                : [
+                  {
+                    method: "GET",
+                    header: null,
+                    status: realStatusCode,
+                    size: 0,
+                    timestamp: new Date().toISOString(),
+                  },
+                ],
+            error: attemptsData[0]?.error || null,
             headers: {},
           },
         };
       },
     );
+
     return {
       scanId: lastScan.scanId,
       createdAt: lastScan.createdAt,
       previousAssetsCount,
-      totalHosts: hosts.length,
+      totalHosts: hosts.length, // Si implementas el count total, puedes poner el total real de la tabla
       hosts,
     };
   }
@@ -479,10 +509,12 @@ export class ScanService {
             : row.http_stack_raw
           : [];
 
+        const attemptsData = row.attempts_raw ? JSON.parse(row.attempts_raw) : [];
+
         return {
           id: row.id as number,
           scanId: row.scanId as number,
-          status: (row.status as string) ? (row.status.toLowerCase() as string) : "idle",
+          status: (row.status as string) ? (row.status.toLowerCase() as string) : "idle", // is the app alive or dead?
           host: row.target as string,
           ip: row.ip as string,
           asn: row.asn,
@@ -496,19 +528,28 @@ export class ScanService {
           open_ports: openPorts,
           http_intel: {
             protocol: 1,
-            status: 200,
+            status: row.statusCode,
             security: {
               hsts: Boolean(row.hsts),
               csp: Boolean(row.csp),
               xfo: Boolean(row.xfo),
               nosniff: Boolean(row.nosniff),
             },
-            server: (row.webserver as string) || "Unknown",
+            server: (row.webserver as string) || "Desconocido",
             poweredBy: (httpStack[0]?.name as string) || null,
-            attempts: [],
+            attempts:
+              attemptsData.length > 0
+                ? attemptsData.map((a: any) => ({
+                  method: a.method || "GET",
+                  header: a.requestHeader || null,
+                  status: a.statusCode,
+                  size: a.sizeBytes || 0,
+                  timestamp: a.attemptedAt || new Date().toISOString(),
+                }))
+                : [],
             error: null,
             cookies: false,
-            // cookies: Boolean(row.cookies),
+            // cookies:
           },
           http_stack: httpStack as Technology[],
         };
@@ -547,7 +588,6 @@ export class ScanService {
       const org = await this.organizationService.findOrg(target);
       console.log("[IS ORGANIZATION VERIFIED:", { org });
       if (!org?.verified) {
-        // Lanzamos un error tipado o con un identificador claro para el negocio
         throw Errors.OrgNotVerified({ requiresVerification: true });
       }
 
@@ -596,30 +636,28 @@ export class ScanService {
     return this.scanRepository.belongsToTenantAndOrganization(scanId, tenantId, organizationId);
   }
 
-  async handleWebhook(
-    {
-      numericOrgId,
-      tenantId,
-      tenantIdFromQuery,
-      numericScanId,
-      numericTenantId,
-      body,
-      scanId
-    }: {
-      numericOrgId: number,
-      tenantId: number | undefined,
-      tenantIdFromQuery: string | null,
-      numericScanId: number,
-      numericTenantId: number,
-      body: RadarWebhookRequest,
-      scanId: number | bigint
-    }
-  ) {
+  async handleWebhook({
+    numericOrgId,
+    tenantId,
+    tenantIdFromQuery,
+    numericScanId,
+    numericTenantId,
+    body,
+    scanId,
+  }: {
+    numericOrgId: number;
+    tenantId: number | undefined;
+    tenantIdFromQuery: string | null;
+    numericScanId: number;
+    numericTenantId: number;
+    body: RadarWebhookRequest;
+    scanId: number | bigint;
+  }) {
     if (isNaN(numericTenantId) || tenantId !== Number(tenantIdFromQuery)) {
-      throw Errors.UnauthorizedRole()
+      throw Errors.UnauthorizedRole();
     }
     if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
-      throw Errors.InvalidIdFormat()
+      throw Errors.InvalidIdFormat();
     }
     const validScanContext = await this.belongsToTenantAndOrganization(
       numericScanId,
@@ -627,16 +665,14 @@ export class ScanService {
       numericOrgId,
     );
     if (!validScanContext) {
-      throw Errors.BadRequest("Bad Request: Scan context mismatch")
+      throw Errors.BadRequest("Bad Request: Scan context mismatch");
     }
     console.log("conexto validado", validScanContext);
-
 
     if (body.status === "completed" || body.event?.includes("finished")) {
       console.log("webhook completo o finalizado");
       if (scanId) {
-        this
-          .enrichScanIPsInBulk(Number(scanId))
+        this.enrichScanIPsInBulk(Number(scanId))
           .then(async (): Promise<void> => {
             await this.finalizeScan(Number(scanId));
             await this.deltaService.computeDelta(Number(scanId));
@@ -654,7 +690,7 @@ export class ScanService {
             console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err),
           );
       }
-      return "completed"
+      return "completed";
     }
 
     // CASO 2: Evento en progreso (streaming)
@@ -679,7 +715,7 @@ export class ScanService {
     });
 
     if (!savedResults) {
-      return "stale"
+      return "stale";
     }
 
     if (scoringTarget.analysis_phase === 3 || scoringTarget.analysis_state === "complete") {
@@ -703,6 +739,6 @@ export class ScanService {
     console.log(
       `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
     );
-    return "processed"
+    return "processed";
   }
 }

@@ -482,19 +482,19 @@ function drawTargetPage(
   const stack = parseStack(target);
   const portsText = ports.length
     ? ports
-      .map(
-        (port): string =>
-          `${port.port}/${port.service || "desconocido"}${port.version ? ` ${port.version}` : ""}`,
-      )
-      .join("; ")
+        .map(
+          (port): string =>
+            `${port.port}/${port.service || "desconocido"}${port.version ? ` ${port.version}` : ""}`,
+        )
+        .join("; ")
     : "No hay puertos guardados.";
   y =
     drawWrapped(page, `Puertos: ${portsText}`, MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8) - 4;
 
   const stackText = stack.length
     ? stack
-      .map((item): string => `${item.name}${item.version ? ` ${item.version}` : ""}`)
-      .join("; ")
+        .map((item): string => `${item.name}${item.version ? ` ${item.version}` : ""}`)
+        .join("; ")
     : "No hay tecnologias guardadas.";
   y =
     drawWrapped(page, `Tecnologias: ${stackText}`, MARGIN, y, PAGE_WIDTH - 2 * MARGIN, regular, 8) -
@@ -530,8 +530,8 @@ function drawTargetPage(
 
   const nameServers = target.nameServers
     ? parseJson<string[]>(target.nameServers, target.nameServers.split(","))
-      .map(clean)
-      .filter(Boolean)
+        .map(clean)
+        .filter(Boolean)
     : [];
   y =
     drawWrapped(
@@ -602,10 +602,11 @@ function drawTargetPage(
 
   const evidence = parseEvidence(target.evidenceJson);
   const unavailable = [
-    `Evidencia: ${Object.entries(evidence)
-      .filter(([, v]): boolean => v === true)
-      .map(([k]): string => k)
-      .join(", ") || "ninguna"
+    `Evidencia: ${
+      Object.entries(evidence)
+        .filter(([, v]): boolean => v === true)
+        .map(([k]): string => k)
+        .join(", ") || "ninguna"
     }.`,
     "Vulnerabilidades: no disponibles en la BD.",
     `Confianza: ${getTrustLabel(target.analysisPhase)}.`,

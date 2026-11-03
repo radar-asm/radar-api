@@ -3,13 +3,10 @@ import { type UserService } from "./service";
 import { jwtVerify } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
-import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper';
-
+import { AppError, Errors, createErrorResponse } from "../../helpers/errorHelper";
 
 export class UserController {
-  constructor(
-    private userService: UserService,
-  ) { }
+  constructor(private userService: UserService) {}
 
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
@@ -20,16 +17,28 @@ export class UserController {
     };
 
     if (!body.password || !body.email || !body.tenantType) {
-      return createErrorResponse("MISSING_REQUIRED_FIELDS", "Email, password, and tenantType are required.", 400)
+      return createErrorResponse(
+        "MISSING_REQUIRED_FIELDS",
+        "Email, password, and tenantType are required.",
+        400,
+      );
     }
     if (!isEmail(body.email)) {
-      return createErrorResponse("INVALID_EMAIL_FORMAT", "The provided email address is invalid.", 400)
+      return createErrorResponse(
+        "INVALID_EMAIL_FORMAT",
+        "The provided email address is invalid.",
+        400,
+      );
     }
     if (body.password.length < 8) {
-      return createErrorResponse("PASSWORD_TOO_SHORT", "PASSWORD_TOO_SHORT", 400)
+      return createErrorResponse("PASSWORD_TOO_SHORT", "PASSWORD_TOO_SHORT", 400);
     }
     if (body.tenantType !== "company_internal" && body.tenantType !== "mssp_auditor") {
-      return createErrorResponse("INVALID_TENANT_TYPE", "The provided tenantType is not supported.", 400)
+      return createErrorResponse(
+        "INVALID_TENANT_TYPE",
+        "The provided tenantType is not supported.",
+        400,
+      );
     }
 
     const cleanEmail = body.email.trim().toLowerCase();
@@ -37,7 +46,11 @@ export class UserController {
     const domainRoot = emailParts[1];
 
     if (emailParts.length < 2 || !domainRoot) {
-      return createErrorResponse("INVALID_EMAIL_FORMAT", "The provided email address is invalid.", 400)
+      return createErrorResponse(
+        "INVALID_EMAIL_FORMAT",
+        "The provided email address is invalid.",
+        400,
+      );
     }
 
     const tenantName = `${domainRoot} Workspace`;
@@ -72,12 +85,12 @@ export class UserController {
     try {
       const body = (await req.json()) as { email?: string; password?: string };
       if (!body.email || !body.password) {
-        return createErrorResponse(Errors.BadRequest("Email and password are required."))
+        return createErrorResponse(Errors.BadRequest("Email and password are required."));
       }
 
-      const email = body.email.trim().toLowerCase()
+      const email = body.email.trim().toLowerCase();
 
-      const { user, tenant, jwt } = await this.userService.login(email, body.password)
+      const { user, tenant, jwt } = await this.userService.login(email, body.password);
 
       return new Response(
         JSON.stringify({
@@ -114,7 +127,7 @@ export class UserController {
     const urlObj = new URL(req.url);
     const userId: string | null = urlObj.searchParams.get("userId");
     if (!userId) {
-      return createErrorResponse(Errors.BadRequest("Missing 'userId' query parameter."))
+      return createErrorResponse(Errors.BadRequest("Missing 'userId' query parameter."));
     }
     const id: number = Number(userId);
     try {
@@ -153,7 +166,6 @@ export class UserController {
       }
 
       return Response.json({ message: "Account verified successfully." }, { status: 200 });
-
     } catch (error: unknown) {
       console.error("[UserController.verifyEmail] Error:", error);
       if (error instanceof AppError) {
@@ -161,7 +173,7 @@ export class UserController {
       }
       return createErrorResponse(Errors.InternalError());
     }
-  }
+  };
 
   async getTenantOrganizations(req: Request, context: AuthContext): Promise<Response> {
     try {

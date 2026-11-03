@@ -28,9 +28,9 @@ export function getServerInfo(
   const techSummary =
     stack.length > 0
       ? stack
-        .map((t: Technology): string => t.name)
-        .join(", ")
-        .slice(0, 30)
+          .map((t: Technology): string => t.name)
+          .join(", ")
+          .slice(0, 30)
       : "--";
 
   return {

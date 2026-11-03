@@ -2,6 +2,7 @@ import type { AuthContext } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
+import { ERROR } from '../../helpers/errorHelper';
 
 export class DeltaController {
   constructor(private deltaService: DeltaEngineService) { }
@@ -11,7 +12,7 @@ export class DeltaController {
 
       const validationError = validateDeltaPayload(body);
       if (!validationError) {
-        return new Response("Bad Request", { status: 400 });
+        return new Response(ERROR.BAD_REQUEST, { status: 400 });
       }
 
       const deltaResults = await this.deltaService.getFilteredChanges(
@@ -49,7 +50,7 @@ export class DeltaController {
       const message = e instanceof Error ? e.message : String(e);
       console.error("[HISTORIC_DELTA_ERROR]:", message);
       // 🟢 Tip: e.message ensures the error does not travel as an empty object '{}'
-      return new Response(JSON.stringify({ error: message || "Internal Error" }), {
+      return new Response(JSON.stringify({ error: message || ERROR.INTERNAL_SERVER_ERROR }), {
         status: 500,
         headers: { "Content-Type": "application/json" },
       });
@@ -95,7 +96,7 @@ export class DeltaController {
 
       console.error("[HISTORIC_DELTA_ERROR]:", message);
       // 🟢 Tip: e.message ensures the error does not travel as an empty object '{}'
-      return new Response(JSON.stringify({ error: message || "Internal Error" }), {
+      return new Response(JSON.stringify({ error: message || ERROR.INTERNAL_SERVER_ERROR }), {
         status: 500,
         headers: { "Content-Type": "application/json" },
       });

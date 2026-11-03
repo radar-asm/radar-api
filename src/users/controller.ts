@@ -1,6 +1,6 @@
 import type { AuthContext, TenantType } from "../types";
 import { type UserService } from "./service";
-import {  jwtVerify } from "jose";
+import { jwtVerify } from "jose";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
 import { AppError, Errors, createErrorResponse } from '../../helpers/errorHelper';
@@ -72,13 +72,7 @@ export class UserController {
     try {
       const body = (await req.json()) as { email?: string; password?: string };
       if (!body.email || !body.password) {
-        return Response.json(
-          {
-            error: "MISSING_REQUIRED_FIELDS",
-            message: "Email and password are required.",
-          },
-          { status: 400 },
-        );
+        return createErrorResponse(Errors.BadRequest("Email and password are required."))
       }
 
       const email = body.email.trim().toLowerCase()
@@ -120,13 +114,7 @@ export class UserController {
     const urlObj = new URL(req.url);
     const userId: string | null = urlObj.searchParams.get("userId");
     if (!userId) {
-      return Response.json(
-        {
-          error: "BAD_REQUEST",
-          message: "Missing 'userId' query parameter.",
-        },
-        { status: 400 },
-      );
+      return createErrorResponse(Errors.BadRequest("Missing 'userId' query parameter."))
     }
     const id: number = Number(userId);
     try {

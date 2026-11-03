@@ -1,14 +1,13 @@
 import { EventEmitter } from "node:events";
 import type { RadarEventPayload } from "../src/types";
+import { StreamService } from '../src/scanner/domain/services/streamService';
 
 export const apiEvents = new EventEmitter();
-export const userConnections = new Map<number, Set<ReadableStreamDefaultController>>();
+export const streamService = new StreamService();
 
 apiEvents.setMaxListeners(100);
 
 
-
-// Emite hacia el canal del `userId` si existe, si no cae a `tenantId` por compatibilidad.
 apiEvents.on("radar_event", (data: RadarEventPayload) => {
   const userId = data?.userId as number | undefined;
   const tenantId = data?.tenantId as number | undefined;
@@ -20,19 +19,5 @@ apiEvents.on("radar_event", (data: RadarEventPayload) => {
     return;
   }
 
-  const controllers = userConnections.get(targetKey);
-  if (!controllers || controllers.size === 0) return;
-
-  const payload = `data: ${JSON.stringify(data)}\n\n`;
-
-  controllers.forEach((controller) => {
-    try {
-      controller.enqueue(payload);
-    } catch {
-      controllers.delete(controller);
-      if (controllers.size === 0) {
-        userConnections.delete(targetKey);
-      }
-    }
-  });
+  streamService.sendToUser(targetKey, data);
 });

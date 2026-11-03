@@ -1,6 +1,6 @@
 import { emailService } from "../../helpers/emailService";
 import { db } from "../../infra/db";
-import { apiEvents, userConnections } from "../../infra/events";
+import { apiEvents, streamService } from "../../infra/events";
 import { DeltaController } from "../delta/deltaController";
 import { DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
@@ -23,8 +23,8 @@ const userRepository = new PostgresUserRepository(db);
 export const orgRepository = new PostgresOrganizationRepository(db);
 export const orgService = new OrganizationService(orgRepository);
 
-export const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
-export const userController = new UserController(userService, emailService);
+export const userService = new UserService(db, tenantRepository, userRepository, orgRepository, emailService);
+export const userController = new UserController(userService,);
 export const orgController = new OrganizationController(orgService, userService);
 
 export const scanRepository = new PostgresScanRepository(db);
@@ -44,5 +44,5 @@ export const scanService = new ScanService(
 );
 export const scanController = new ScanController(
   scanService,
-  userConnections,
+  streamService
 );

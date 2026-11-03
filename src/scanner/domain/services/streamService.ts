@@ -1,8 +1,6 @@
-// En tu ScanService o un StreamService dedicado
 export class StreamService {
   private openConnections = new Map<number, Set<ReadableStreamDefaultController>>();
 
-  // Registra la conexión y maneja los heartbeats/controladores
   createClientStream(userId: number): ReadableStream {
     let heartbeatTimer: NodeJS.Timeout;
     let currentController: ReadableStreamDefaultController;
@@ -11,7 +9,6 @@ export class StreamService {
       start: (controller) => {
         currentController = controller;
 
-        // Limpiar conexiones anteriores del mismo usuario si corresponde...
         if (!this.openConnections.has(userId)) {
           this.openConnections.set(userId, new Set());
         }
@@ -45,10 +42,19 @@ export class StreamService {
 
   public sendToUser(userId: number, data: any) {
     const userConns = this.openConnections.get(userId);
-    if (userConns) {
-      userConns.forEach((controller) => {
-        controller.enqueue(`data: ${JSON.stringify(data)}\n\n`);
-      });
-    }
+    if (!userConns || userConns.size === 0) return;
+
+    const payload = `data: ${JSON.stringify(data)}\n\n`;
+
+    userConns.forEach((controller) => {
+      try {
+        controller.enqueue(payload);
+      } catch {
+        userConns.delete(controller);
+        if (userConns.size === 0) {
+          this.openConnections.delete(userId);
+        }
+      }
+    });
   }
 }

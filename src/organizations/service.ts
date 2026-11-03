@@ -11,11 +11,13 @@ import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 import type { UserService } from '../users/service';
 import { Errors } from '../../helpers/errorHelper';
+import type { EmailService } from '../../helpers/emailService';
 
 export class OrganizationService {
   constructor(
     private repo: PostgresOrganizationRepository,
-    private userService: UserService
+    private userService: UserService,
+    private emailService: EmailService
   ) { }
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
@@ -220,7 +222,26 @@ export class OrganizationService {
       invitedByUserId,
       expiresAt,
     );
-    return { id: Number(id), token };
+
+    const numericId = Number(id);
+    const acceptUrl = `${process.env.FRONTEND_URL || `http://localhost:${process.env.PORT || 8080}`}/api/org/invite/accept?token=${token}`;
+
+    try {
+      // 2. Intentamos enviar el correo
+      const invitation = await this.emailService.sendInvitationEmail(email, token, acceptUrl);
+
+      return { id: numericId, token };
+    }
+
+    catch (emailError) {
+      console.error("[CreateInvitation] Error enviando email de invitación, borrando registro huérfano...", emailError);
+
+      // Si el correo falla, borramos la invitación para que no quede fantasma
+      await this.revokeInvitationByToken(token, tenantId, organizationId);
+
+      throw Errors.InternalError("Failed to send invitation email. Please try again.");
+    }
+
   }
 
   async listPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {

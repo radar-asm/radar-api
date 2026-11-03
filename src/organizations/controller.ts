@@ -328,15 +328,7 @@ export class OrganizationController {
       if (!created) {
         return createErrorResponse(Errors.InternalError("invitation cannot be created"))
       }
-
-      try {
-        const acceptUrl = `${process.env.FRONTEND_URL || `http://localhost:${process.env.PORT || 8080}`}/api/org/invite/accept?token=${created.token}`;
-        await emailService.sendInvitationEmail(invitedEmail, created.token, acceptUrl);
-      } catch (e) {
-        console.error("[OrganizationController.inviteMember] Failed to send invite email", e);
-      }
-
-      return Response.json({ message: "Invitación enviada.", data: created }, { status: 201 });
+      return Response.json({ message: "invitation sent", data: created }, { status: 201 });
     } catch (error) {
       console.error("[OrganizationController.inviteMember] Error:", error);
       if (error instanceof AppError) {
@@ -361,7 +353,7 @@ export class OrganizationController {
 
       const user = await this.userService.getUserById(context.userId);
       if (!user) {
-        return Response.json({ error: "Usuario no encontrado" }, { status: 404 });
+        return createErrorResponse(Errors.NotFound())
       }
 
       const accepted = await this.service.acceptInvitation(token, context.userId, user.email);

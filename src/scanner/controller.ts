@@ -26,7 +26,6 @@ export class ScanController {
       }
 
       const isOsint = !!body.isOsintMode;
-
       // El servicio ahora ejecuta todo y devuelve el scanId o tira un error de negocio
       const scanId = await this.scanService.startScan(
         context.tenantId,
@@ -77,8 +76,7 @@ export class ScanController {
       const url = new URL(req.url);
 
       const tenantIdFromQuery = url.searchParams.get("tenant_id");
-      const tenantId = context?.tenantId;
-      const numericTenantId = typeof tenantId === "number" ? Number(tenantId) : NaN;
+      const numericTenantId = Number(tenantIdFromQuery)
 
       const orgId = url.searchParams.get("org_id");
       const numericOrgId = Number(orgId);
@@ -90,8 +88,6 @@ export class ScanController {
 
       const result = await this.scanService.handleWebhook({
         numericOrgId,
-        tenantId,
-        tenantIdFromQuery,
         numericScanId,
         numericTenantId,
         body,

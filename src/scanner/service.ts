@@ -638,25 +638,23 @@ export class ScanService {
 
   async handleWebhook({
     numericOrgId,
-    tenantId,
-    tenantIdFromQuery,
     numericScanId,
     numericTenantId,
     body,
     scanId,
   }: {
     numericOrgId: number;
-    tenantId: number | undefined;
-    tenantIdFromQuery: string | null;
     numericScanId: number;
     numericTenantId: number;
     body: RadarWebhookRequest;
     scanId: number | bigint;
   }) {
-    if (isNaN(numericTenantId) || tenantId !== Number(tenantIdFromQuery)) {
+    if (isNaN(numericTenantId)) {
+      console.log({ numericTenantId })
+      console.error("no coincide el tenant id")
       throw Errors.UnauthorizedRole();
     }
-    if (isNaN(numericOrgId) || isNaN(numericScanId) || isNaN(numericTenantId)) {
+    if (isNaN(numericOrgId) || isNaN(numericScanId)) {
       throw Errors.InvalidIdFormat();
     }
     const validScanContext = await this.belongsToTenantAndOrganization(

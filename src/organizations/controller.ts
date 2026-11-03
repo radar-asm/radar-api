@@ -256,20 +256,14 @@ export class OrganizationController {
 
       const invitedEmail = parsed.data.email.trim().toLowerCase();
       console.log("EMAIL INVITADO:", invitedEmail);
-      const targetUser = await this.userService.findUserByEmail(invitedEmail);
-      if (!targetUser) {
-        return createErrorResponse(Errors.NotFound("user not found with that email"))
-      }
-      if (targetUser.tenant_type !== undefined && targetUser.tenant_type !== "mssp_auditor") {
-        return createErrorResponse(Errors.BadRequest("Only mssp Auditors users can be added to organizations"))
-      }
-      console.log("PARAMETROS PARA AÑADIR EL USUARIO:", context, targetUser.id, parsed.data);
+
+      console.log("PARAMETROS PARA AÑADIR EL USUARIO:", context, invitedEmail, parsed.data);
       const added = await this.service.addMember(
         context.tenantId,
         context.orgId,
-        targetUser.id,
         parsed.data.role,
         context.userId,
+        invitedEmail
       );
       console.log("USUARIO AÑADIDO", added);
       if (!added) {

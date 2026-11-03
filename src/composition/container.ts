@@ -21,9 +21,9 @@ const tenantRepository = new PostgresTenantRepository(db);
 const deltaRepository = new PostgresDeltaRepository(db);
 const userRepository = new PostgresUserRepository(db);
 export const orgRepository = new PostgresOrganizationRepository(db);
-export const orgService = new OrganizationService(orgRepository);
 
 export const userService = new UserService(db, tenantRepository, userRepository, orgRepository, emailService);
+export const orgService = new OrganizationService(orgRepository, userService);
 export const userController = new UserController(userService,);
 export const orgController = new OrganizationController(orgService, userService);
 

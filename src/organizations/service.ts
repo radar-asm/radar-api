@@ -9,9 +9,14 @@ import type {
 import { type PostgresOrganizationRepository } from "./repository";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
+import type { UserService } from '../users/service';
+import { Errors } from '../../helpers/errorHelper';
 
 export class OrganizationService {
-  constructor(private repo: PostgresOrganizationRepository) { }
+  constructor(
+    private repo: PostgresOrganizationRepository,
+    private userService: UserService
+  ) { }
 
   private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
     try {
@@ -163,14 +168,22 @@ export class OrganizationService {
   async addMember(
     tenantId: number,
     organizationId: number,
-    guestUserId: number,
     newRole: GrantedRole,
     invitedByUserId: number,
+    invitedEmail: string,
   ): Promise<boolean> {
+
+    const targetUser = await this.userService.findUserByEmail(invitedEmail);
+    if (!targetUser) {
+      throw Errors.NotFound("user not found with that email")
+    }
+    if (targetUser.tenant_type !== undefined && targetUser.tenant_type !== "mssp_auditor") {
+      throw Errors.BadRequest("Only mssp Auditors users can be added to organizations")
+    }
     const added = await this.repo.addMember(
       tenantId,
       organizationId,
-      guestUserId,
+      targetUser.id,
       newRole,
       invitedByUserId,
     );

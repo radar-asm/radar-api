@@ -504,6 +504,18 @@ export class PostgresScanRepository {
       .all(scanId, tenantId, limit, offset);
   }
 
+  async countTargetsByScanId(scanId: number, tenantId: number): Promise<number> {
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(*)::INTEGER AS count
+         FROM targets t
+         JOIN scans s ON s.id = t.scan_id
+         WHERE t.scan_id = $1 AND s.tenant_id = $2`,
+      )
+      .get<{ count: number }>(scanId, tenantId);
+    return row?.count ?? 0;
+  }
+
   async countAssetsInPreviousScan(
     target: string,
     currentScanId: number,

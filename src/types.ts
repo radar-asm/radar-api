@@ -149,6 +149,14 @@ export interface RadarReport {
   createdAt: string;
   totalHosts: number;
   previousAssetsCount?: number;
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasNext: boolean;
+    hasPrevious: boolean;
+  };
   hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
 }
 

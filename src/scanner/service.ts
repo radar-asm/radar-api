@@ -88,8 +88,8 @@ export class ScanService {
   async getLatestScanDashboard(
     target: string | null,
     tenantId: number,
-    page = 1,
-    limit = 50,
+    page:number,
+    limit:number
   ): Promise<RadarReport | null> {
     const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId);
     if (!lastScan) return null;
@@ -100,6 +100,7 @@ export class ScanService {
       page,
       limit,
     );
+    const totalHosts = await this.scanRepository.countTargetsByScanId(lastScan.scanId, tenantId);
 
     const previousAssetsCount = await this.scanRepository.countAssetsInPreviousScan(
       lastScan.targetRoot,
@@ -205,7 +206,15 @@ export class ScanService {
       scanId: lastScan.scanId,
       createdAt: lastScan.createdAt,
       previousAssetsCount,
-      totalHosts: hosts.length, // Si implementas el count total, puedes poner el total real de la tabla
+      totalHosts,
+      pagination: {
+        page,
+        limit,
+        total: totalHosts,
+        totalPages: Math.ceil(totalHosts / limit),
+        hasNext: page < Math.ceil(totalHosts / limit),
+        hasPrevious: page > 1,
+      },
       hosts,
     };
   }
@@ -488,8 +497,9 @@ export class ScanService {
     };
   }
 
-  async getScanHostsForDelta(scanId: number, tenantId: number, page = 1, limit = 50): Promise<RadarReport> {
+  async getScanHostsForDelta(scanId: number, tenantId: number, page :number, limit:number,): Promise<RadarReport> {
     const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId, tenantId, page, limit);
+    const totalHosts = await this.scanRepository.countTargetsByScanId(scanId, tenantId);
 
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
@@ -558,7 +568,15 @@ export class ScanService {
     return {
       scanId,
       createdAt: new Date().toISOString(),
-      totalHosts: hosts.length,
+      totalHosts,
+      pagination: {
+        page,
+        limit,
+        total: totalHosts,
+        totalPages: Math.ceil(totalHosts / limit),
+        hasNext: page < Math.ceil(totalHosts / limit),
+        hasPrevious: page > 1,
+      },
       hosts,
     };
   }

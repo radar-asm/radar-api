@@ -6,6 +6,19 @@ import { parseRadarWebhook } from "../../helpers/webhookcontract";
 import { AppError, ERROR, Errors, createErrorResponse } from "../../helpers/errorHelper";
 import type { StreamService } from "./domain/services/streamService";
 
+function parsePagination(url: URL): { page: number; limit: number } {
+  const parsePositiveInteger = (value: string | null, fallback: number): number => {
+    if (!value || !/^\d+$/.test(value)) return fallback;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+  };
+
+  return {
+    page: parsePositiveInteger(url.searchParams.get("page"), 1),
+    limit: Math.min(100, parsePositiveInteger(url.searchParams.get("limit"), 50)),
+  };
+}
+
 export class ScanController {
   constructor(
     private scanService: ScanService,
@@ -55,8 +68,7 @@ export class ScanController {
       }
       const urlObj = new URL(req.url);
       const target = urlObj.searchParams.get("target");
-      const page = Math.max(1, parseInt(urlObj.searchParams.get("page") || "1", 10));
-      const limit = Math.min(100, Math.max(1, parseInt(urlObj.searchParams.get("limit") || "50", 10)))
+      const { page, limit } = parsePagination(urlObj);
 
       const dashboardData = await this.scanService.getLatestScanDashboard(target, context.tenantId, page, limit);
       return Response.json(dashboardData);
@@ -163,8 +175,7 @@ export class ScanController {
   getScanById = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
     const scanId = url.searchParams.get("scanId");
-    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10));
-    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10)))
+    const { page, limit } = parsePagination(url);
     if (!scanId || !context?.tenantId) {
       return createErrorResponse(ERROR.BAD_REQUEST, "Bad Request: Missing requiered info", 400);
     }

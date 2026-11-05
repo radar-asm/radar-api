@@ -31,11 +31,21 @@ test("organization invitation happy path: create/list/reject/revoke/accept", asy
       invitedByUserId: number,
       expiresAt: string | null,
     ) => {
+      const normalizedEmail = email.trim().toLowerCase();
+      const pendingExists = state.invitations.some(
+        (invite) =>
+          invite.tenant_id === tenantId &&
+          invite.organization_id === organizationId &&
+          invite.email.toLowerCase() === normalizedEmail &&
+          invite.status === "PENDING",
+      );
+      if (pendingExists) return null;
+
       const invite = {
         id: state.invitations.length + 1,
         tenant_id: tenantId,
         organization_id: organizationId,
-        email,
+        email: normalizedEmail,
         token,
         role,
         status: "PENDING" as const,
@@ -84,17 +94,28 @@ test("organization invitation happy path: create/list/reject/revoke/accept", asy
     },
   } as any;
 
-  const service = new OrganizationService(repo);
+  let invitationEmailsSent = 0;
+  const service = new OrganizationService(
+    repo,
+    {} as never,
+    { sendInvitationEmail: async (): Promise<void> => { invitationEmailsSent += 1; } } as never,
+  );
 
     // 1. Owner creates the first invitation
     const createResult1 = await service.createInvitation(1, 10, "user_B@test.com", "viewer", 42);
     expect(createResult1.id).toBe(1);
     expect(createResult1.token).toBeDefined();
 
+    await expect(
+      service.createInvitation(1, 10, " USER_B@test.com ", "external_auditor", 99),
+    ).rejects.toThrow("already a pending invitation");
+    expect(state.invitations).toHaveLength(1);
+    expect(invitationEmailsSent).toBe(1);
+
     const pending1 = await service.listPendingInvitations(1, 10);
     expect(pending1).toHaveLength(1);
     expect(pending1[0].status).toBe("PENDING");
-    expect(pending1[0].email).toBe("user_B@test.com");
+    expect(pending1[0].email).toBe("user_b@test.com");
 
     // 2. Invited user rejects the invitation
     const rejected = await service.rejectInvitation(createResult1.token, "user_B@test.com");

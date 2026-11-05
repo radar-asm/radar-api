@@ -149,6 +149,12 @@ export interface RadarReport {
   createdAt: string;
   totalHosts: number;
   previousAssetsCount?: number;
+  filters: {
+    httpStatus: number[];
+    Ports: number[];
+    ASN: string[];
+    webTechStack: string[];
+  };
   pagination: {
     page: number;
     limit: number;

@@ -224,19 +224,34 @@ export class PostgresOrganizationRepository {
     role: string,
     invitedByUserId: number,
     expiresAt: string | null,
-  ): Promise<number> {
-    const sql = `
+  ): Promise<number | null> {
+    const normalizedEmail = email.trim().toLowerCase();
+    return this.db.transaction(async (): Promise<number | null> => {
+      const lockKey = `${tenantId}:${organizationId}:${normalizedEmail}`;
+      await this.db.prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))").get(lockKey);
+
+      const pending = await this.db
+        .prepare(
+          `SELECT id FROM invitations
+           WHERE tenant_id = $1 AND organization_id = $2
+             AND LOWER(BTRIM(email)) = $3 AND status = 'PENDING'
+           LIMIT 1`,
+        )
+        .get<{ id: number }>(tenantId, organizationId, normalizedEmail);
+      if (pending) return null;
+
+      const sql = `
       INSERT INTO invitations (
         tenant_id, organization_id, email, token, role, invited_by, status, expires_at
       ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', $7)
       RETURNING id
     `;
-    const res = (await this.db
-      .prepare(sql)
-      .get(tenantId, organizationId, email, token, role, invitedByUserId, expiresAt)) as {
-      id: number;
-    };
-    return res.id;
+      const res = await this.db.prepare(sql).get<{
+        id: number;
+      }>(tenantId, organizationId, normalizedEmail, token, role, invitedByUserId, expiresAt);
+      if (!res) throw new Error("PostgreSQL no devolvió el ID de la invitación");
+      return res.id;
+    });
   }
 
   async findInvitationByToken(token: string): Promise<InvitationRow | null> {

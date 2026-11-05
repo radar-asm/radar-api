@@ -4,7 +4,6 @@ export class EmailService {
   private transporter;
 
   constructor() {
-    // Configurá tus variables de entorno (.env) para SMTP (ej: Mailtrap, Sendgrid, etc.)
     this.transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST || "sandbox.smtp.mailtrap.io",
       port: parseInt(process.env.SMTP_PORT || "2525"),

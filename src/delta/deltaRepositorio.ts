@@ -192,7 +192,8 @@ export class PostgresDeltaRepository {
           ) AS rn
         FROM targets t
         INNER JOIN scans s ON s.id = t.scan_id
-        WHERE s.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+        WHERE s.status = 'completed'
+          AND s.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
       )
       WHERE rn = 1
     )
@@ -212,8 +213,9 @@ export class PostgresDeltaRepository {
         (SELECT COUNT(*)::INTEGER FROM latest_targets) AS "totalTargets",
         (
           SELECT COUNT(*)
-          FROM scans
-          WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+          FROM scans s
+          WHERE s.status = 'completed'
+            AND s.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
         )::INTEGER AS "totalScans",
         (
           SELECT COUNT(DISTINCT ip)
@@ -330,8 +332,10 @@ export class PostgresDeltaRepository {
     // 6. Evolución
     const sqlEvolutionTotal = `
       SELECT COUNT(*)::INTEGER AS "changesDetected"
-      FROM scan_changes
-      WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days';
+      FROM scan_changes sc
+      INNER JOIN scans s ON s.id = sc.scan_id
+      WHERE s.status = 'completed'
+        AND sc.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days';
     `;
     const evolutionTotal = (await this.db.prepare(sqlEvolutionTotal).get()) as {
       changesDetected: number;
@@ -339,11 +343,13 @@ export class PostgresDeltaRepository {
 
     const sqlChangeTypes = `
       SELECT
-        change_type AS "typeId",
+        sc.change_type AS "typeId",
         COUNT(*)::INTEGER AS "totalChanges"
-      FROM scan_changes
-      WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
-      GROUP BY change_type
+      FROM scan_changes sc
+      INNER JOIN scans s ON s.id = sc.scan_id
+      WHERE s.status = 'completed'
+        AND sc.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+      GROUP BY sc.change_type
       ORDER BY "totalChanges" DESC;
     `;
     const rawChangeTypes = (await this.db.prepare(sqlChangeTypes).all()) as Array<{
@@ -368,13 +374,15 @@ export class PostgresDeltaRepository {
     // Filtro estricto para remover nulos e ignorar cadenas vacías
     const sqlMostChangedFields = `
       SELECT
-        field_changed AS field,
+        sc.field_changed AS field,
         COUNT(*)::INTEGER AS "totalChanges"
-      FROM scan_changes
-      WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
-        AND field_changed IS NOT NULL
-        AND field_changed != ''
-      GROUP BY field_changed
+      FROM scan_changes sc
+      INNER JOIN scans s ON s.id = sc.scan_id
+      WHERE s.status = 'completed'
+        AND sc.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+        AND sc.field_changed IS NOT NULL
+        AND sc.field_changed != ''
+      GROUP BY sc.field_changed
       ORDER BY "totalChanges" DESC
       LIMIT 10;
     `;

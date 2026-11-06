@@ -1,5 +1,5 @@
 import { expect, test, describe } from "bun:test";
-import { scoreImpact } from "../../src/scanner/services/calculateImpact";
+import { scoreImpact } from "../../src/scanner/domain/heuristics/calculateImpact"
 import type { AnalyzedTarget } from "../../src/types";
 import { SENSORS } from "../../src/const";
 
@@ -26,12 +26,12 @@ describe("Stress Test: scoreImpact", () => {
   });
 
   test("Detección de Infra: SELF_HOSTED debe inclinar la balanza", () => {
-    const mock = { 
-      host: "normal.com", 
+    const mock = {
+      host: "normal.com",
       infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
-      http_stack: [], 
+      http_stack: [],
     } as unknown as AnalyzedTarget;
-    
+
     const score = scoreImpact(mock);
     expect(score).toBe(20);
   });
@@ -43,26 +43,26 @@ describe("Stress Test: scoreImpact", () => {
 
   test("Repetición de Keywords: 'admin-admin' no debería sumar doble (según tu lógica actual)", () => {
     const mock = { host: "banco-bank.com", http_stack: [] } as unknown as AnalyzedTarget;
-    expect(scoreImpact(mock)).toBe(100); 
+    expect(scoreImpact(mock)).toBe(100);
   });
   test("Combo Letal: Self-Hosted + PHP + Admin keyword", () => {
-    const mock = { 
-      host: "admin.com", 
+    const mock = {
+      host: "admin.com",
       infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
-      http_stack: [{ name: "PHP", version: "7.4" }], 
+      http_stack: [{ name: "PHP", version: "7.4" }],
     } as unknown as AnalyzedTarget;
     expect(scoreImpact(mock)).toBe(85);
   });
 
   test("Detección de Cookie Legacy: PHPSESSID debe disparar el bonus de PHP", () => {
-    const mock = { 
-      host: "app.com", 
-      http_stack: [{ name: "Cookies", version: "PHPSESSID" }], 
+    const mock = {
+      host: "app.com",
+      http_stack: [{ name: "Cookies", version: "PHPSESSID" }],
     } as unknown as AnalyzedTarget;
     expect(scoreImpact(mock)).toBe(15);
   });
   test("Falso Positivo de Subcadena: 'hidden' no debería activar 'id' (Tier 1)", () => {
-  // Como tienes 'idp', 'hidden' no debería sumar nada de Tier 1.
+    // Como tienes 'idp', 'hidden' no debería sumar nada de Tier 1.
     const mock = { host: "hidden.com", http_stack: [] } as unknown as AnalyzedTarget;
     expect(scoreImpact(mock)).toBe(0);
   });
@@ -93,12 +93,12 @@ describe("Stress Test: scoreImpact", () => {
     expect(scoreImpact(mock)).toBe(0);
   });
   test("Impacto Extremo: Multiples keywords de Tier 1 y Tier 2", () => {
-  // banco (50) + vpn (50) + db (30) + backup (30) + php bonus (15)
-    const mock = { 
-      host: "banco-vpn-db-backup.com", 
-      http_stack: [{ name: "PHP" }], 
+    // banco (50) + vpn (50) + db (30) + backup (30) + php bonus (15)
+    const mock = {
+      host: "banco-vpn-db-backup.com",
+      http_stack: [{ name: "PHP" }],
     } as unknown as AnalyzedTarget;
-  
+
     expect(scoreImpact(mock)).toBe(175);
   });
   test("Tier 1: Foco en Identidad y SSO", () => {
@@ -112,9 +112,9 @@ describe("Stress Test: scoreImpact", () => {
     expect(scoreImpact(mock)).toBe(30);
   });
   test("Stack: Detección de PHPSESSID sin nombre PHP en el stack", () => {
-    const mock = { 
-      host: "app.com", 
-      http_stack: [{ name: "Cookies", version: "PHPSESSID" }], 
+    const mock = {
+      host: "app.com",
+      http_stack: [{ name: "Cookies", version: "PHPSESSID" }],
     } as unknown as AnalyzedTarget;
     expect(scoreImpact(mock)).toBe(15);
   });
@@ -127,22 +127,22 @@ describe("Stress Test: scoreImpact", () => {
     const mock = { host: "s3-backup-storage.env.com", http_stack: [] } as unknown as AnalyzedTarget;
     // s3 (30) + backup (30) + storage (30) + env (30)
     expect(scoreImpact(mock)).toBe(120);
-  }); 
+  });
   test("Combinación: Gestión de DB (phpMyAdmin style)", () => {
     const mock = { host: "phpmyadmin.sql-db.com", http_stack: [] } as unknown as AnalyzedTarget;
     // admin (50) + sql (30) + db (30)
     expect(scoreImpact(mock)).toBe(110);
   });
   test("Tier 1: VPN y Accesos Remotos", () => {
-    const mock = { host: "vpn-ssh-gateway.example.com", http_stack: [] }  as unknown as AnalyzedTarget;
+    const mock = { host: "vpn-ssh-gateway.example.com", http_stack: [] } as unknown as AnalyzedTarget;
     // vpn (50) + ssh (50)
     expect(scoreImpact(mock)).toBe(100);
-  }); 
+  });
   test("DevOps Stack: Docker y Monitoreo", () => {
     const mock = { host: "docker-grafana.system.com", http_stack: [] } as unknown as AnalyzedTarget;;
     // docker (30) + grafana (10) + system (10)
     expect(scoreImpact(mock)).toBe(50);
-  }); 
+  });
   test("Baseline: Dominio corporativo sin keywords", () => {
     const mock = { host: "www.empresa-genérica.com", http_stack: [] } as unknown as AnalyzedTarget;;
     expect(scoreImpact(mock)).toBe(0);

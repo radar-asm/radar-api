@@ -1,6 +1,6 @@
 import { expect, test, describe } from "bun:test";
 import type { AnalyzedTarget } from '../../src/types';
-import { scoreExposure } from '../../src/scanner/services/calculateExposure';
+import { scoreExposure } from '../../src/scanner/domain/heuristics/calculateExposure';
 
 
 describe("Stress Test: scoreExposure", () => {

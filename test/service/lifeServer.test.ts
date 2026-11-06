@@ -1,5 +1,5 @@
 import { expect, test, describe } from "bun:test";
-import { scoreLifeOfServer } from '../../src/scanner/services/calculateLifeOsServer';
+import { scoreLifeOfServer } from '../../src/scanner/domain/heuristics/calculateLifeOsServer';
 import type { AnalyzedTarget } from '../../src/types';
 
 

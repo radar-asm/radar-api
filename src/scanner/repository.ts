@@ -1,5 +1,12 @@
 import type { PostgresDatabase } from "../../infra/postgres";
-import type { ASNIntel, AnalyzedTarget, BypassAttempt } from "../types";
+import type {
+  ASNIntel,
+  AnalyzedTarget,
+  BypassAttempt,
+  HostDetailInfans,
+  OpenPort,
+  WhoisIntel,
+} from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 
 type TargetBaseRow = {
@@ -14,10 +21,10 @@ type TargetBaseRow = {
   priority: number;
   cdn: number;
   rootDomain: string | null;
-  hsts: number;
-  csp: number;
-  xfo: number;
-  nosniff: number;
+  hsts: number | null;
+  csp: number | null;
+  xfo: number | null;
+  nosniff: number | null;
   analysisPhase: number;
   analysisState: string;
   analysisConfidence: string;
@@ -29,10 +36,10 @@ export type TargetBaseInfo = Omit<
   "rootDomain" | "hsts" | "csp" | "xfo" | "nosniff"
 > & {
   rootDomain: string;
-  hsts: boolean;
-  csp: boolean;
-  xfo: boolean;
-  nosniff: boolean;
+  hsts: boolean | null;
+  csp: boolean | null;
+  xfo: boolean | null;
+  nosniff: boolean | null;
 };
 
 export type FinalizationTarget = {
@@ -47,18 +54,18 @@ export type FinalizationTarget = {
   infraType: number;
   priority: number;
   appStatus: number;
-  hsts: number;
-  csp: number;
-  xfo: number;
-  nosniff: number;
+  hsts: number | null;
+  csp: number | null;
+  xfo: number | null;
+  nosniff: number | null;
   analysisPhase: number;
   analysisState: string;
   analysisConfidence: string;
   evidenceJson: string | null;
   openPortsJson: string;
   httpStackJson: string;
-  infraCloud: boolean;
-  infraProxy: boolean;
+  infraCloud: boolean | null;
+  infraProxy: boolean | null;
 };
 
 export type ScanReportData = {
@@ -91,10 +98,10 @@ export type ScanReportData = {
     analysisState: string;
     analysisConfidence: string;
     evidenceJson: string | null;
-    hsts: number;
-    csp: number;
-    xfo: number;
-    nosniff: number;
+    hsts: number | null;
+    csp: number | null;
+    xfo: number | null;
+    nosniff: number | null;
     rootDomain: string | null;
     registrar: string | null;
     whoisCreatedAt: string | null;
@@ -104,8 +111,8 @@ export type ScanReportData = {
     asnOwner: string | null;
     country: string | null;
     region: string | null;
-    isCloud: number;
-    isProxy: number;
+    isCloud: number | null;
+    isProxy: number | null;
     portsJson: string;
     stackJson: string;
     attemptsJson: string;
@@ -122,7 +129,7 @@ export type ScanReportData = {
 };
 
 export class PostgresScanRepository {
-  constructor(private db: PostgresDatabase) {}
+  constructor(private db: PostgresDatabase) { }
 
   async saveUpdateByWebhook(
     scanId: number | bigint,
@@ -212,6 +219,11 @@ export class PostgresScanRepository {
           );
       }
 
+      const hstsVal = target.http_intel?.security?.hsts;
+      const cspVal = target.http_intel?.security?.csp;
+      const xfoVal = target.http_intel?.security?.xfo;
+      const nosniffVal = target.http_intel?.security?.nosniff;
+
       await this.db
         .prepare(
           `
@@ -241,10 +253,10 @@ export class PostgresScanRepository {
           priority,
           appStatus,
           isServerTrustful ? 1 : 0,
-          target.http_intel?.security?.hsts ? 1 : 0,
-          target.http_intel?.security?.csp ? 1 : 0,
-          target.http_intel?.security?.xfo ? 1 : 0,
-          target.http_intel?.security?.nosniff ? 1 : 0,
+          hstsVal !== null ? (hstsVal ? 1 : 0) : null,
+          cspVal !== null ? (cspVal ? 1 : 0) : null,
+          xfoVal !== null ? (xfoVal ? 1 : 0) : null,
+          nosniffVal !== null ? (nosniffVal ? 1 : 0) : null,
           analysisPhase,
           analysisState,
           analysisConfidence,
@@ -464,10 +476,10 @@ export class PostgresScanRepository {
       url: string | null;
       priority: number;
       webserver: string;
-      hsts: boolean;
-      csp: boolean;
-      xfo: boolean;
-      nosniff: boolean;
+      hsts: boolean | null;
+      csp: boolean | null;
+      xfo: boolean | null;
+      nosniff: boolean | null;
       analysisPhase: number;
       analysisState: string;
       analysisConfidence: string;
@@ -621,9 +633,9 @@ export class PostgresScanRepository {
         data.country || null,
         data.asname || null,
         data.regionName || null,
-        data.hosting ? 1 : 0,
-        data.hosting === true || data.isCloud === true ? 1 : 0,
-        data.proxy === true ? 1 : 0,
+        data.hosting !== null ? (data.hosting ? 1 : 0) : null,
+        data.hosting === true || data.isCloud === true ? 1 : (data.isCloud === null ? null : 0),
+        data.proxy !== null ? (data.proxy ? 1 : 0) : null,
         data.reverse || null,
       );
   }
@@ -664,8 +676,7 @@ export class PostgresScanRepository {
         COALESCE(t.status_code, 0) AS "statusCode", COALESCE(t.webserver, 'Desconocido') AS webserver,
         COALESCE(t.app_status, 0) AS "appStatus", COALESCE(t.priority, 0) AS priority,
         COALESCE(t.cdn, 0) AS cdn, COALESCE(t.root_domain, '') AS "rootDomain",
-        COALESCE(t.hsts, 0) AS hsts, COALESCE(t.csp, 0) AS csp,
-        COALESCE(t.xfo, 0) AS xfo, COALESCE(t.nosniff, 0) AS nosniff,
+        t.hsts, t.csp, t.xfo, t.nosniff,
         COALESCE(t.analysis_phase, 0) AS "analysisPhase", COALESCE(t.analysis_state, 'partial') AS "analysisState",
         COALESCE(t.analysis_confidence, 'low') AS "analysisConfidence", t.evidence_json AS "evidenceJson"
       FROM targets t JOIN scans s ON t.scan_id = s.id
@@ -678,22 +689,14 @@ export class PostgresScanRepository {
       ...row,
       rootDomain: row.rootDomain || row.host.split(".").slice(-2).join("."),
       cdn: Number(row.cdn),
-      hsts: Boolean(row.hsts),
-      csp: Boolean(row.csp),
-      xfo: Boolean(row.xfo),
-      nosniff: Boolean(row.nosniff),
+      hsts: row.hsts !== null && row.hsts !== undefined ? Boolean(row.hsts) : null,
+      csp: row.csp !== null && row.csp !== undefined ? Boolean(row.csp) : null,
+      xfo: row.xfo !== null && row.xfo !== undefined ? Boolean(row.xfo) : null,
+      nosniff: row.nosniff !== null && row.nosniff !== undefined ? Boolean(row.nosniff) : null,
     };
   }
 
-  async getPortsByTarget(targetId: number): Promise<
-    Array<{
-      port: number;
-      service: string;
-      version: string | null;
-      protocol: number;
-      transport: number;
-    }>
-  > {
+  async getPortsByTarget(targetId: number): Promise<Array<OpenPort>> {
     return this.db
       .prepare(
         `SELECT port, service, version, protocol, transport FROM ports
@@ -713,22 +716,7 @@ export class PostgresScanRepository {
       .all(targetId);
   }
 
-  async getInfraByIp(
-    ip: string,
-    tenantId: number,
-  ): Promise<{
-    asn: string;
-    asnOwner: string;
-    org: string;
-    country: string;
-    asname: string;
-    region: string;
-    hosting: boolean;
-    isCloud: boolean;
-    isProxy: boolean;
-    reverse: string;
-    lastUpdated: string;
-  } | null> {
+  async getInfraByIp(ip: string, tenantId: number): Promise<HostDetailInfans | null> {
     const row = await this.db
       .prepare(
         `
@@ -746,32 +734,22 @@ export class PostgresScanRepository {
         country: string;
         asname: string;
         region: string;
-        hosting: number;
-        isCloud: number;
-        isProxy: number;
+        hosting: number | null;
+        isCloud: number | null;
+        isProxy: number | null;
         reverse: string;
         lastUpdated: string;
       }>(ip, tenantId);
     if (!row) return null;
     return {
       ...row,
-      hosting: Boolean(row.hosting),
-      isCloud: Boolean(row.isCloud),
-      isProxy: Boolean(row.isProxy),
+      hosting: row.hosting !== null ? Boolean(row.hosting) : null,
+      isCloud: row.isCloud !== null ? Boolean(row.isCloud) : null,
+      isProxy: row.isProxy !== null ? Boolean(row.isProxy) : null,
     };
   }
 
-  async getWhoisByRootDomain(
-    rootDomain: string,
-    tenantId: number,
-  ): Promise<{
-    registrar: string;
-    creationDate: string;
-    expirationDate: string;
-    nameServers: string[];
-    emails: string[];
-    raw: string;
-  } | null> {
+  async getWhoisByRootDomain(rootDomain: string, tenantId: number): Promise<WhoisIntel | null> {
     const row = await this.db
       .prepare(
         `

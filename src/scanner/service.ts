@@ -33,7 +33,7 @@ export class ScanService {
     private organizationService: OrganizationService,
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
-  ) { }
+  ) {}
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -165,35 +165,35 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    method: string;
-                    requestHeader: string;
-                    statusCode: number;
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                  }): {
-                    method: string;
-                    header: string | null;
-                    status: number;
-                    size: number;
-                    timestamp: Date;
-                  } => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode ?? realStatusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a: {
+                      method: string;
+                      requestHeader: string;
+                      statusCode: number;
+                      sizeBytes: number;
+                      attemptedAt: Date;
+                    }): {
+                      method: string;
+                      header: string | null;
+                      status: number;
+                      size: number;
+                      timestamp: Date;
+                    } => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode ?? realStatusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: a.attemptedAt || new Date().toISOString(),
+                    }),
+                  )
                 : [
-                  {
-                    method: "GET",
-                    header: null,
-                    status: realStatusCode,
-                    size: 0,
-                    timestamp: new Date().toISOString(),
-                  },
-                ],
+                    {
+                      method: "GET",
+                      header: null,
+                      status: realStatusCode,
+                      size: 0,
+                      timestamp: new Date().toISOString(),
+                    },
+                  ],
             error: attemptsData[0]?.error || null,
             headers: {},
           },
@@ -491,20 +491,20 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                    statusCode: number;
-                    requestHeader: string;
-                    method: string;
-                  }) => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a: {
+                      sizeBytes: number;
+                      attemptedAt: Date;
+                      statusCode: number;
+                      requestHeader: string;
+                      method: string;
+                    }) => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: a.attemptedAt || new Date().toISOString(),
+                    }),
+                  )
                 : [],
             error: null,
             cookies: null,

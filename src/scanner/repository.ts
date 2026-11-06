@@ -129,7 +129,7 @@ export type ScanReportData = {
 };
 
 export class PostgresScanRepository {
-  constructor(private db: PostgresDatabase) { }
+  constructor(private db: PostgresDatabase) {}
 
   async saveUpdateByWebhook(
     scanId: number | bigint,
@@ -634,7 +634,7 @@ export class PostgresScanRepository {
         data.asname || null,
         data.regionName || null,
         data.hosting !== null ? (data.hosting ? 1 : 0) : null,
-        data.hosting === true || data.isCloud === true ? 1 : (data.isCloud === null ? null : 0),
+        data.hosting === true || data.isCloud === true ? 1 : data.isCloud === null ? null : 0,
         data.proxy !== null ? (data.proxy ? 1 : 0) : null,
         data.reverse || null,
       );

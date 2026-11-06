@@ -102,6 +102,11 @@ export interface ASNIntel extends Inteligence {
   asn: string | null;
   asn_owner: string | null;
 }
+export interface Fingerprint {
+  product: string | null,
+  version: string | null
+  server: string | null,
+}
 
 export interface HttpIntel {
   protocol: number | null;
@@ -119,7 +124,7 @@ export interface HttpIntel {
 // 3. MODELO CENTRAL DE OBJETIVOS (AnalyzedTarget y derivados)
 // ==========================================
 
-export interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain {}
+export interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain { }
 
 export interface Classifier extends DnsPhase {
   priority: number;

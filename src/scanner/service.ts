@@ -33,7 +33,7 @@ export class ScanService {
     private organizationService: OrganizationService,
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
-  ) { }
+  ) {}
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -165,35 +165,35 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    method: string;
-                    requestHeader: string;
-                    statusCode: number;
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                  }): {
-                    method: string;
-                    header: string | null;
-                    status: number;
-                    size: number;
-                    timestamp: Date
-                  } => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode ?? realStatusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a: {
+                      method: string;
+                      requestHeader: string;
+                      statusCode: number;
+                      sizeBytes: number;
+                      attemptedAt: Date;
+                    }): {
+                      method: string;
+                      header: string | null;
+                      status: number;
+                      size: number;
+                      timestamp: Date;
+                    } => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode ?? realStatusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: a.attemptedAt || new Date().toISOString(),
+                    }),
+                  )
                 : [
-                  {
-                    method: "GET",
-                    header: null,
-                    status: realStatusCode,
-                    size: 0,
-                    timestamp: new Date().toISOString(),
-                  },
-                ],
+                    {
+                      method: "GET",
+                      header: null,
+                      status: realStatusCode,
+                      size: 0,
+                      timestamp: new Date().toISOString(),
+                    },
+                  ],
             error: attemptsData[0]?.error || null,
             headers: {},
           },
@@ -327,7 +327,7 @@ export class ScanService {
           },
           server: row.webserver,
           poweredBy: null,
-          cookies: false,
+          cookies: null,
           attempts: [],
         },
         http_stack: httpStack,
@@ -488,8 +488,18 @@ export class ScanService {
     };
   }
 
-  async getScanHostsForDelta(scanId: number, tenantId: number, page = 1, limit = 50): Promise<RadarReport> {
-    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(scanId, tenantId, page, limit);
+  async getScanHostsForDelta(
+    scanId: number,
+    tenantId: number,
+    page = 1,
+    limit = 50,
+  ): Promise<RadarReport> {
+    const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(
+      scanId,
+      tenantId,
+      page,
+      limit,
+    );
 
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
@@ -540,12 +550,12 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map((a: any) => ({
-                  method: a.method || "GET",
-                  header: a.requestHeader || null,
-                  status: a.statusCode,
-                  size: a.sizeBytes || 0,
-                  timestamp: a.attemptedAt || new Date().toISOString(),
-                }))
+                    method: a.method || "GET",
+                    header: a.requestHeader || null,
+                    status: a.statusCode,
+                    size: a.sizeBytes || 0,
+                    timestamp: a.attemptedAt || new Date().toISOString(),
+                  }))
                 : [],
             error: null,
             cookies: false,
@@ -650,8 +660,8 @@ export class ScanService {
     scanId: number | bigint;
   }) {
     if (isNaN(numericTenantId)) {
-      console.log({ numericTenantId })
-      console.error("no coincide el tenant id")
+      console.log({ numericTenantId });
+      console.error("no coincide el tenant id");
       throw Errors.UnauthorizedRole();
     }
     if (isNaN(numericOrgId) || isNaN(numericScanId)) {

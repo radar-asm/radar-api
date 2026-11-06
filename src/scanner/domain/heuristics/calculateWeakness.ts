@@ -31,11 +31,20 @@ export function fingerprintServer(server: string | null): Fingerprint {
 export function scoreWeakness(item: AnalyzedTarget): number {
   let score = 0;
 
-  const sec: SecurityHeaders = item.http_intel?.security || {};
+  const sec: SecurityHeaders = item.http_intel?.security || {
+    hsts: null,
+    csp: null,
+    xfo: null,
+    nosniff: null,
+  };
 
-  if (!sec.hsts) score += 10;
-  if (!sec.csp) score += 8;
-  if (!sec.nosniff || !sec.xfo) score += 3;
+  // Solo penalizamos si el header fue medido explícitamente y es falso (false)
+  if (sec.hsts === false) score += 10;
+  if (sec.csp === false) score += 8;
+
+  const nosniffMissing = sec.nosniff === false;
+  const xfoMissing = sec.xfo === false;
+  if (nosniffMissing || xfoMissing) score += 3;
 
   const fp = fingerprintServer(item.webserver);
 
@@ -48,7 +57,7 @@ export function scoreWeakness(item: AnalyzedTarget): number {
   if (fp.product === "unknown" && item.webserver) score += 2; // Penalización por "Obscuridad"
 
   if (item.cdn === CDN_PROVIDERS.NONE) score += 10;
-  else {
+  else if (item.cdn !== null && item.cdn !== undefined) {
     score -= 15;
   }
 

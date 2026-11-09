@@ -17,6 +17,9 @@ import type {
   AuthContext,
   RadarWebhookRequest,
   HostDetailResponse,
+  AnalysisEvidence,
+  WhoisIntel,
+  HostDetailInfans,
 } from "../types";
 import cloudWorker from "../../infra/scannerWorker";
 import type { OrganizationService } from "../organizations/service";
@@ -117,8 +120,8 @@ export class ScanService {
     target: string | null,
     tenantId: number,
     userId: number,
-    page:number,
-    limit:number,
+    page: number,
+    limit: number,
     filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
   ): Promise<RadarReport | null> {
     const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId, userId);
@@ -437,35 +440,15 @@ export class ScanService {
       evidence?: AnalysisEvidence;
       whois_raw: string | null;
       rootDomain: string;
-      hsts: boolean;
-      csp: boolean;
-      xfo: boolean;
-      nosniff: boolean;
+      hsts: boolean | null;
+      csp: boolean | null;
+      xfo: boolean | null;
+      nosniff: boolean | null;
     };
     ports: OpenPort[];
     httpStack: { name: string; version: string | null }[];
-    infra: {
-      asn: string;
-      asnOwner: string;
-      org: string;
-      country: string;
-      asname: string;
-      region: string;
-      hosting: boolean;
-      isCloud: boolean;
-      isProxy: boolean;
-      reverse: string;
-      lastUpdated: string;
-      scope: "ip";
-    } | null;
-    whois: {
-      registrar: string;
-      creationDate: string;
-      expirationDate: string;
-      nameServers: string[];
-      emails: string[];
-      raw: string;
-    } | null;
+    infra: HostDetailInfans | null;
+    whois: WhoisIntel | null;
     whois_raw: string | null;
     recentChanges: {
       changeType: number;

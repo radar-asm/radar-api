@@ -21,6 +21,14 @@ export interface ScoreImpactData {
   hasPhpStack: boolean;
 }
 
+
+function matchesKeyword(host: string, keyword: string): boolean {
+  if (keyword === "pos") {
+    const regex = /(?:^|[.-])pos(?:[.-]|$)/i;
+    return regex.test(host);
+  }
+  return host.includes(keyword);
+}
 export function scoreImpact(item: AnalyzedTarget): ScoreImpactData {
   let score = 0;
 
@@ -41,7 +49,7 @@ export function scoreImpact(item: AnalyzedTarget): ScoreImpactData {
     );
 
     for (const keyword of sorted) {
-      if (hostToAnalyze.includes(keyword)) {
+      if (matchesKeyword(hostToAnalyze, keyword)) {
         score += tier.weight;
 
         matchedKeywords.push({

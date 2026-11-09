@@ -1,8 +1,6 @@
 import type { AnalyzedTarget } from "../../../types";
-import { SENSORS } from "../../../const";
+import { KEYWORD_REGISTRY, SENSORS } from "../../../const";
 import { buildRiskContext } from './buildRiskContext';
-
-type RiskContext = ReturnType<typeof buildRiskContext>;
 
 
 /**
@@ -11,6 +9,7 @@ type RiskContext = ReturnType<typeof buildRiskContext>;
  * Las propiedades representan superficies o funciones inferidas
  * a partir de evidencia disponible. No son confirmaciones funcionales.
  */
+type RiskContext = ReturnType<typeof buildRiskContext>;
 interface AssetProfile {
   hasHttpSurface: boolean;
   hasHttpResponse: boolean;
@@ -45,12 +44,17 @@ function hasAnyKeyword(
   );
 }
 
-/**
- * Identifica las superficies que realmente podemos evaluar.
- *
- * No utiliza los tiers como escala absoluta de criticidad:
- * las keywords se interpretan por su significado funcional.
- */
+
+// Helper para verificar si alguna keyword de una categoría específica fue detectada.
+
+function hasCategory(context: RiskContext, category: string): boolean {
+  const matchingKeywords = KEYWORD_REGISTRY
+    .filter((k) => k.categories.includes(category))
+    .map((k) => k.keyword);
+
+  return hasAnyKeyword(context, matchingKeywords);
+}
+
 function resolveAssetProfile(
   context: RiskContext
 ): AssetProfile {
@@ -71,36 +75,11 @@ function resolveAssetProfile(
     context.httpStack.length > 0 ||
     Boolean(context.title?.trim());
 
-  const hasAdminSurface = hasAnyKeyword(context, [
-    "admin",
-    "root",
-    "cpanel",
-    "plesk",
-    "panel",
-  ]);
-
-  const hasDatabaseIdentity = hasAnyKeyword(context, [
-    "db",
-    "database",
-    "redis",
-    "mysql",
-    "postgres",
-    "mongodb",
-    "mongo",
-    "storage",
-    "s3",
-  ]);
-
-  const hasSensitiveBusinessIdentity = hasAnyKeyword(context, [
-    "bank",
-    "payment",
-    "crypto",
-  ]);
-
-  const hasProductionIdentity = hasAnyKeyword(context, [
-    "prod",
-    "production",
-  ]);
+  // Ahora cada perfil consulta directamente las categorías del registro unificado:
+  const hasAdminSurface = hasCategory(context, "access") || hasCategory(context, "administrative");
+  const hasDatabaseIdentity = hasCategory(context, "database") || hasCategory(context, "data");
+  const hasSensitiveBusinessIdentity = hasCategory(context, "financial") || hasCategory(context, "government");
+  const hasProductionIdentity = hasCategory(context, "production");
 
   return {
     hasHttpSurface,
@@ -324,20 +303,23 @@ function classifyCorrelatedRisk(
  *
  * Vulnerability Intelligence queda fuera de este clasificador.
  */
-function calculateRiskTotal(context: RiskContext): number {
+export function calculateRiskTotal(context: RiskContext): number {
   const asset = resolveAssetProfile(context);
 
   const networkScore = classifyNetworkExposure(context, asset);
   const impactScore = classifyAssetImpact(context, asset);
   const webScore = classifyWebExposure(context, asset);
-  const correlationScore = classifyCorrelatedRisk(context, asset);
+  const correlationScore = classifyCorrelatedRisk(context, asset)
+  console.log("calculate Risk Total", {
+    networkScore, impactScore, webScore, correlationScore
+  });
 
   const total =
     networkScore +
     impactScore +
     webScore +
     correlationScore;
-
+  console.log("calculate Risk Total", { total })
   return Math.min(100, Math.max(0, Math.round(total)));
 }
 

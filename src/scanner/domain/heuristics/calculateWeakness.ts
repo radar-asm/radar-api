@@ -28,38 +28,94 @@ export function fingerprintServer(server: string | null): Fingerprint {
  * - CÓMO: Penaliza controles faltantes y versiones expuestas, compensando parcialmente la protección de un CDN.
  * - PARA QUÉ: Completa el riesgo técnico del activo más allá de su impacto y superficie de red.
  */
-export function scoreWeakness(item: AnalyzedTarget): number {
+
+export interface ScoreWeaknessData {
+  score: number;
+  securityHeaders: SecurityHeaders;
+  fingerprint: Fingerprint;
+  cdn: number | null;
+  missingHeaders: (keyof SecurityHeaders)[];
+}
+export interface ScoreWeaknessData {
+  score: number;
+  securityHeaders: SecurityHeaders;
+  fingerprint: Fingerprint;
+  cdn: number | null;
+  missingHeaders: (keyof SecurityHeaders)[];
+}
+
+export function scoreWeakness(
+  item: AnalyzedTarget
+): ScoreWeaknessData {
   let score = 0;
 
-  const sec: SecurityHeaders = item.http_intel?.security || {
-    hsts: null,
-    csp: null,
-    xfo: null,
-    nosniff: null,
-  };
+  const securityHeaders: SecurityHeaders =
+    item.http_intel?.security ?? {
+      hsts: null,
+      csp: null,
+      xfo: null,
+      nosniff: null,
+    };
 
-  // Solo penalizamos si el header fue medido explícitamente y es falso (false)
-  if (sec.hsts === false) score += 10;
-  if (sec.csp === false) score += 8;
+  const missingHeaders = (
+    Object.keys(securityHeaders) as (keyof SecurityHeaders)[]
+  ).filter((header) => securityHeaders[header] === false);
 
-  const nosniffMissing = sec.nosniff === false;
-  const xfoMissing = sec.xfo === false;
-  if (nosniffMissing || xfoMissing) score += 3;
+  if (securityHeaders.hsts === false) score += 10;
+  if (securityHeaders.csp === false) score += 8;
 
-  const fp = fingerprintServer(item.webserver);
+  if (
+    securityHeaders.nosniff === false ||
+    securityHeaders.xfo === false
+  ) {
+    score += 3;
+  }
 
-  if (fp.version) score += 25;
+  const fingerprint = fingerprintServer(item.webserver);
 
-  if (fp.product && fp.product !== "unknown" && item.cdn === CDN_PROVIDERS.NONE) {
+  if (fingerprint.version) {
+    score += 25;
+  }
+
+  if (
+    fingerprint.product &&
+    fingerprint.product !== "unknown" &&
+    item.cdn === CDN_PROVIDERS.NONE
+  ) {
     score += 5;
   }
 
-  if (fp.product === "unknown" && item.webserver) score += 2; // Penalización por "Obscuridad"
-
-  if (item.cdn === CDN_PROVIDERS.NONE) score += 10;
-  else if (item.cdn !== null && item.cdn !== undefined) {
-    score -= 15;
+  if (fingerprint.product === "unknown" && item.webserver) {
+    score += 2;
   }
 
-  return Math.max(0, score);
+  const hasCdn =
+    item.cdn !== null &&
+    item.cdn !== undefined &&
+    item.cdn !== CDN_PROVIDERS.NONE;
+
+  // Se conserva la penalización por ausencia de CDN
+  // para compatibilidad con el scoring anterior.
+  // No se aplica una mitigación global por CDN.
+  if (!hasCdn) {
+    score += 10;
+  }
+
+  const hasAllSecurityHeaders =
+    securityHeaders.hsts === true &&
+    securityHeaders.csp === true &&
+    securityHeaders.nosniff === true &&
+    securityHeaders.xfo === true;
+
+  if (hasAllSecurityHeaders) {
+    score -= 20;
+  }
+
+  return {
+    score,
+    securityHeaders,
+    fingerprint,
+    cdn: item.cdn ?? null,
+    missingHeaders,
+  };
 }

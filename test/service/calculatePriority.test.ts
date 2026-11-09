@@ -256,6 +256,37 @@ export const organizations = [
 
     ],
   },
+
+  {
+    name: "Technology CVE Enrichment",
+    assets: [
+      // Tecnología y versión identificadas.
+      createTarget("apache-01.cve.example", {
+        webserver: "Apache/2.4.49",
+      }),
+
+      // Misma tecnología, versión diferente.
+      createTarget("apache-02.cve.example", {
+        webserver: "Apache/2.4.58",
+      }),
+
+      // Tecnología identificada, versión desconocida.
+      createTarget("nginx-01.cve.example", {
+        webserver: "nginx",
+      }),
+
+      // Tecnología diferente.
+      createTarget("iis-01.cve.example", {
+        webserver: "Microsoft-IIS/10.0",
+      }),
+
+      // Sin fingerprint de servidor.
+      createTarget("unknown-01.cve.example", {
+        webserver: null,
+        http_stack: [],
+      }),
+    ],
+  },
 ] satisfies {
   name: string;
   assets: AnalyzedTarget[];

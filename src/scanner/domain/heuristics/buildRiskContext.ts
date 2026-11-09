@@ -1,11 +1,36 @@
-import type { AnalyzedTarget } from "../../../types";
+import type {
+  AnalysisConfidence,
+  AnalysisEvidence,
+  AnalysisPhase,
+  AnalysisState,
+  AnalyzedTarget,
+  OpenPort,
+  SearchSploitResult,
+  Technology,
+} from "../../../types";
 
-import { scoreExposure } from "./calculateExposure";
-import { scoreImpact } from "./calculateImpact";
-import { scoreLifeOfServer } from "./calculateLifeOsServer";
-import { scoreWeakness } from "./calculateWeakness";
+import { scoreExposure, type ScoreExposureData } from "./calculateExposure";
+import { scoreImpact, type ScoreImpactData } from "./calculateImpact";
+import { scoreLifeOfServer, type ScoreLifeOfServerData } from "./calculateLifeOsServer";
+import { scoreWeakness, type ScoreWeaknessData } from "./calculateWeakness";
 
-export function buildRiskContext(item: AnalyzedTarget) {
+export function buildRiskContext(item: AnalyzedTarget): {
+  impact: ScoreImpactData;
+  exposure: ScoreExposureData;
+  availability: ScoreLifeOfServerData;
+  weakness: ScoreWeaknessData;
+  host: string;
+  url: string;
+  title: string | null;
+  infraType: number;
+  httpStack: Technology[] | [];
+  evidence: AnalysisEvidence | undefined;
+  analysisPhase: AnalysisPhase | undefined;
+  analysisState: AnalysisState | undefined;
+  analysisConfidence: AnalysisConfidence | undefined;
+  openPorts: OpenPort[] | [];
+  vulnerabilities: SearchSploitResult[] | [];
+} {
   return {
     impact: scoreImpact(item),
     exposure: scoreExposure(item),

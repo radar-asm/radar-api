@@ -16,11 +16,8 @@ export interface ScoreLifeOfServerData {
   responded: boolean;
 }
 
-export function scoreLifeOfServer(
-  item: AnalyzedTarget
-): ScoreLifeOfServerData {
-  const rawStatus =
-    item.http_intel?.status ?? item.status_code;
+export function scoreLifeOfServer(item: AnalyzedTarget): ScoreLifeOfServerData {
+  const rawStatus = item.http_intel?.status ?? item.status_code;
 
   if (rawStatus === undefined || rawStatus === null) {
     return {
@@ -30,10 +27,7 @@ export function scoreLifeOfServer(
     };
   }
 
-  const status =
-    typeof rawStatus === "number"
-      ? rawStatus
-      : Number.parseInt(String(rawStatus), 10);
+  const status = typeof rawStatus === "number" ? rawStatus : Number.parseInt(String(rawStatus), 10);
 
   if (!Number.isInteger(status) || status <= 0 || status > 599) {
     return {

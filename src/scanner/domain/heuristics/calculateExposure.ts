@@ -9,10 +9,10 @@ import type { AnalyzedTarget } from "../../../types";
  * - PARA QUÉ: Distingue una exposición crítica de una presencia web normal al ordenar hallazgos.
  */
 
-const DataList = [3306, 5432, 27017, 1521, 6379, 11211, 9200, 9300]
-const RemoteList = [21, 22, 23, 3389, 5900, 1723]
-const InternalList = [135, 137, 138, 139, 445, 389, 636, 2000]
-const DevopsList = [2375, 2376, 8080, 5000, 9000, 9100]
+const DataList = [3306, 5432, 27017, 1521, 6379, 11211, 9200, 9300];
+const RemoteList = [21, 22, 23, 3389, 5900, 1723];
+const InternalList = [135, 137, 138, 139, 445, 389, 636, 2000];
+const DevopsList = [2375, 2376, 8080, 5000, 9000, 9100];
 export interface ScoreExposureData {
   score: number;
   ports: number[];
@@ -30,9 +30,7 @@ export interface ScoreExposureData {
 export function scoreExposure(item: AnalyzedTarget): ScoreExposureData {
   let score = 0;
 
-  const ports = [
-    ...new Set(item.open_ports?.map((p) => p.port) ?? []),
-  ];
+  const ports = [...new Set(item.open_ports?.map((p) => p.port) ?? [])];
 
   const categories: ScoreExposureData["categories"] = {
     data: [],
@@ -55,9 +53,7 @@ export function scoreExposure(item: AnalyzedTarget): ScoreExposureData {
   ];
 
   for (const category of categoryDefinitions) {
-    const matches = ports.filter((port) =>
-      category.list.includes(port)
-    );
+    const matches = ports.filter((port): boolean => category.list.includes(port));
 
     categories[category.name] = matches;
 
@@ -66,26 +62,15 @@ export function scoreExposure(item: AnalyzedTarget): ScoreExposureData {
     }
   }
 
-  categories.web = ports.filter(
-    (port) => port === 80 || port === 443
-  );
+  categories.web = ports.filter((port): boolean => port === 80 || port === 443);
 
   if (categories.web.length > 0) {
     score += 10;
   }
 
-  const allKnown = [
-    ...DataList,
-    ...RemoteList,
-    ...InternalList,
-    ...DevopsList,
-    80,
-    443,
-  ];
+  const allKnown = [...DataList, ...RemoteList, ...InternalList, ...DevopsList, 80, 443];
 
-  categories.unknown = ports.filter(
-    (port) => !allKnown.includes(port)
-  );
+  categories.unknown = ports.filter((port): boolean => !allKnown.includes(port));
 
   score += categories.unknown.length * 2;
 

@@ -44,30 +44,24 @@ export interface ScoreWeaknessData {
   missingHeaders: (keyof SecurityHeaders)[];
 }
 
-export function scoreWeakness(
-  item: AnalyzedTarget
-): ScoreWeaknessData {
+export function scoreWeakness(item: AnalyzedTarget): ScoreWeaknessData {
   let score = 0;
 
-  const securityHeaders: SecurityHeaders =
-    item.http_intel?.security ?? {
-      hsts: null,
-      csp: null,
-      xfo: null,
-      nosniff: null,
-    };
+  const securityHeaders: SecurityHeaders = item.http_intel?.security ?? {
+    hsts: null,
+    csp: null,
+    xfo: null,
+    nosniff: null,
+  };
 
-  const missingHeaders = (
-    Object.keys(securityHeaders) as (keyof SecurityHeaders)[]
-  ).filter((header) => securityHeaders[header] === false);
+  const missingHeaders = (Object.keys(securityHeaders) as (keyof SecurityHeaders)[]).filter(
+    (header): boolean => securityHeaders[header] === false,
+  );
 
   if (securityHeaders.hsts === false) score += 10;
   if (securityHeaders.csp === false) score += 8;
 
-  if (
-    securityHeaders.nosniff === false ||
-    securityHeaders.xfo === false
-  ) {
+  if (securityHeaders.nosniff === false || securityHeaders.xfo === false) {
     score += 3;
   }
 
@@ -77,11 +71,7 @@ export function scoreWeakness(
     score += 25;
   }
 
-  if (
-    fingerprint.product &&
-    fingerprint.product !== "unknown" &&
-    item.cdn === CDN_PROVIDERS.NONE
-  ) {
+  if (fingerprint.product && fingerprint.product !== "unknown" && item.cdn === CDN_PROVIDERS.NONE) {
     score += 5;
   }
 
@@ -89,10 +79,7 @@ export function scoreWeakness(
     score += 2;
   }
 
-  const hasCdn =
-    item.cdn !== null &&
-    item.cdn !== undefined &&
-    item.cdn !== CDN_PROVIDERS.NONE;
+  const hasCdn = item.cdn !== null && item.cdn !== undefined && item.cdn !== CDN_PROVIDERS.NONE;
 
   // Se conserva la penalización por ausencia de CDN
   // para compatibilidad con el scoring anterior.

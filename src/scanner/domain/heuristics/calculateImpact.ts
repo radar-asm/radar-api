@@ -1,5 +1,5 @@
 import { criticalKeywords, SENSORS } from "../../../const";
-import type { AnalyzedTarget } from "../../../types";
+import type { AnalyzedTarget, Technology } from "../../../types";
 
 /**
  * Calcula el impacto de negocio asociado al activo analizado.
@@ -20,7 +20,6 @@ export interface ScoreImpactData {
   isSelfHosted: boolean;
   hasPhpStack: boolean;
 }
-
 
 function matchesKeyword(host: string, keyword: string): boolean {
   if (keyword === "pos") {
@@ -44,9 +43,7 @@ export function scoreImpact(item: AnalyzedTarget): ScoreImpactData {
   ];
 
   for (const tier of tiers) {
-    const sorted = [...tier.keywords].sort(
-      (a, b) => b.length - a.length
-    );
+    const sorted = [...tier.keywords].sort((a, b): number => b.length - a.length);
 
     for (const keyword of sorted) {
       if (matchesKeyword(hostToAnalyze, keyword)) {
@@ -63,16 +60,15 @@ export function scoreImpact(item: AnalyzedTarget): ScoreImpactData {
     }
   }
 
-  const isSelfHosted =
-    item.infra_type === SENSORS.INFRA_TYPE.SELF_HOSTED;
+  const isSelfHosted = item.infra_type === SENSORS.INFRA_TYPE.SELF_HOSTED;
 
   if (isSelfHosted) score += 20;
 
-  const hasPhpStack = item.http_stack?.some(
-    (s) =>
-      s.name.toLowerCase().includes("php") ||
-      (s.name === "Cookies" && s.version === "PHPSESSID")
-  ) ?? false;
+  const hasPhpStack =
+    item.http_stack?.some(
+      (s): boolean =>
+        s.name.toLowerCase().includes("php") || (s.name === "Cookies" && s.version === "PHPSESSID"),
+    ) ?? false;
 
   if (hasPhpStack) score += 15;
 

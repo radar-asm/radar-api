@@ -1,7 +1,6 @@
 import type { AnalyzedTarget } from "../../../types";
 import { KEYWORD_REGISTRY, SENSORS } from "../../../const";
-import { buildRiskContext } from './buildRiskContext';
-
+import { buildRiskContext } from "./buildRiskContext";
 
 /**
  * Perfil contextual del activo.
@@ -31,33 +30,25 @@ function normalizeKeyword(keyword: string): string {
   return keyword.toLowerCase().trim();
 }
 
-function hasAnyKeyword(
-  context: RiskContext,
-  keywords: readonly string[]
-): boolean {
-  const normalizedKeywords = new Set(
-    keywords.map(normalizeKeyword)
-  );
+function hasAnyKeyword(context: RiskContext, keywords: readonly string[]): boolean {
+  const normalizedKeywords = new Set(keywords.map(normalizeKeyword));
 
-  return context.impact.matchedKeywords.some(({ keyword }) =>
-    normalizedKeywords.has(normalizeKeyword(keyword))
+  return context.impact.matchedKeywords.some(({ keyword }): boolean =>
+    normalizedKeywords.has(normalizeKeyword(keyword)),
   );
 }
-
 
 // Helper para verificar si alguna keyword de una categoría específica fue detectada.
 
 function hasCategory(context: RiskContext, category: string): boolean {
-  const matchingKeywords = KEYWORD_REGISTRY
-    .filter((k) => k.categories.includes(category))
-    .map((k) => k.keyword);
+  const matchingKeywords = KEYWORD_REGISTRY.filter((k): boolean =>
+    k.categories.includes(category),
+  ).map((k): string => k.keyword);
 
   return hasAnyKeyword(context, matchingKeywords);
 }
 
-function resolveAssetProfile(
-  context: RiskContext
-): AssetProfile {
+function resolveAssetProfile(context: RiskContext): AssetProfile {
   const url = context.url?.toLowerCase() ?? "";
 
   const hasHttpsSurface = url.startsWith("https://");
@@ -78,7 +69,8 @@ function resolveAssetProfile(
   // Ahora cada perfil consulta directamente las categorías del registro unificado:
   const hasAdminSurface = hasCategory(context, "access") || hasCategory(context, "administrative");
   const hasDatabaseIdentity = hasCategory(context, "database") || hasCategory(context, "data");
-  const hasSensitiveBusinessIdentity = hasCategory(context, "financial") || hasCategory(context, "government");
+  const hasSensitiveBusinessIdentity =
+    hasCategory(context, "financial") || hasCategory(context, "government");
   const hasProductionIdentity = hasCategory(context, "production");
 
   return {
@@ -89,14 +81,11 @@ function resolveAssetProfile(
 
     hasAdminSurface,
 
-    hasDataService:
-      context.exposure.categories.data.length > 0,
+    hasDataService: context.exposure.categories.data.length > 0,
 
-    hasRemoteAccess:
-      context.exposure.categories.remote.length > 0,
+    hasRemoteAccess: context.exposure.categories.remote.length > 0,
 
-    hasDevopsSurface:
-      context.exposure.categories.devops.length > 0,
+    hasDevopsSurface: context.exposure.categories.devops.length > 0,
 
     hasSensitiveBusinessIdentity,
     hasDatabaseIdentity,
@@ -110,10 +99,7 @@ function resolveAssetProfile(
  * Los servicios de datos, administración remota y DevOps
  * son superficies diferentes y pueden coexistir.
  */
-function classifyNetworkExposure(
-  context: RiskContext,
-  asset: AssetProfile
-): number {
+function classifyNetworkExposure(context: RiskContext, asset: AssetProfile): number {
   let score = 0;
 
   if (asset.hasDataService) {
@@ -154,10 +140,7 @@ function classifyNetworkExposure(
  * La identidad del hostname es un indicador, no una confirmación
  * de la función real del servicio.
  */
-function classifyAssetImpact(
-  context: RiskContext,
-  asset: AssetProfile
-): number {
+function classifyAssetImpact(context: RiskContext, asset: AssetProfile): number {
   let score = 0;
 
   if (asset.hasAdminSurface) {
@@ -180,11 +163,7 @@ function classifyAssetImpact(
   // una superficie de exposición observable.
   if (
     context.impact.isSelfHosted &&
-    (
-      asset.hasDataService ||
-      asset.hasRemoteAccess ||
-      asset.hasDevopsSurface
-    )
+    (asset.hasDataService || asset.hasRemoteAccess || asset.hasDevopsSurface)
   ) {
     score += 3;
   }
@@ -199,10 +178,7 @@ function classifyAssetImpact(
  * Tampoco considera la ausencia de un header como evidencia
  * cuando su valor es null.
  */
-function classifyWebExposure(
-  context: RiskContext,
-  asset: AssetProfile
-): number {
+function classifyWebExposure(context: RiskContext, asset: AssetProfile): number {
   if (!asset.hasHttpSurface || !asset.hasHttpResponse) {
     return 0;
   }
@@ -245,33 +221,21 @@ function classifyWebExposure(
  *
  * Evita que la temperatura sea solamente una suma lineal.
  */
-function classifyCorrelatedRisk(
-  context: RiskContext,
-  asset: AssetProfile
-): number {
+function classifyCorrelatedRisk(context: RiskContext, asset: AssetProfile): number {
   let score = 0;
 
   // Servicio de datos expuesto con identidad de base de datos.
-  if (
-    asset.hasDataService &&
-    asset.hasDatabaseIdentity
-  ) {
+  if (asset.hasDataService && asset.hasDatabaseIdentity) {
     score += 10;
   }
 
   // Servicio de datos asociado a una identidad sensible.
-  if (
-    asset.hasDataService &&
-    asset.hasSensitiveBusinessIdentity
-  ) {
+  if (asset.hasDataService && asset.hasSensitiveBusinessIdentity) {
     score += 8;
   }
 
   // Administración remota asociada a un panel administrativo.
-  if (
-    asset.hasRemoteAccess &&
-    asset.hasAdminSurface
-  ) {
+  if (asset.hasRemoteAccess && asset.hasAdminSurface) {
     score += 10;
   }
 
@@ -285,10 +249,7 @@ function classifyCorrelatedRisk(
   }
 
   // Superficie DevOps y administración remota.
-  if (
-    asset.hasDevopsSurface &&
-    asset.hasRemoteAccess
-  ) {
+  if (asset.hasDevopsSurface && asset.hasRemoteAccess) {
     score += 5;
   }
 
@@ -309,20 +270,18 @@ export function calculateRiskTotal(context: RiskContext): number {
   const networkScore = classifyNetworkExposure(context, asset);
   const impactScore = classifyAssetImpact(context, asset);
   const webScore = classifyWebExposure(context, asset);
-  const correlationScore = classifyCorrelatedRisk(context, asset)
+  const correlationScore = classifyCorrelatedRisk(context, asset);
   console.log("calculate Risk Total", {
-    networkScore, impactScore, webScore, correlationScore
+    networkScore,
+    impactScore,
+    webScore,
+    correlationScore,
   });
 
-  const total =
-    networkScore +
-    impactScore +
-    webScore +
-    correlationScore;
-  console.log("calculate Risk Total", { total })
+  const total = networkScore + impactScore + webScore + correlationScore;
+  console.log("calculate Risk Total", { total });
   return Math.min(100, Math.max(0, Math.round(total)));
 }
-
 
 export function calculatePriority(item: AnalyzedTarget): number {
   const context = buildRiskContext(item);

@@ -9,51 +9,70 @@ import type { AnalyzedTarget } from "../../../types";
  * - CÓMO: Acumula keywords por tiers sin doble contabilizar coincidencias, y suma infraestructura propia y señales PHP.
  * - PARA QUÉ: Eleva la prioridad de activos administrativos, críticos o con tecnología de alto interés.
  */
-export function scoreImpact(item: AnalyzedTarget): number {
+export interface ScoreImpactData {
+  score: number;
+  host: string;
+  matchedKeywords: {
+    keyword: string;
+    tier: 1 | 2 | 3;
+    weight: number;
+  }[];
+  isSelfHosted: boolean;
+  hasPhpStack: boolean;
+}
+
+export function scoreImpact(item: AnalyzedTarget): ScoreImpactData {
   let score = 0;
-  let host = item.host.toLowerCase();
 
-  // 1. Clonamos los arrays y los ordenamos por longitud de mayor a menor.
-  // Esto garantiza que "gitlab" se evalúe ANTES que "git", y "dbadmin" ANTES que "admin".
-  const tier1Sorted = [...criticalKeywords.tier1].sort((a, b): number => b.length - a.length);
-  const tier2Sorted = [...criticalKeywords.tier2].sort((a, b): number => b.length - a.length);
-  const tier3Sorted = [...criticalKeywords.tier3].sort((a, b): number => b.length - a.length);
+  const originalHost = item.host.toLowerCase();
+  let hostToAnalyze = originalHost;
 
-  // Procesar Tier 1 (50 pts)
-  tier1Sorted.forEach((k): void => {
-    if (host.includes(k)) {
-      score += 50;
-      host = host.replace(k, "___");
+  const matchedKeywords: ScoreImpactData["matchedKeywords"] = [];
+
+  const tiers = [
+    { keywords: criticalKeywords.tier1, tier: 1 as const, weight: 50 },
+    { keywords: criticalKeywords.tier2, tier: 2 as const, weight: 30 },
+    { keywords: criticalKeywords.tier3, tier: 3 as const, weight: 10 },
+  ];
+
+  for (const tier of tiers) {
+    const sorted = [...tier.keywords].sort(
+      (a, b) => b.length - a.length
+    );
+
+    for (const keyword of sorted) {
+      if (hostToAnalyze.includes(keyword)) {
+        score += tier.weight;
+
+        matchedKeywords.push({
+          keyword,
+          tier: tier.tier,
+          weight: tier.weight,
+        });
+
+        hostToAnalyze = hostToAnalyze.replace(keyword, "___");
+      }
     }
-  });
-
-  // Procesar Tier 2 (30 pts)
-  tier2Sorted.forEach((k): void => {
-    if (host.includes(k)) {
-      score += 30;
-      host = host.replace(k, "___");
-    }
-  });
-
-  // Procesar Tier 3 (10 pts)
-  tier3Sorted.forEach((k): void => {
-    if (host.includes(k)) {
-      score += 10;
-      host = host.replace(k, "___");
-    }
-  });
-
-  // Bonificación por infraestructura propia
-  if (item.infra_type === SENSORS.INFRA_TYPE.SELF_HOSTED) {
-    score += 20;
   }
 
-  // Bonus por stack PHP
-  const isPhp = item.http_stack?.some(
-    (s): boolean =>
-      s.name.toLowerCase().includes("php") || (s.name === "Cookies" && s.version === "PHPSESSID"),
-  );
-  if (isPhp) score += 15;
+  const isSelfHosted =
+    item.infra_type === SENSORS.INFRA_TYPE.SELF_HOSTED;
 
-  return score;
+  if (isSelfHosted) score += 20;
+
+  const hasPhpStack = item.http_stack?.some(
+    (s) =>
+      s.name.toLowerCase().includes("php") ||
+      (s.name === "Cookies" && s.version === "PHPSESSID")
+  ) ?? false;
+
+  if (hasPhpStack) score += 15;
+
+  return {
+    score,
+    host: originalHost,
+    matchedKeywords,
+    isSelfHosted,
+    hasPhpStack,
+  };
 }

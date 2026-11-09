@@ -1,0 +1,32 @@
+import type { AnalyzedTarget } from "../../../types";
+
+import { scoreExposure } from "./calculateExposure";
+import { scoreImpact } from "./calculateImpact";
+import { scoreLifeOfServer } from "./calculateLifeOsServer";
+import { scoreWeakness } from "./calculateWeakness";
+
+export function buildRiskContext(item: AnalyzedTarget) {
+  return {
+    impact: scoreImpact(item),
+    exposure: scoreExposure(item),
+    availability: scoreLifeOfServer(item),
+    weakness: scoreWeakness(item),
+
+    // Identidad y contexto del activo.
+    host: item.host,
+    url: item.url,
+    title: item.title,
+    infraType: item.infra_type,
+
+    // Tecnologías y evidencia.
+    httpStack: item.http_stack ?? [],
+    evidence: item.evidence,
+    analysisState: item.analysis_state,
+    analysisPhase: item.analysis_phase,
+    analysisConfidence: item.analysis_confidence,
+
+    // Servicios y datos adicionales.
+    openPorts: item.open_ports ?? [],
+    vulnerabilities: item.vulnerabilities ?? [],
+  };
+}

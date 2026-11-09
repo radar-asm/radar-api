@@ -103,9 +103,9 @@ export interface ASNIntel extends Inteligence {
   asn_owner: string | null;
 }
 export interface Fingerprint {
-  product: string | null,
-  version: string | null
-  server: string | null,
+  product: string | null;
+  version: string | null;
+  server: string | null;
 }
 
 export interface HttpIntel {
@@ -124,7 +124,7 @@ export interface HttpIntel {
 // 3. MODELO CENTRAL DE OBJETIVOS (AnalyzedTarget y derivados)
 // ==========================================
 
-export interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain { }
+export interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain {}
 
 export interface Classifier extends DnsPhase {
   priority: number;
@@ -329,6 +329,20 @@ export interface RadarReport {
   totalHosts: number;
   previousAssetsCount?: number;
   hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
+  filters: {
+    httpStatus: number[];
+    Ports: number[];
+    ASN: string[];
+    webTechStack: string[];
+  };
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasNext: boolean;
+    hasPrevious: boolean;
+  };
 }
 
 export interface LandingStatsDTO {

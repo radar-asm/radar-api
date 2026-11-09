@@ -86,7 +86,6 @@ export class ScanController {
         return createErrorResponse(ERROR.BAD_REQUEST, parsedFilters.error, 400);
       }
 
-
       const dashboardData = await this.scanService.getLatestScanDashboard(
         target,
         context.tenantId,
@@ -303,7 +302,13 @@ export class ScanController {
     const url = new URL(req.url);
     const scanId = Number(url.searchParams.get("scanId"));
     const ip = url.searchParams.get("ip")?.trim();
-    if (!context?.tenantId || !Number.isSafeInteger(scanId) || scanId <= 0 || !ip || ip.length > 45) {
+    if (
+      !context?.tenantId ||
+      !Number.isSafeInteger(scanId) ||
+      scanId <= 0 ||
+      !ip ||
+      ip.length > 45
+    ) {
       return createErrorResponse(ERROR.BAD_REQUEST, "Missing or invalid scanId or ip", 400);
     }
     const { page, limit } = parsePagination(url);

@@ -108,17 +108,11 @@ export const KEYWORD_REGISTRY: readonly KeywordDefinition[] = [
 ];
 
 export const criticalKeywords = {
-  tier1: KEYWORD_REGISTRY
-    .filter((k) => k.tier === 1)
-    .map((k) => k.keyword),
+  tier1: KEYWORD_REGISTRY.filter((k): boolean => k.tier === 1).map((k): string => k.keyword),
 
-  tier2: KEYWORD_REGISTRY
-    .filter((k) => k.tier === 2)
-    .map((k) => k.keyword),
+  tier2: KEYWORD_REGISTRY.filter((k): boolean => k.tier === 2).map((k): string => k.keyword),
 
-  tier3: KEYWORD_REGISTRY
-    .filter((k) => k.tier === 3)
-    .map((k) => k.keyword),
+  tier3: KEYWORD_REGISTRY.filter((k): boolean => k.tier === 3).map((k): string => k.keyword),
 };
 
 export const STATUS_WEIGHTS: Record<number, number> = {

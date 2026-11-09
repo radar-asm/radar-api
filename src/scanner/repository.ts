@@ -24,22 +24,34 @@ function buildScanTargetPredicate(
   };
 
   if (filters.include.asn.length > 0) {
-    conditions.push(`LOWER(COALESCE(i.asn, '')) = ANY(${addParameter(filters.include.asn.map((asn): string => asn.toLowerCase()))}::text[])`);
+    conditions.push(
+      `LOWER(COALESCE(i.asn, '')) = ANY(${addParameter(filters.include.asn.map((asn): string => asn.toLowerCase()))}::text[])`,
+    );
   }
   if (filters.exclude.asn.length > 0) {
-    conditions.push(`LOWER(COALESCE(i.asn, '')) <> ALL(${addParameter(filters.exclude.asn.map((asn): string => asn.toLowerCase()))}::text[])`);
+    conditions.push(
+      `LOWER(COALESCE(i.asn, '')) <> ALL(${addParameter(filters.exclude.asn.map((asn): string => asn.toLowerCase()))}::text[])`,
+    );
   }
   if (filters.include.httpStatus.length > 0) {
-    conditions.push(`COALESCE(t.status_code, 0) = ANY(${addParameter(filters.include.httpStatus)}::int[])`);
+    conditions.push(
+      `COALESCE(t.status_code, 0) = ANY(${addParameter(filters.include.httpStatus)}::int[])`,
+    );
   }
   if (filters.exclude.httpStatus.length > 0) {
-    conditions.push(`COALESCE(t.status_code, 0) <> ALL(${addParameter(filters.exclude.httpStatus)}::int[])`);
+    conditions.push(
+      `COALESCE(t.status_code, 0) <> ALL(${addParameter(filters.exclude.httpStatus)}::int[])`,
+    );
   }
   if (filters.include.ports.length > 0) {
-    conditions.push(`EXISTS (SELECT 1 FROM ports fp WHERE fp.target_id = t.id AND fp.port = ANY(${addParameter(filters.include.ports)}::int[]))`);
+    conditions.push(
+      `EXISTS (SELECT 1 FROM ports fp WHERE fp.target_id = t.id AND fp.port = ANY(${addParameter(filters.include.ports)}::int[]))`,
+    );
   }
   if (filters.exclude.ports.length > 0) {
-    conditions.push(`NOT EXISTS (SELECT 1 FROM ports fp WHERE fp.target_id = t.id AND fp.port = ANY(${addParameter(filters.exclude.ports)}::int[]))`);
+    conditions.push(
+      `NOT EXISTS (SELECT 1 FROM ports fp WHERE fp.target_id = t.id AND fp.port = ANY(${addParameter(filters.exclude.ports)}::int[]))`,
+    );
   }
   if (filters.include.webTechStack.length > 0) {
     const techValues = addParameter(filters.include.webTechStack);

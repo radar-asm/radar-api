@@ -653,4 +653,437 @@ describe("Stress Test: Orchestrator Priority Logic", () => {
     } as unknown as AnalyzedTarget;
     expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.CRITICAL);
   });
+  test("51. Servidor expuesto con puerto crítico pero respondiendo 403 Forbidden (mitigación de acceso)", () => {
+    const target = {
+      host: "admin-panel.target.com",
+      ip: "192.0.2.250",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "nginx",
+      http_intel: { status: 403, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    // Un 403 bloquea la explotación directa de la aplicación web, por lo que no debería escalar a CRITICAL
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("52. Redirección limpia 301 Permanent Redirect con backend protegido por CDN", () => {
+    const target = {
+      host: "login.enterprise.com",
+      ip: "192.0.2.251",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: { status: 301, security: { hsts: true, csp: null, nosniff: null, xfo: null } },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("53. Error interno del servidor (500 Internal Server Error) sin CDN y stack obsoleto expuesto", () => {
+    const target = {
+      host: "broken-app.backend.org",
+      ip: "192.0.2.252",
+      open_ports: [{ port: 80 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Apache/2.2.15",
+      http_intel: { status: 500, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    // Un 500 indica inestabilidad o caída parcial de la app, el riesgo baja un escalón respecto a un 200 activo
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("54. Timeout de pasarela (Gateway Timeout 522) detrás de Cloudflare", () => {
+    const target = {
+      host: "gateway.slow-service.net",
+      ip: "192.0.2.253",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: { status: 522, security: { hsts: true, csp: true, nosniff: true, xfo: true } },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("55. Autenticación requerida (401 Unauthorized) en puerto de gestión expuesto", () => {
+    const target = {
+      host: "management-console.internal.io",
+      ip: "192.0.2.254",
+      open_ports: [{ port: 8443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Jetty/9.4.0",
+      http_intel: { status: 401, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("56. Servicio no disponible (503 Service Unavailable) con balanceador propio", () => {
+    const target = {
+      host: "maintenance.corporate.com",
+      ip: "192.0.2.255",
+      open_ports: [{ port: 80 }, { port: 443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "HAProxy",
+      http_intel: { status: 503, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("57. Redirección temporal (302 Found) con keyword sensible pero protegida por WAF", () => {
+    const target = {
+      host: "auth-redirect.secure-bank.org",
+      ip: "192.0.2.256",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: { status: 302, security: { hsts: true, csp: true, nosniff: true, xfo: true } },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("58. Respuesta de contenido parcial (206 Partial Content) en API de streaming sin control de seguridad", () => {
+    const target = {
+      host: "api-stream.media-server.net",
+      ip: "192.0.2.257",
+      open_ports: [{ port: 3000 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Node.js/Express",
+      http_intel: { status: 206, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeGreaterThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("59. Método no permitido (405 Method Not Allowed) en endpoint de API corporativa", () => {
+    const target = {
+      host: "api.corporate-service.com",
+      ip: "192.0.2.258",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "nginx",
+      http_intel: { status: 405, security: { hsts: true, csp: true, nosniff: true, xfo: true } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("60. Recurso no encontrado (404 Not Found) en servidor web desnudo sin versión ni exposición crítica", () => {
+    const target = {
+      host: "orphan-subdomain.target.io",
+      ip: "192.0.2.259",
+      open_ports: [{ port: 80 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Apache",
+      http_intel: { status: 404, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+  test("61. Redirección permanente 308 Permanent Redirect con exposición de puertos y sin CDN", () => {
+    const target = {
+      host: "api-legacy-redirect.company.com",
+      ip: "192.0.2.260",
+      open_ports: [{ port: 80 }, { port: 443 }, { port: 8080 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Apache/2.4.49",
+      http_intel: { status: 308, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeGreaterThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("62. Bloqueo estricto por proxy o firewall de borde (451 Unavailable For Legal Reasons)", () => {
+    const target = {
+      host: "geo-blocked-service.target.io",
+      ip: "192.0.2.261",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: { status: 451, security: { hsts: true, csp: true, nosniff: true, xfo: true } },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("63. Error de protocolo o mala versión HTTP (505 HTTP Version Not Supported) en servidor autogestionado", () => {
+    const target = {
+      host: "custom-protocol-daemon.internal.net",
+      ip: "192.0.2.262",
+      open_ports: [{ port: 80 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "CustomHTTPD/0.1",
+      http_intel: { status: 505, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeGreaterThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("64. Límite de tasa excedido (429 Too Many Requests) con WAF activo y cabeceras parciales", () => {
+    const target = {
+      host: "rate-limited-api.enterprise.org",
+      ip: "192.0.2.263",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "nginx",
+      http_intel: { status: 429, security: { hsts: true, csp: true, nosniff: null, xfo: null } },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("65. Payload demasiado grande (413 Content Too Large) en subida de archivos sin CDN", () => {
+    const target = {
+      host: "upload-service.target.com",
+      ip: "192.0.2.264",
+      open_ports: [{ port: 80 }, { port: 443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "nginx/1.18.0",
+      http_intel: { status: 413, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeGreaterThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("66. Precondición fallida (412 Precondition Failed) en microservicio con autenticación estricta", () => {
+    const target = {
+      host: "conditional-api.service.net",
+      ip: "192.0.2.265",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Express",
+      http_intel: { status: 412, security: { hsts: true, csp: true, nosniff: true, xfo: true } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("67. Redirección temporal de negocio (303 See Other) detrás de infraestructura cloud", () => {
+    const target = {
+      host: "checkout-redirect.shop-domain.com",
+      ip: "192.0.2.266",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: { status: 303, security: { hsts: true, csp: true, nosniff: true, xfo: true } },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("68. No modificado (304 Not Modified) en recurso estático con cabeceras incompletas", () => {
+    const target = {
+      host: "cached-assets.website.io",
+      ip: "192.0.2.267",
+      open_ports: [{ port: 80 }, { port: 443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Apache",
+      http_intel: { status: 304, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("69. Autenticación de proxy requerida (407 Proxy Authentication Required) expuesta directamente", () => {
+    const target = {
+      host: "proxy-gateway.corp-internal.local",
+      ip: "192.0.2.268",
+      open_ports: [{ port: 3128 }, { port: 8080 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "Squid/4.10",
+      http_intel: { status: 407, security: { hsts: false, csp: false, nosniff: false, xfo: false } },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeGreaterThanOrEqual(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("70. Servidor ocupado con reintento obligatorio (425 Too Early) en pasarela de pagos protegida", () => {
+    const target = {
+      host: "secure-payment.gateway.org",
+      ip: "192.0.2.269",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "nginx",
+      http_intel: { status: 425, security: { hsts: true, csp: true, nosniff: true, xfo: true } },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
+  });
+  test("71. DB detrás de CDN: Cloudflare no protege un puerto TCP expuesto", () => {
+    const target = {
+      host: "secure-db.enterprise.com",
+      ip: "192.0.2.171",
+      open_ports: [{ port: 443 }, { port: 3306 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "nginx",
+      http_intel: {
+        status: 200,
+        security: { hsts: true, csp: true, nosniff: true, xfo: true },
+      },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.CRITICAL);
+  });
+
+  test("72. Admin protegido: CDN + 403 + HTTPS no implica riesgo crítico", () => {
+    const target = {
+      host: "admin.enterprise.com",
+      ip: "192.0.2.172",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: {
+        status: 403,
+        security: { hsts: true, csp: true, nosniff: true, xfo: true },
+      },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBeLessThanOrEqual(
+      SENSORS.PRIORITY.MEDIUM,
+    );
+  });
+
+  test("73. Staging vulnerable: nginx antiguo + puerto 8080 sin CDN", () => {
+    const target = {
+      host: "staging.enterprise.com",
+      ip: "192.0.2.173",
+      open_ports: [{ port: 80 }, { port: 8080 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "nginx/1.14.2",
+      http_intel: {
+        status: 200,
+        security: { hsts: false, csp: false, nosniff: false, xfo: false },
+      },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBeGreaterThanOrEqual(
+      SENSORS.PRIORITY.HIGH,
+    );
+  });
+
+  test("74. API pública: HTTPS + headers completos + CDN", () => {
+    const target = {
+      host: "api.enterprise.com",
+      ip: "192.0.2.174",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: {
+        status: 200,
+        security: { hsts: true, csp: true, nosniff: true, xfo: true },
+      },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("75. API administrativa: api-admin + 401 + puerto 8443 sin CDN", () => {
+    const target = {
+      host: "api-admin.enterprise.com",
+      ip: "192.0.2.175",
+      open_ports: [{ port: 8443 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "nginx",
+      http_intel: {
+        status: 401,
+        security: { hsts: false, csp: false, nosniff: false, xfo: false },
+      },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("76. DB sin hostname sospechoso: PostgreSQL expuesto en puerto 5432", () => {
+    const target = {
+      host: "node-04.enterprise.com",
+      ip: "192.0.2.176",
+      open_ports: [{ port: 5432 }],
+      cdn: CDN_PROVIDERS.NONE,
+      webserver: "PostgreSQL",
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.CRITICAL);
+  });
+
+  test("77. Web antigua protegida: Apache antiguo + CDN + headers completos", () => {
+    const target = {
+      host: "legacy-web.enterprise.com",
+      ip: "192.0.2.177",
+      open_ports: [{ port: 443 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "Apache/2.2.15",
+      http_intel: {
+        status: 200,
+        security: { hsts: true, csp: true, nosniff: true, xfo: true },
+      },
+      infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBeLessThanOrEqual(
+      SENSORS.PRIORITY.MEDIUM,
+    );
+  });
+
+  test("78. SSH detrás de CDN: puerto 22 expuesto directamente", () => {
+    const target = {
+      host: "gateway.enterprise.com",
+      ip: "192.0.2.178",
+      open_ports: [{ port: 443 }, { port: 22 }],
+      cdn: CDN_PROVIDERS.CLOUDFLARE,
+      webserver: "cloudflare",
+      http_intel: {
+        status: 200,
+        security: { hsts: true, csp: true, nosniff: true, xfo: true },
+      },
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBeGreaterThanOrEqual(
+      SENSORS.PRIORITY.HIGH,
+    );
+  });
+
+  test("79. DNS únicamente: HTTP unreachable y sin puertos expuestos", () => {
+    const target = {
+      host: "dns-only.enterprise.com",
+      ip: "192.0.2.179",
+      open_ports: [],
+      cdn: CDN_PROVIDERS.NONE,
+      http_intel: {
+        error: "Unreachable",
+      },
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("80. Puertos desconocidos: cinco puertos no clasificados no deben elevar a HIGH", () => {
+    const target = {
+      host: "node-unknown.enterprise.com",
+      ip: "192.0.2.180",
+      open_ports: [
+        { port: 10001 },
+        { port: 10002 },
+        { port: 10003 },
+        { port: 10004 },
+        { port: 10005 },
+      ],
+      cdn: CDN_PROVIDERS.NONE,
+      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+    } as unknown as AnalyzedTarget;
+
+    expect(calculatePriority(target)).toBeLessThan(
+      SENSORS.PRIORITY.HIGH,
+    );
+  });
 });

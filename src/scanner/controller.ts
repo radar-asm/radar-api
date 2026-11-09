@@ -25,7 +25,7 @@ export class ScanController {
   constructor(
     private scanService: ScanService,
     private streamService: StreamService,
-  ) { }
+  ) {}
 
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
@@ -79,6 +79,7 @@ export class ScanController {
       }
       const urlObj = new URL(req.url);
       const target = urlObj.searchParams.get("target");
+
       const { page, limit } = parsePagination(urlObj);
       const parsedFilters = parseScanHostFilters(urlObj.searchParams);
       if (parsedFilters.filters === null) {
@@ -130,7 +131,7 @@ export class ScanController {
       const url = new URL(req.url);
 
       const tenantIdFromQuery = url.searchParams.get("tenant_id");
-      const numericTenantId = Number(tenantIdFromQuery)
+      const numericTenantId = Number(tenantIdFromQuery);
 
       const orgId = url.searchParams.get("org_id");
       const numericOrgId = Number(orgId);
@@ -301,7 +302,13 @@ export class ScanController {
     const url = new URL(req.url);
     const scanId = Number(url.searchParams.get("scanId"));
     const ip = url.searchParams.get("ip")?.trim();
-    if (!context?.tenantId || !Number.isSafeInteger(scanId) || scanId <= 0 || !ip || ip.length > 45) {
+    if (
+      !context?.tenantId ||
+      !Number.isSafeInteger(scanId) ||
+      scanId <= 0 ||
+      !ip ||
+      ip.length > 45
+    ) {
       return createErrorResponse(ERROR.BAD_REQUEST, "Missing or invalid scanId or ip", 400);
     }
     const { page, limit } = parsePagination(url);

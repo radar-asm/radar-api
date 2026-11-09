@@ -107,16 +107,14 @@ export class DeltaEngineService {
     filters: DeltaFilters | undefined,
     tenantId: number,
     userId: number,
-  ): Promise<
-    Array<{
-      host: string;
-      changeType: number;
-      field: string | null;
-      oldValue: string | null;
-      newValue: string | null;
-      createdAt: string;
-    }> | null
-  > {
+  ): Promise<Array<{
+    host: string;
+    changeType: number;
+    field: string | null;
+    oldValue: string | null;
+    newValue: string | null;
+    createdAt: string;
+  }> | null> {
     const scanTenantId = await this.scanRepository.getAccessibleScanTenantId(
       currentId,
       tenantId,

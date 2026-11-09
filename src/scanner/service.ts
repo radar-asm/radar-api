@@ -11,12 +11,15 @@ import type {
   OpenPort,
   RadarReport,
   Technology,
-  AnalysisEvidence,
   AnalysisConfidence,
   AnalysisPhase,
   AnalysisState,
   AuthContext,
   RadarWebhookRequest,
+  HostDetailResponse,
+  AnalysisEvidence,
+  WhoisIntel,
+  HostDetailInfans,
 } from "../types";
 import cloudWorker from "../../infra/scannerWorker";
 import type { OrganizationService } from "../organizations/service";
@@ -34,7 +37,7 @@ export class ScanService {
     private organizationService: OrganizationService,
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
-  ) { }
+  ) {}
 
   async getAccessibleScanTenantId(
     scanId: number,
@@ -117,8 +120,8 @@ export class ScanService {
     target: string | null,
     tenantId: number,
     userId: number,
-    page:number,
-    limit:number,
+    page: number,
+    limit: number,
     filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
   ): Promise<RadarReport | null> {
     const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId, userId);
@@ -161,10 +164,10 @@ export class ScanService {
         priority: number;
         webserver: string;
         statusCode?: number;
-        hsts: boolean;
-        csp: boolean;
-        xfo: boolean;
-        nosniff: boolean;
+        hsts: boolean | null;
+        csp: boolean | null;
+        xfo: boolean | null;
+        nosniff: boolean | null;
         analysisPhase: number;
         analysisState: string;
         analysisConfidence: string;
@@ -196,47 +199,47 @@ export class ScanService {
             protocol: 1,
             status: realStatusCode,
             security: {
-              hsts: Boolean(row.hsts),
-              csp: Boolean(row.csp),
-              xfo: Boolean(row.xfo),
-              nosniff: Boolean(row.nosniff),
+              hsts: row.hsts !== null ? Boolean(row.hsts) : null,
+              csp: row.csp !== null ? Boolean(row.csp) : null,
+              xfo: row.xfo !== null ? Boolean(row.xfo) : null,
+              nosniff: row.nosniff !== null ? Boolean(row.nosniff) : null,
             },
-            cookies: false, // Si en el futuro agregas detección de cookies, se mapea aquí
+            cookies: false, //  en el futuro  detección de cookies, se mapea aquí
             server: row.webserver || "Desconocido",
             poweredBy: httpStack[0]?.name || null,
             // 🟢 Mapeo de intentos reales obtenidos de la base de datos
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    method: string;
-                    requestHeader: string;
-                    statusCode: number;
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                  }): {
-                    method: string;
-                    header: string | null;
-                    status: number;
-                    size: number;
-                    timestamp: Date
-                  } => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode ?? realStatusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a: {
+                      method: string;
+                      requestHeader: string;
+                      statusCode: number;
+                      sizeBytes: number;
+                      attemptedAt: Date;
+                    }): {
+                      method: string;
+                      header: string | null;
+                      status: number;
+                      size: number;
+                      timestamp: Date;
+                    } => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode ?? realStatusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: a.attemptedAt || new Date().toISOString(),
+                    }),
+                  )
                 : [
-                  {
-                    method: "GET",
-                    header: null,
-                    status: realStatusCode,
-                    size: 0,
-                    timestamp: new Date().toISOString(),
-                  },
-                ],
+                    {
+                      method: "GET",
+                      header: null,
+                      status: realStatusCode,
+                      size: 0,
+                      timestamp: new Date().toISOString(),
+                    },
+                  ],
             error: attemptsData[0]?.error || null,
             headers: {},
           },
@@ -372,14 +375,14 @@ export class ScanService {
           protocol: 1,
           status: row.statusCode,
           security: {
-            hsts: Boolean(row.hsts),
-            csp: Boolean(row.csp),
-            xfo: Boolean(row.xfo),
-            nosniff: Boolean(row.nosniff),
+            hsts: row.hsts !== null ? Boolean(row.hsts) : null,
+            csp: row.csp !== null ? Boolean(row.csp) : null,
+            xfo: row.xfo !== null ? Boolean(row.xfo) : null,
+            nosniff: row.nosniff !== null ? Boolean(row.nosniff) : null,
           },
           server: row.webserver,
           poweredBy: null,
-          cookies: false,
+          cookies: null,
           attempts: [],
         },
         http_stack: httpStack,
@@ -437,35 +440,15 @@ export class ScanService {
       evidence?: AnalysisEvidence;
       whois_raw: string | null;
       rootDomain: string;
-      hsts: boolean;
-      csp: boolean;
-      xfo: boolean;
-      nosniff: boolean;
+      hsts: boolean | null;
+      csp: boolean | null;
+      xfo: boolean | null;
+      nosniff: boolean | null;
     };
     ports: OpenPort[];
     httpStack: { name: string; version: string | null }[];
-    infra: {
-      asn: string;
-      asnOwner: string;
-      org: string;
-      country: string;
-      asname: string;
-      region: string;
-      hosting: boolean;
-      isCloud: boolean;
-      isProxy: boolean;
-      reverse: string;
-      lastUpdated: string;
-      scope: "ip";
-    } | null;
-    whois: {
-      registrar: string;
-      creationDate: string;
-      expirationDate: string;
-      nameServers: string[];
-      emails: string[];
-      raw: string;
-    } | null;
+    infra: HostDetailInfans | null;
+    whois: WhoisIntel | null;
     whois_raw: string | null;
     recentChanges: {
       changeType: number;
@@ -519,10 +502,10 @@ export class ScanService {
         analysis_confidence: analysisConfidence as AnalysisConfidence,
         ...(evidenceJson ? { evidence: JSON.parse(evidenceJson) } : {}),
         whois_raw: whoisRaw,
-        hsts: Boolean(rawTarget.hsts),
-        csp: Boolean(rawTarget.csp),
-        xfo: Boolean(rawTarget.xfo),
-        nosniff: Boolean(rawTarget.nosniff),
+        hsts: rawTarget.hsts !== null ? Boolean(rawTarget.hsts) : null,
+        csp: rawTarget.csp !== null ? Boolean(rawTarget.csp) : null,
+        xfo: rawTarget.xfo !== null ? Boolean(rawTarget.xfo) : null,
+        nosniff: rawTarget.nosniff !== null ? Boolean(rawTarget.nosniff) : null,
       },
       ports: ports || [],
       httpStack: httpStack || [],
@@ -611,25 +594,33 @@ export class ScanService {
             protocol: 1,
             status: row.statusCode,
             security: {
-              hsts: Boolean(row.hsts),
-              csp: Boolean(row.csp),
-              xfo: Boolean(row.xfo),
-              nosniff: Boolean(row.nosniff),
+              hsts: row.hsts !== null ? Boolean(row.hsts) : null,
+              csp: row.csp !== null ? Boolean(row.csp) : null,
+              xfo: row.xfo !== null ? Boolean(row.xfo) : null,
+              nosniff: row.nosniff ? Boolean(row.nosniff) : null,
             },
             server: (row.webserver as string) || "Desconocido",
             poweredBy: (httpStack[0]?.name as string) || null,
             attempts:
               attemptsData.length > 0
-                ? attemptsData.map((a: any) => ({
-                  method: a.method || "GET",
-                  header: a.requestHeader || null,
-                  status: a.statusCode,
-                  size: a.sizeBytes || 0,
-                  timestamp: a.attemptedAt || new Date().toISOString(),
-                }))
+                ? attemptsData.map(
+                    (a: {
+                      sizeBytes: number;
+                      attemptedAt: Date;
+                      statusCode: number;
+                      requestHeader: string;
+                      method: string;
+                    }) => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: a.attemptedAt || new Date().toISOString(),
+                    }),
+                  )
                 : [],
             error: null,
-            cookies: false,
+            cookies: null,
             // cookies:
           },
           http_stack: httpStack as Technology[],
@@ -753,7 +744,7 @@ export class ScanService {
       normalizedDomain,
       userId,
     );
-
+    // el worker cloud va a invocar al handleWebhook atravez de el endpoint /api/webhook
     await cloudWorker({
       body,
       isOsint,
@@ -788,10 +779,9 @@ export class ScanService {
     numericTenantId: number;
     body: RadarWebhookRequest;
     scanId: number | bigint;
-  }) {
+  }): Promise<"completed" | "stale" | "processed"> {
     if (isNaN(numericTenantId)) {
-      console.log({ numericTenantId })
-      console.error("no coincide el tenant id")
+      console.log({ numericTenantId });
       throw Errors.UnauthorizedRole();
     }
     if (isNaN(numericOrgId) || isNaN(numericScanId)) {
@@ -814,6 +804,7 @@ export class ScanService {
           .then(async (): Promise<void> => {
             await this.finalizeScan(Number(scanId));
             await this.deltaService.computeDelta(Number(scanId));
+
             const ownerUserId = await this.getScanOwnerUserId(Number(scanId));
             console.log("[SCAN COMPLETED]");
             this.apiEvents.emit("radar_event", {
@@ -851,6 +842,9 @@ export class ScanService {
       appStatus: statusCalculated,
       isServerTrustful: !!isTrustful,
     });
+    //El estado stale (obsoleto / descartado por antigüedad o versión)
+    //  significa que el webhook que llegó con este resultado pertenece a una fase o escaneo más viejo
+    //  que el que la base de datos ya tiene registrado para ese mismo host.
 
     if (!savedResults) {
       return "stale";

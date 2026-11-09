@@ -28,29 +28,81 @@ export function fingerprintServer(server: string | null): Fingerprint {
  * - CÓMO: Penaliza controles faltantes y versiones expuestas, compensando parcialmente la protección de un CDN.
  * - PARA QUÉ: Completa el riesgo técnico del activo más allá de su impacto y superficie de red.
  */
-export function scoreWeakness(item: AnalyzedTarget): number {
+
+export interface ScoreWeaknessData {
+  score: number;
+  securityHeaders: SecurityHeaders;
+  fingerprint: Fingerprint;
+  cdn: number | null;
+  missingHeaders: (keyof SecurityHeaders)[];
+}
+export interface ScoreWeaknessData {
+  score: number;
+  securityHeaders: SecurityHeaders;
+  fingerprint: Fingerprint;
+  cdn: number | null;
+  missingHeaders: (keyof SecurityHeaders)[];
+}
+
+export function scoreWeakness(item: AnalyzedTarget): ScoreWeaknessData {
   let score = 0;
 
-  const sec: SecurityHeaders = item.http_intel?.security || {};
+  const securityHeaders: SecurityHeaders = item.http_intel?.security ?? {
+    hsts: null,
+    csp: null,
+    xfo: null,
+    nosniff: null,
+  };
 
-  if (!sec.hsts) score += 10;
-  if (!sec.csp) score += 8;
-  if (!sec.nosniff || !sec.xfo) score += 3;
+  const missingHeaders = (Object.keys(securityHeaders) as (keyof SecurityHeaders)[]).filter(
+    (header): boolean => securityHeaders[header] === false,
+  );
 
-  const fp = fingerprintServer(item.webserver);
+  if (securityHeaders.hsts === false) score += 10;
+  if (securityHeaders.csp === false) score += 8;
 
-  if (fp.version) score += 25;
+  if (securityHeaders.nosniff === false || securityHeaders.xfo === false) {
+    score += 3;
+  }
 
-  if (fp.product && fp.product !== "unknown" && item.cdn === CDN_PROVIDERS.NONE) {
+  const fingerprint = fingerprintServer(item.webserver);
+
+  if (fingerprint.version) {
+    score += 25;
+  }
+
+  if (fingerprint.product && fingerprint.product !== "unknown" && item.cdn === CDN_PROVIDERS.NONE) {
     score += 5;
   }
 
-  if (fp.product === "unknown" && item.webserver) score += 2; // Penalización por "Obscuridad"
-
-  if (item.cdn === CDN_PROVIDERS.NONE) score += 10;
-  else {
-    score -= 15;
+  if (fingerprint.product === "unknown" && item.webserver) {
+    score += 2;
   }
 
-  return Math.max(0, score);
+  const hasCdn = item.cdn !== null && item.cdn !== undefined && item.cdn !== CDN_PROVIDERS.NONE;
+
+  // Se conserva la penalización por ausencia de CDN
+  // para compatibilidad con el scoring anterior.
+  // No se aplica una mitigación global por CDN.
+  if (!hasCdn) {
+    score += 10;
+  }
+
+  const hasAllSecurityHeaders =
+    securityHeaders.hsts === true &&
+    securityHeaders.csp === true &&
+    securityHeaders.nosniff === true &&
+    securityHeaders.xfo === true;
+
+  if (hasAllSecurityHeaders) {
+    score -= 20;
+  }
+
+  return {
+    score,
+    securityHeaders,
+    fingerprint,
+    cdn: item.cdn ?? null,
+    missingHeaders,
+  };
 }

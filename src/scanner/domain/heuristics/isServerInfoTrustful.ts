@@ -17,5 +17,3 @@ export function isServerInfoTrustful(
 
   return false;
 }
-
-// no estoy usando esta funcion tengo que reintegrarla tras la fase 3 para corroborar que no haya desinformacion entre el server detras detras y el server obtenido

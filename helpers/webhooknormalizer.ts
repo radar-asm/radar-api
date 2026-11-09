@@ -10,7 +10,7 @@ import type { AnalyzedTarget, EventSubdomainAnalisys, OpenPort, Technology } fro
  */
 export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarget {
   const httpStatus = payload.http_intel?.status || payload.status_code || 0;
-  
+
   // HTTPS es el fallback cuando la fase HTTP no informó el protocolo.
   let schema = "https";
   if (payload.http_intel?.protocol === 1) {
@@ -44,31 +44,31 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     priority: 0,
     infra_type: 0,
     action: payload?.total_stages_executed || 0,
-    
+
     // Preservar datos de red BGP / Infraestructura
     asn: payload.asn || null,
     asn_owner: payload.asn_owner || null,
     country: payload.country || null,
     asname: payload.asn_owner || null,
-    
+
     http_intel: {
       protocol: payload.http_intel?.protocol ?? null,
       status: httpStatus,
-      security: payload.http_intel?.security || { hsts: false, csp: false, xfo: false, nosniff: false },
+      security: payload.http_intel?.security || { hsts: null, csp: null, xfo: null, nosniff: null },
       server: detectedServer,
       poweredBy: payload.http_intel?.poweredBy || null,
-      cookies: payload.http_intel?.cookies || false,
+      cookies: payload.http_intel?.cookies || null,
       attempts: payload.http_intel?.attempts || [],
       headers: payload.http_intel?.headers || {},
       error: payload.http_intel?.error || null,
     },
-    
+
     http_stack: (payload.http_stack as Technology[]) || [],
     open_ports: (payload.open_ports as OpenPort[]) || [],
     vulnerabilities: payload.vulnerabilities || [],
     infra_status: null,
     app_status: payload.app_status || 0,
-    
+
     whois: payload.whois || {
       registrar: null,
       creationDate: null,
@@ -78,9 +78,9 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
       emails: null,
       raw: "",
     },
-    
+
     query: payload.ip || null,
-    hosting: false,
+    hosting: null,
     proxy: false,
     reverse: null,
     as: payload.asn || null,
@@ -88,8 +88,8 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     regionName: null,
     status: null,
     message: null,
-    isProxy: false,
-    isCloud: false,
+    isProxy: null,
+    isCloud: null,
     whois_raw: payload.whois_raw || null,
   };
 }

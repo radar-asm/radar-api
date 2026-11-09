@@ -8,38 +8,81 @@ import type { AnalyzedTarget } from "../../../types";
  * - CÓMO: Agrupa puertos por categorías, limita la acumulación por categoría y pondera superficie desconocida o extensa.
  * - PARA QUÉ: Distingue una exposición crítica de una presencia web normal al ordenar hallazgos.
  */
-export function scoreExposure(item: AnalyzedTarget): number {
-  let score = 0;
-  const ports = item.open_ports?.map((p): number => p.port) || [];
-  if (ports.length === 0) return 0;
 
-  const categories = [
-    { name: "data", list: [3306, 5432, 27017, 1521, 6379, 11211, 9200, 9300], base: 40, extra: 10 },
-    { name: "remote", list: [21, 22, 23, 3389, 5900, 1723], base: 40, extra: 15 },
-    { name: "internal", list: [135, 137, 138, 139, 445, 389, 636, 2000], base: 30, extra: 10 },
-    { name: "devops", list: [2375, 2376, 8080, 5000, 9000, 9100], base: 25, extra: 5 },
+const DataList = [3306, 5432, 27017, 1521, 6379, 11211, 9200, 9300];
+const RemoteList = [21, 22, 23, 3389, 5900, 1723];
+const InternalList = [135, 137, 138, 139, 445, 389, 636, 2000];
+const DevopsList = [2375, 2376, 8080, 5000, 9000, 9100];
+export interface ScoreExposureData {
+  score: number;
+  ports: number[];
+
+  categories: {
+    data: number[];
+    remote: number[];
+    internal: number[];
+    devops: number[];
+    web: number[];
+    unknown: number[];
+  };
+}
+
+export function scoreExposure(item: AnalyzedTarget): ScoreExposureData {
+  let score = 0;
+
+  const ports = [...new Set(item.open_ports?.map((p) => p.port) ?? [])];
+
+  const categories: ScoreExposureData["categories"] = {
+    data: [],
+    remote: [],
+    internal: [],
+    devops: [],
+    web: [],
+    unknown: [],
+  };
+
+  if (ports.length === 0) {
+    return { score, ports, categories };
+  }
+
+  const categoryDefinitions = [
+    { name: "data" as const, list: DataList, base: 40, extra: 10 },
+    { name: "remote" as const, list: RemoteList, base: 40, extra: 15 },
+    { name: "internal" as const, list: InternalList, base: 30, extra: 10 },
+    { name: "devops" as const, list: DevopsList, base: 25, extra: 5 },
   ];
 
-  // 1. Procesar Categorías (Con acumulación limitada)
-  categories.forEach((cat): void => {
-    const matches = ports.filter((p): boolean => cat.list.includes(p));
+  for (const category of categoryDefinitions) {
+    const matches = ports.filter((port): boolean => category.list.includes(port));
+
+    categories[category.name] = matches;
+
     if (matches.length > 0) {
-      // El primero suma el "base" (ej. 40), los demás suman el "extra"
-      score += cat.base + (matches.length - 1) * cat.extra;
+      score += category.base + (matches.length - 1) * category.extra;
     }
-  });
+  }
 
-  //(No acumulativo, es binario: o está o no está)
-  if (ports.includes(80) || ports.includes(443)) score += 10;
+  categories.web = ports.filter((port): boolean => port === 80 || port === 443);
 
-  // Sumar por puertos desconocidos (Puntaje por 'ruido')
-  const allKnown = categories.flatMap((c): number[] => c.list).concat([80, 443]);
-  const unknownPorts = ports.filter((p): boolean => !allKnown.includes(p));
-  score += unknownPorts.length * 2; // Cada puerto raro suma un poquito
+  if (categories.web.length > 0) {
+    score += 10;
+  }
 
-  // 4. Multiplicador de superficie
-  if (ports.length > 10) score += 15;
-  else if (ports.length > 5) score += 5;
+  const allKnown = [...DataList, ...RemoteList, ...InternalList, ...DevopsList, 80, 443];
 
-  return score;
+  categories.unknown = ports.filter((port): boolean => !allKnown.includes(port));
+
+  score += categories.unknown.length * 2;
+
+  if (ports.length > 10) {
+    score += 15;
+  } else if (ports.length > 5) {
+    score += 5;
+  }
+
+  return {
+    score,
+    ports,
+    categories,
+  };
 }

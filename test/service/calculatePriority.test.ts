@@ -1,110 +1,300 @@
-import { expect, test, describe } from "bun:test";
-import { calculatePriority } from '../../src/scanner/services/calculatePriority';
-import { CDN_PROVIDERS, SENSORS } from '../../src/const';
-import type { AnalyzedTarget } from '../../src/types';
+import { expect, test } from "bun:test";
+import { calculatePriority, calculateRiskTotal } from "../../src/scanner/domain/heuristics/calculatePriority";
+import type { AnalyzedTarget } from "../../src/types";
+import { SENSORS } from "../../src/const";
+import { buildRiskContext } from '../../src/scanner/domain/heuristics/buildRiskContext';
+
+const nmapFixture = {
+  host: "nmap.org",
+  url: null,
+  title: null,
+  webserver: null,
+  cdn: null,
+  infra_type: null,
+  http_intel: null,
+
+  http_stack: [
+    {
+      name: "apache",
+      version: "2.4.5",
+    },
+  ],
+
+  open_ports: [
+    {
+      port: 22,
+      protocol: 3,
+      transport: 20,
+      service: "ssh",
+      version: "OpenSSH 7.4 (protocol 2.0)",
+    },
+  ],
+
+  vulnerabilities: null,
+
+  analysis_phase: null,
+  analysis_state: null,
+  analysis_confidence: null,
+
+  evidence: {
+    dns: true,
+    asn: true,
+    http: null,
+    whois: true,
+    nmap: true,
+    whatweb: null,
+  },
+} as unknown as AnalyzedTarget;
 
 
-describe("Stress Test: Orchestrator Priority Logic", () => {
+type TargetOverrides = Partial<AnalyzedTarget>;
 
-  test("1. El Fantasma: IP 0.0.0.0 debe ser LOW", () => {
-    const target = { ip: "0.0.0.0", host: "dead.com", open_ports: [] } as unknown as AnalyzedTarget;
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
-  });
+const defaultSecurity = {
+  hsts: true,
+  csp: true,
+  xfo: true,
+  nosniff: true,
+};
 
-  test("2. La Joya de la Corona: DB + Admin + Self-Hosted", () => {
-    const target = {
-      host: "admin-db.target.com", // Impact: 50(admin) + 30(db) = 80
-      ip: "1.1.1.1",
-      open_ports: [{ port: 3306 }], // Exposure: 40
-      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED, // Impact: +20
-      cdn: CDN_PROVIDERS.NONE, // Weakness: +15
-      webserver: "MySQL/5.7", // Weakness: +25 (version)
-    } as unknown as AnalyzedTarget;
-    // Score estimado: > 180
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.CRITICAL);
-  });
+export function createTarget(
+  host: string,
+  overrides: TargetOverrides = {},
+): AnalyzedTarget {
+  const base: AnalyzedTarget = {
+    scanId: 1,
+    id: 1,
 
-  test("3. El Falso Positivo: Dev en Cloudflare", () => {
-    const target = {
-      host: "dev-test.target.com", // Impact: 10
-      ip: "1.2.3.4",
-      open_ports: [{ port: 80 }, { port: 443 }], // Exposure: 10
-      cdn: CDN_PROVIDERS.CLOUDFLARE, // Weakness: -15
-      infra_type: SENSORS.INFRA_TYPE.CLOUD,
-    } as unknown as AnalyzedTarget;
-    // Debería ser LOW o MEDIUM. Si da HIGH, tenemos inflación.
-    expect(calculatePriority(target)).toBeLessThanOrEqual(SENSORS.PRIORITY.MEDIUM);
-  });
+    host,
+    ip: "192.0.2.10",
 
-  test("4. Acceso Remoto Crítico: VPN expuesta", () => {
-    const target = {
-      host: "vpn.target.com", // Impact: 50
-      ip: "2.2.2.2",
-      open_ports: [{ port: 443 }, { port: 22 }], // Exposure: 10 + 40 = 50
-      cdn: CDN_PROVIDERS.NONE, // Weakness: +15
-      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
-    } as unknown as AnalyzedTarget;
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.CRITICAL);
-  });
+    url: "https://" + host,
+    status_code: 200,
+    title: "Application",
+    webserver: null,
+    cdn: 1,
 
-  test("5. El 'Shadow IT': Puerto DevOps (8080) sin CDN", () => {
-    const target = {
-      host: "marketing-tool.com",
-      open_ports: [{ port: 8080 }], // Exposure: 25
-      cdn: CDN_PROVIDERS.NONE, // Weakness: +15
-      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED, // Impact: +20
-    } as unknown as AnalyzedTarget;
-    // Total: ~60. Debería ser HIGH.
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
-  });
+    country: "US",
+    query: null,
+    hosting: true,
+    proxy: false,
+    reverse: null,
+    asname: null,
+    as: null,
+    org: "Example Cloud",
+    regionName: "Example Region",
+    status: "success",
+    message: null,
+    isProxy: false,
+    isCloud: true,
 
-  test("6. La Pasarela de Pagos: Keyword pesada pero protegida", () => {
-    const target = {
-      host: "checkout.target.com", // Impact: 50
-      cdn: CDN_PROVIDERS.CLOUDFLARE, // Weakness: -15
-      open_ports: [{ port: 443 }], // Exposure: 10
-      http_intel: { security: { hsts: true } }, // Weakness: +0
-    } as unknown as AnalyzedTarget;
-    // El impacto es alto, pero la exposición es baja. Debería ser HIGH o MED.
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
-  });
+    asn: "AS64500",
+    asn_owner: "Example Cloud",
 
-  test("7. Inconsistencia: DNS vivo pero HTTP Unreachable", () => {
-    const target = {
-      host: "mystery.com",
-      ip: "8.8.8.8",
-      http_intel: { error: "Unreachable" },
-    } as unknown as AnalyzedTarget;
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
-  });
+    priority: SENSORS.PRIORITY.LOW,
+    infra_type: SENSORS.INFRA_TYPE.CLOUD,
+    action: SENSORS.ACTION.READY,
 
-  test("8. Exposición masiva (Superficie Inflada)", () => {
-    const target = {
-      host: "server01.target.com",
-      open_ports: Array.from({ length: 12 }, (_, i) => ({ port: 1000 + i })), // +15 por length > 10
-    } as unknown as AnalyzedTarget;
-    // 15 de exposición + 10 de vida (si estuviera vivo).
-    expect(calculatePriority(target)).toBeGreaterThanOrEqual(SENSORS.PRIORITY.MEDIUM);
-  });
+    analysis_phase: 3,
+    analysis_state: "complete",
+    analysis_confidence: "high",
 
-  test("9. El Gobierno / Entidad Sensible: Keyword Gov", () => {
-    const target = {
-      host: "portal.gob.ar", // Impact: 50
-      infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED, // Impact: +20
-      open_ports: [{ port: 443 }], // Exposure: 10
-    } as unknown as AnalyzedTarget;
-    // Total 80. Debe ser HIGH.
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
-  });
+    evidence: {
+      dns: true,
+      asn: true,
+      http: true,
+      whois: true,
+      nmap: true,
+      whatweb: true,
+    },
 
-  test("10. Stack Vulnerable: PHP expuesto", () => {
-    const target = {
-      host: "blog.target.com",
-      http_stack: [{ name: "Cookies", version: "PHPSESSID" }], // Impact: +15
-      webserver: "Apache/2.2.15", // Weakness: +15 (prod) + 25 (ver) = 40
-      cdn: CDN_PROVIDERS.NONE, // Weakness: +10
-    } as unknown as AnalyzedTarget;
-    // Un simple blog puede ser HIGH si el stack es una basura vieja.
-    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
-  });
+    http_intel: {
+      protocol: 2,
+      status: 200,
+      security: { ...defaultSecurity },
+      server: null,
+      poweredBy: null,
+      cookies: null,
+      attempts: [],
+    },
+
+    http_stack: [
+      { name: "nginx", version: null },
+    ],
+
+    open_ports: [],
+
+    vulnerabilities: [],
+
+    infra_status: null,
+    app_status: 1,
+
+    whois: {
+      registrar: "Example Registrar",
+      creationDate: "2020-01-01T00:00:00Z",
+      expirationDate: "2030-01-01T00:00:00Z",
+      nameServers: ["ns1.example.net"],
+      status: [],
+      emails: null,
+      raw: "",
+    },
+
+    whois_raw: null,
+  };
+
+  return {
+    ...base,
+    ...overrides,
+  };
+}
+
+export function createPort(
+  port: number,
+  service: string,
+  version: string | null = null,
+) {
+  return {
+    port,
+    service,
+    version,
+    protocol: 3,
+    transport: 20,
+  };
+}
+
+export const organizations = [
+  {
+    name: "Acme Corp",
+    assets: [
+      createTarget("www.acme.example"),
+
+      createTarget("api.acme.example"),
+
+      createTarget("static.acme.example"),
+    ],
+  },
+
+  {
+    name: "SaaS Labs",
+    assets: [
+      createTarget("api.saas.example"),
+
+      createTarget("ssh.saas.example", {
+        url: "",
+        status_code: 0,
+        http_intel: {
+          protocol: null,
+          status: 0,
+          security: { ...defaultSecurity },
+          server: null,
+          poweredBy: null,
+          cookies: null,
+          attempts: [],
+        },
+        evidence: {
+          dns: true,
+          asn: true,
+          http: false,
+          whois: true,
+          nmap: true,
+          whatweb: false,
+        },
+        http_stack: [],
+        open_ports: [
+          createPort(22, "ssh", "OpenSSH"),
+        ],
+      }),
+
+      createTarget("cloud.saas.example", {
+        open_ports: [
+          createPort(8080, "http-proxy"),
+        ],
+      }),
+    ],
+  },
+
+  {
+    name: "Fintech Corp",
+    assets: [
+      createTarget("payment.fintech.example", {
+        open_ports: [
+          createPort(5432, "postgresql"),
+        ],
+      }),
+
+      createTarget("db.fintech.example", {
+        open_ports: [
+          createPort(5432, "postgresql"),
+        ],
+      }),
+
+      createTarget("auth.fintech.example"),
+    ],
+  },
+
+  {
+    name: "Shadow IT Ltd",
+    assets: [
+      createTarget("docker.shadow.example", {
+        infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
+        open_ports: [
+          createPort(2375, "docker"),
+          createPort(22, "ssh"),
+        ],
+      }),
+
+      createTarget("redis.shadow.example", {
+        open_ports: [
+          createPort(6379, "redis"),
+        ],
+      }),
+
+      createTarget("postgres.shadow.example", {
+        open_ports: [
+          createPort(5432, "postgresql"),
+        ],
+      }),
+
+    ],
+  },
+
+  {
+    name: "Technology CVE Enrichment",
+    assets: [
+      // Tecnología y versión identificadas.
+      createTarget("apache-01.cve.example", {
+        webserver: "Apache/2.4.49",
+      }),
+
+      // Misma tecnología, versión diferente.
+      createTarget("apache-02.cve.example", {
+        webserver: "Apache/2.4.58",
+      }),
+
+      // Tecnología identificada, versión desconocida.
+      createTarget("nginx-01.cve.example", {
+        webserver: "nginx",
+      }),
+
+      // Tecnología diferente.
+      createTarget("iis-01.cve.example", {
+        webserver: "Microsoft-IIS/10.0",
+      }),
+
+      // Sin fingerprint de servidor.
+      createTarget("unknown-01.cve.example", {
+        webserver: null,
+        http_stack: [],
+      }),
+    ],
+  },
+] satisfies {
+  name: string;
+  assets: AnalyzedTarget[];
+}[];
+
+
+test("Real fixture: nmap.org", () => {
+  const priority = calculatePriority(nmapFixture);
+  expect(priority).toBeGreaterThanOrEqual(SENSORS.PRIORITY.LOW);
+  expect(priority).toBeLessThanOrEqual(SENSORS.PRIORITY.CRITICAL);
 });

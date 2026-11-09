@@ -211,22 +211,28 @@ export class OrganizationService {
   ): Promise<{ id: number; token: string } | null> {
     const token = `invite-${crypto.randomUUID()}`;
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
+    const normalizedEmail = email.trim().toLowerCase();
     const id = await this.repo.createInvitation(
       tenantId,
       organizationId,
-      email,
+      normalizedEmail,
       token,
       role,
       invitedByUserId,
       expiresAt,
     );
+    if (id === null) {
+      throw Errors.BadRequest(
+        "There is already a pending invitation for this email in this organization.",
+      );
+    }
 
     const numericId = Number(id);
     const acceptUrl = `${process.env.FRONTEND_URL || `http://localhost:${3000}`}/api/org/invite/accept?token=${token}`;
 
     try {
       // 2. Intentamos enviar el correo
-      await this.emailService.sendInvitationEmail(email, token, acceptUrl);
+      await this.emailService.sendInvitationEmail(normalizedEmail, token, acceptUrl);
 
       return { id: numericId, token };
     } catch (emailError) {
@@ -265,7 +271,7 @@ export class OrganizationService {
   async rejectInvitation(token: string, rejectingUserEmail: string): Promise<boolean> {
     const invite = await this.repo.findInvitationByToken(token);
     if (!invite) throw new NotFoundError("Invitación no encontrada");
-    if (invite.email !== rejectingUserEmail)
+    if (invite.email.trim().toLowerCase() !== rejectingUserEmail.trim().toLowerCase())
       throw new ForbiddenError("Solo el destinatario puede rechazar su invitación");
     if (invite.status !== "PENDING")
       throw new InvalidStateError("Solo las invitaciones PENDING pueden rechazarse");
@@ -288,7 +294,7 @@ export class OrganizationService {
   ): Promise<boolean> {
     const invite = await this.repo.findInvitationByToken(token);
     if (!invite) throw new NotFoundError("Invitación no encontrada");
-    if (invite.email !== acceptingUserEmail)
+    if (invite.email.trim().toLowerCase() !== acceptingUserEmail.trim().toLowerCase())
       throw new ForbiddenError("Solo el destinatario puede aceptar su invitación");
 
     if (invite.status !== "PENDING")

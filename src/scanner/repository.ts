@@ -8,9 +8,69 @@ import type {
   WhoisIntel,
 } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
+import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
+
+function buildScanTargetPredicate(
+  scanId: number,
+  tenantId: number,
+  filters: ScanHostFilters,
+  ip?: string,
+): { where: string; parameters: unknown[] } {
+  const conditions = ["t.scan_id = $1", "s.tenant_id = $2"];
+  const parameters: unknown[] = [scanId, tenantId];
+  const addParameter = (value: unknown): string => {
+    parameters.push(value);
+    return `$${parameters.length}`;
+  };
+
+  if (filters.include.asn.length > 0) {
+    conditions.push(`LOWER(COALESCE(i.asn, '')) = ANY(${addParameter(filters.include.asn.map((asn): string => asn.toLowerCase()))}::text[])`);
+  }
+  if (filters.exclude.asn.length > 0) {
+    conditions.push(`LOWER(COALESCE(i.asn, '')) <> ALL(${addParameter(filters.exclude.asn.map((asn): string => asn.toLowerCase()))}::text[])`);
+  }
+  if (filters.include.httpStatus.length > 0) {
+    conditions.push(`COALESCE(t.status_code, 0) = ANY(${addParameter(filters.include.httpStatus)}::int[])`);
+  }
+  if (filters.exclude.httpStatus.length > 0) {
+    conditions.push(`COALESCE(t.status_code, 0) <> ALL(${addParameter(filters.exclude.httpStatus)}::int[])`);
+  }
+  if (filters.include.ports.length > 0) {
+    conditions.push(`EXISTS (SELECT 1 FROM ports fp WHERE fp.target_id = t.id AND fp.port = ANY(${addParameter(filters.include.ports)}::int[]))`);
+  }
+  if (filters.exclude.ports.length > 0) {
+    conditions.push(`NOT EXISTS (SELECT 1 FROM ports fp WHERE fp.target_id = t.id AND fp.port = ANY(${addParameter(filters.exclude.ports)}::int[]))`);
+  }
+  if (filters.include.webTechStack.length > 0) {
+    const techValues = addParameter(filters.include.webTechStack);
+    conditions.push(`(
+      LOWER(BTRIM(COALESCE(t.webserver, ''))) = ANY(${techValues}::text[])
+      OR EXISTS (
+        SELECT 1 FROM http_stack fh
+        WHERE fh.target_id = t.id
+          AND LOWER(BTRIM(CONCAT_WS(' ', fh.name, fh.version))) = ANY(${techValues}::text[])
+      )
+    )`);
+  }
+  if (filters.exclude.webTechStack.length > 0) {
+    const techValues = addParameter(filters.exclude.webTechStack);
+    conditions.push(`(
+      LOWER(BTRIM(COALESCE(t.webserver, ''))) <> ALL(${techValues}::text[])
+      AND NOT EXISTS (
+        SELECT 1 FROM http_stack fh
+        WHERE fh.target_id = t.id
+          AND LOWER(BTRIM(CONCAT_WS(' ', fh.name, fh.version))) = ANY(${techValues}::text[])
+      )
+    )`);
+  }
+  if (ip !== undefined) conditions.push(`t.ip = ${addParameter(ip)}`);
+
+  return { where: conditions.join(" AND "), parameters };
+}
 
 type TargetBaseRow = {
   id: number;
+  scanTenantId: number;
   host: string;
   ip: string;
   title: string;
@@ -373,6 +433,7 @@ export class PostgresScanRepository {
     scanId: number,
     tenantId: number,
     userId: number,
+    actorTenantId = tenantId,
   ): Promise<ScanReportData | null> {
     const scan = await this.db
       .prepare(
@@ -382,7 +443,7 @@ export class PostgresScanRepository {
         s.created_at AS "createdAt",
         CASE WHEN EXISTS (
           SELECT 1 FROM tenant_organizations membership
-          WHERE membership.tenant_id = s.tenant_id AND membership.organization_id = s.organization_id
+          WHERE membership.tenant_id = $4 AND membership.organization_id = s.organization_id
             AND membership.user_id = $1 AND membership.granted_role = 'internal_owner'
         ) THEN 1 ELSE 0 END AS "internalOwnerAccess",
         COUNT(DISTINCT t.id)::INTEGER AS "totalHosts",
@@ -395,7 +456,7 @@ export class PostgresScanRepository {
       GROUP BY s.id, tn.tenant_type
     `,
       )
-      .get<ScanReportData["scan"]>(userId, scanId, tenantId);
+      .get<ScanReportData["scan"]>(userId, scanId, tenantId, actorTenantId);
     if (!scan) return null;
 
     const targets = await this.db
@@ -442,21 +503,106 @@ export class PostgresScanRepository {
   async findLastScanByTarget(
     target: string | null | undefined,
     tenantId: number,
+    userId: number,
   ): Promise<{
     scanId: number;
     targetRoot: string;
     createdAt: string;
+    scanTenantId: number;
   } | null> {
     const row = await this.db
       .prepare(
         `
-      SELECT id AS "scanId", target_root AS "targetRoot", created_at AS "createdAt"
-        FROM scans WHERE tenant_id = $1 AND ($2::TEXT IS NULL OR target_root = $2)
-      ORDER BY created_at DESC LIMIT 1
+      SELECT s.id AS "scanId", s.target_root AS "targetRoot", s.created_at AS "createdAt",
+        s.tenant_id AS "scanTenantId"
+      FROM scans s
+      WHERE ($1::TEXT IS NULL OR s.target_root = $1)
+        AND (
+          (s.tenant_id = $2 AND s.user_id = $3)
+          OR EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $2
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $3
+              AND membership.granted_role = 'internal_owner'
+          )
+        )
+      ORDER BY s.created_at DESC, s.id DESC LIMIT 1
     `,
       )
-      .get<{ scanId: number; targetRoot: string; createdAt: string }>(tenantId, target || null);
+      .get<{ scanId: number; targetRoot: string; createdAt: string; scanTenantId: number }>(
+        target || null,
+        tenantId,
+        userId,
+      );
     return row ?? null;
+  }
+
+  async getAccessibleScanTenantId(
+    scanId: number,
+    actorTenantId: number,
+    userId: number,
+  ): Promise<number | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT s.tenant_id AS "scanTenantId"
+         FROM scans s
+         WHERE s.id = $1
+           AND (
+             (s.tenant_id = $2 AND s.user_id = $3)
+             OR EXISTS (
+               SELECT 1 FROM tenant_organizations membership
+               WHERE membership.tenant_id = $2
+                 AND membership.organization_id = s.organization_id
+                 AND membership.user_id = $3
+                 AND membership.granted_role = 'internal_owner'
+             )
+           )
+         LIMIT 1`,
+      )
+      .get<{ scanTenantId: number }>(scanId, actorTenantId, userId);
+    return row?.scanTenantId ?? null;
+  }
+
+  async getLatestCompletedOrganizationsForUser(
+    tenantId: number,
+    userId: number,
+  ): Promise<
+    Array<{
+      organizationId: number;
+      organizationName: string | null;
+      targetRoot: string;
+      scanId: number;
+      createdAt: string;
+    }>
+  > {
+    return this.db
+      .prepare(
+        `WITH ranked_scans AS (
+           SELECT s.organization_id AS "organizationId", o.name AS "organizationName",
+             s.target_root AS "targetRoot", s.id AS "scanId", s.created_at AS "createdAt",
+             ROW_NUMBER() OVER (
+               PARTITION BY s.organization_id
+               ORDER BY s.created_at DESC, s.id DESC
+             ) AS scan_rank
+           FROM scans s
+           LEFT JOIN organizations o ON o.id = s.organization_id
+           WHERE s.tenant_id = $1 AND s.user_id = $2
+             AND s.status = 'completed' AND s.organization_id IS NOT NULL
+         )
+         SELECT "organizationId", "organizationName", "targetRoot", "scanId", "createdAt"
+         FROM ranked_scans
+         WHERE scan_rank = 1
+         ORDER BY "createdAt" DESC, "scanId" DESC
+         LIMIT 5`,
+      )
+      .all<{
+        organizationId: number;
+        organizationName: string | null;
+        targetRoot: string;
+        scanId: number;
+        createdAt: string;
+      }>(tenantId, userId);
   }
 
   async findTargetsMetadataByScanId(
@@ -464,6 +610,8 @@ export class PostgresScanRepository {
     tenantId: number,
     page = 1,
     limit = 50,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+    ip?: string,
   ): Promise<
     Array<{
       id: number;
@@ -490,6 +638,9 @@ export class PostgresScanRepository {
     }>
   > {
     const offset = (page - 1) * limit;
+    const predicate = buildScanTargetPredicate(scanId, tenantId, filters, ip);
+    const limitPlaceholder = `$${predicate.parameters.length + 1}`;
+    const offsetPlaceholder = `$${predicate.parameters.length + 2}`;
 
     return this.db
       .prepare(
@@ -508,32 +659,157 @@ export class PostgresScanRepository {
           'sizeComplete', a.size_complete, 'error', a.error, 'attemptedAt', a.attempted_at))::text
           FROM http_attempts a WHERE a.target_id = t.id), '[]') AS attempts_raw
       FROM targets t LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
-      JOIN scans s ON s.id = t.scan_id WHERE t.scan_id = $1 AND s.tenant_id = $2
+      JOIN scans s ON s.id = t.scan_id WHERE ${predicate.where}
       ORDER BY t.priority DESC, t.host ASC
-      LIMIT $3 OFFSET $4
+      LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}
     `,
       )
-      .all(scanId, tenantId, limit, offset);
+      .all(...predicate.parameters, limit, offset);
+  }
+
+  async countTargetsByScanId(
+    scanId: number,
+    tenantId: number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+    ip?: string,
+  ): Promise<number> {
+    const predicate = buildScanTargetPredicate(scanId, tenantId, filters, ip);
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(*)::INTEGER AS count
+         FROM targets t
+         JOIN scans s ON s.id = t.scan_id
+         LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
+         WHERE ${predicate.where}`,
+      )
+      .get<{ count: number }>(...predicate.parameters);
+    return row?.count ?? 0;
+  }
+
+  async getScanFilterOptions(
+    scanId: number,
+    tenantId: number,
+  ): Promise<{ httpStatus: number[]; Ports: number[]; ASN: string[]; webTechStack: string[] }> {
+    const row = await this.db
+      .prepare(
+        `SELECT
+          ARRAY(SELECT DISTINCT COALESCE(t.status_code, 0)::INTEGER
+            FROM targets t WHERE t.scan_id = s.id ORDER BY 1) AS "httpStatus",
+          ARRAY(SELECT DISTINCT p.port::INTEGER
+            FROM ports p JOIN targets t ON t.id = p.target_id
+            WHERE t.scan_id = s.id ORDER BY 1) AS "Ports",
+          ARRAY(SELECT DISTINCT i.asn
+            FROM infrastructure i
+            WHERE i.scan_id = s.id AND NULLIF(BTRIM(i.asn), '') IS NOT NULL
+            ORDER BY i.asn) AS "ASN",
+          ARRAY(SELECT DISTINCT tech.value FROM (
+            SELECT NULLIF(BTRIM(t.webserver), '') AS value
+            FROM targets t
+            WHERE t.scan_id = s.id AND NULLIF(BTRIM(t.webserver), '') IS NOT NULL
+              AND LOWER(BTRIM(t.webserver)) <> 'desconocido'
+            UNION
+            SELECT NULLIF(BTRIM(CONCAT_WS(' ', h.name, h.version)), '') AS value
+            FROM http_stack h JOIN targets t ON t.id = h.target_id
+            WHERE t.scan_id = s.id
+          ) tech WHERE tech.value IS NOT NULL ORDER BY tech.value) AS "webTechStack"
+         FROM scans s WHERE s.id = $1 AND s.tenant_id = $2`,
+      )
+      .get<{ httpStatus: number[]; Ports: number[]; ASN: string[]; webTechStack: string[] }>(
+        scanId,
+        tenantId,
+      );
+
+    return {
+      httpStatus: row?.httpStatus ?? [],
+      Ports: row?.Ports ?? [],
+      ASN: row?.ASN ?? [],
+      webTechStack: row?.webTechStack ?? [],
+    };
+  }
+
+  async findIpGroupsByScanId(
+    scanId: number,
+    tenantId: number,
+    page: number,
+    limit: number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+  ): Promise<Array<{ ip: string; subdomainCount: number; asn: string | null }>> {
+    const predicate = buildScanTargetPredicate(scanId, tenantId, filters);
+    const parameters = [...predicate.parameters, limit, (page - 1) * limit];
+    const limitPlaceholder = `$${predicate.parameters.length + 1}`;
+    const offsetPlaceholder = `$${predicate.parameters.length + 2}`;
+
+    return this.db
+      .prepare(
+        `SELECT t.ip, COUNT(DISTINCT t.host)::INTEGER AS "subdomainCount", MAX(i.asn) AS asn
+         FROM targets t
+         JOIN scans s ON s.id = t.scan_id
+         LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
+         WHERE ${predicate.where} AND t.ip IS NOT NULL AND t.ip <> '' AND t.ip <> '0.0.0.0'
+         GROUP BY t.ip
+         ORDER BY "subdomainCount" DESC, t.ip ASC
+         LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`,
+      )
+      .all<{ ip: string; subdomainCount: number; asn: string | null }>(...parameters);
+  }
+
+  async countIpGroupsByScanId(
+    scanId: number,
+    tenantId: number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+  ): Promise<number> {
+    const predicate = buildScanTargetPredicate(scanId, tenantId, filters);
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(*)::INTEGER AS count FROM (
+           SELECT t.ip
+           FROM targets t
+           JOIN scans s ON s.id = t.scan_id
+           LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
+           WHERE ${predicate.where} AND t.ip IS NOT NULL AND t.ip <> '' AND t.ip <> '0.0.0.0'
+           GROUP BY t.ip
+         ) ip_groups`,
+      )
+      .get<{ count: number }>(...predicate.parameters);
+    return row?.count ?? 0;
   }
 
   async countAssetsInPreviousScan(
     target: string,
     currentScanId: number,
-    tenantId: number,
+    scanTenantId: number,
+    actorTenantId: number,
+    userId: number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
   ): Promise<number> {
     const previous = await this.db
       .prepare(
         `
-      SELECT id FROM scans WHERE target_root = $1 AND id < $2 AND tenant_id = $3
-      ORDER BY created_at DESC LIMIT 1
+      SELECT s.id, s.tenant_id AS "scanTenantId"
+      FROM scans s
+      WHERE s.target_root = $1 AND s.id < $2
+        AND (
+          (s.tenant_id = $3 AND s.user_id = $5)
+          OR EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $4
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $5
+              AND membership.granted_role = 'internal_owner'
+          )
+        )
+      ORDER BY s.created_at DESC, s.id DESC LIMIT 1
     `,
       )
-      .get<{ id: number }>(target, currentScanId, tenantId);
+      .get<{ id: number; scanTenantId: number }>(
+        target,
+        currentScanId,
+        scanTenantId,
+        actorTenantId,
+        userId,
+      );
     if (!previous) return 0;
-    const count = await this.db
-      .prepare("SELECT COUNT(*)::INTEGER AS count FROM targets WHERE scan_id = $1")
-      .get<{ count: number }>(previous.id);
-    return count?.count ?? 0;
+    return this.countTargetsByScanId(previous.id, previous.scanTenantId, filters);
   }
 
   async getUnenrichedUniqueIps(scanId: number): Promise<string[]> {
@@ -642,6 +918,7 @@ export class PostgresScanRepository {
 
   async getRecentScansHistory(
     tenantId: number,
+    userId: number,
     targetRoot: string,
     limit = 5,
   ): Promise<
@@ -661,18 +938,33 @@ export class PostgresScanRepository {
         COUNT(CASE WHEN sc.change_type = 2 THEN 1 END)::INTEGER AS removed,
         COUNT(CASE WHEN sc.change_type = 3 THEN 1 END)::INTEGER AS mutated
       FROM scans s LEFT JOIN scan_changes sc ON s.id = sc.scan_id
-      WHERE s.tenant_id = $1 AND s.target_root = $2
-      GROUP BY s.id, s.created_at ORDER BY s.created_at DESC LIMIT $3
+      WHERE s.target_root = $1 AND s.status = 'completed'
+        AND (
+          (s.tenant_id = $2 AND s.user_id = $3)
+          OR EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $2
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $3
+              AND membership.granted_role = 'internal_owner'
+          )
+        )
+      GROUP BY s.id, s.created_at ORDER BY s.created_at DESC LIMIT $4
     `,
       )
-      .all(tenantId, targetRoot, limit);
+      .all(targetRoot, tenantId, userId, limit);
   }
 
-  async getTargetBaseInfo(targetId: number, tenantId: number): Promise<TargetBaseInfo | null> {
+  async getTargetBaseInfo(
+    targetId: number,
+    actorTenantId: number,
+    userId: number,
+  ): Promise<TargetBaseInfo | null> {
     const row = await this.db
       .prepare(
         `
-      SELECT t.id, t.host, t.ip, COALESCE(t.title, '') AS title, t.whois_raw AS "whoisRaw",
+      SELECT t.id, s.tenant_id AS "scanTenantId", t.host, t.ip,
+        COALESCE(t.title, '') AS title, t.whois_raw AS "whoisRaw",
         COALESCE(t.status_code, 0) AS "statusCode", COALESCE(t.webserver, 'Desconocido') AS webserver,
         COALESCE(t.app_status, 0) AS "appStatus", COALESCE(t.priority, 0) AS priority,
         COALESCE(t.cdn, 0) AS cdn, COALESCE(t.root_domain, '') AS "rootDomain",
@@ -680,10 +972,19 @@ export class PostgresScanRepository {
         COALESCE(t.analysis_phase, 0) AS "analysisPhase", COALESCE(t.analysis_state, 'partial') AS "analysisState",
         COALESCE(t.analysis_confidence, 'low') AS "analysisConfidence", t.evidence_json AS "evidenceJson"
       FROM targets t JOIN scans s ON t.scan_id = s.id
-      WHERE t.id = $1 AND s.tenant_id = $2 LIMIT 1
+      WHERE t.id = $1 AND (
+        (s.tenant_id = $2 AND s.user_id = $3)
+        OR EXISTS (
+          SELECT 1 FROM tenant_organizations membership
+          WHERE membership.tenant_id = $2
+            AND membership.organization_id = s.organization_id
+            AND membership.user_id = $3
+            AND membership.granted_role = 'internal_owner'
+        )
+      ) LIMIT 1
     `,
       )
-      .get<TargetBaseRow>(targetId, tenantId);
+      .get<TargetBaseRow>(targetId, actorTenantId, userId);
     if (!row) return null;
     return {
       ...row,
@@ -790,7 +1091,9 @@ export class PostgresScanRepository {
 
   async getRecentChangesByHost(
     host: string,
-    tenantId: number,
+    scanTenantId: number,
+    actorTenantId: number,
+    userId: number,
     limit = 5,
   ): Promise<
     Array<{
@@ -808,16 +1111,28 @@ export class PostgresScanRepository {
         sc.old_value AS "oldValue", sc.new_value AS "newValue", sc.created_at AS "createdAt"
       FROM scan_changes sc JOIN scans s ON sc.scan_id = s.id
       WHERE sc.host = $1 AND s.tenant_id = $2
-      ORDER BY sc.created_at DESC LIMIT $3
+        AND (
+          s.user_id = $4
+          OR EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $3
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $4
+              AND membership.granted_role = 'internal_owner'
+          )
+        )
+      ORDER BY sc.created_at DESC LIMIT $5
     `,
       )
-      .all(host, tenantId, limit);
+      .all(host, scanTenantId, actorTenantId, userId, limit);
   }
 
   async getRelatedHostsByIp(
     ip: string,
     currentTargetId: number,
-    tenantId: number,
+    scanTenantId: number,
+    actorTenantId: number,
+    userId: number,
     limit = 10,
   ): Promise<Array<{ host: string }>> {
     return this.db
@@ -825,10 +1140,20 @@ export class PostgresScanRepository {
         `
       SELECT t.host FROM targets t JOIN scans s ON t.scan_id = s.id
       WHERE t.ip = $1 AND t.id != $2 AND s.tenant_id = $3
-      GROUP BY t.host LIMIT $4
+        AND (
+          s.user_id = $5
+          OR EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $4
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $5
+              AND membership.granted_role = 'internal_owner'
+          )
+        )
+      GROUP BY t.host LIMIT $6
     `,
       )
-      .all(ip, currentTargetId, tenantId, limit);
+      .all(ip, currentTargetId, scanTenantId, actorTenantId, userId, limit);
   }
 
   async createScan(tenantId: number, organizationId: number, targetRoot: string): Promise<number> {

@@ -169,7 +169,23 @@ export interface SavedAnalyzedTarget
   http_stack_raw: string;
   open_ports_raw: string;
   createdAt: string;
-  updatedAt: string;
+  totalHosts: number;
+  previousAssetsCount?: number;
+  filters: {
+    httpStatus: number[];
+    Ports: number[];
+    ASN: string[];
+    webTechStack: string[];
+  };
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasNext: boolean;
+    hasPrevious: boolean;
+  };
+  hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
 }
 
 // ==========================================

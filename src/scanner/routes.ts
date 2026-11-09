@@ -34,8 +34,26 @@ export function createScannerRouter(): Router {
   );
 
   router.get(
+    "/api/scans/my-organizations",
+    async (req, context): Promise<Response> => scanController.getMyOrganizations(req, context!),
+    true,
+  );
+
+  router.get(
     "/api/scan/host",
     async (req, context): Promise<Response> => scanController.getHostDetailById(req, context!),
+    true,
+  );
+
+  router.get(
+    "/api/scan/ips",
+    async (req, context): Promise<Response> => scanController.getScanIpGroups(req, context!),
+    true,
+  );
+
+  router.get(
+    "/api/scan/ip/hosts",
+    async (req, context): Promise<Response> => scanController.getScanIpHosts(req, context!),
     true,
   );
 

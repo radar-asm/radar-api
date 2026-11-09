@@ -6,20 +6,38 @@ import { ERROR } from "../../helpers/errorHelper";
 
 export class DeltaController {
   constructor(private deltaService: DeltaEngineService) {}
-  getCustomDelta = async (req: Request, _context?: AuthContext): Promise<Response> => {
+  getCustomDelta = async (req: Request, context?: AuthContext): Promise<Response> => {
     try {
+      if (!context?.tenantId || !context.userId) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       const body: unknown = await req.json();
 
       const validationError = validateDeltaPayload(body);
       if (!validationError) {
         return new Response(ERROR.BAD_REQUEST, { status: 400 });
       }
+      const currentScanId = Number(body.currentScanId);
+      if (!Number.isSafeInteger(currentScanId) || currentScanId <= 0) {
+        return new Response(ERROR.BAD_REQUEST, { status: 400 });
+      }
 
       const deltaResults = await this.deltaService.getFilteredChanges(
-        body.currentScanId,
+        currentScanId,
         body?.previousScanId,
         body?.filters,
+        context.tenantId,
+        context.userId,
       );
+      if (deltaResults === null) {
+        return new Response(JSON.stringify({ error: "Scan not found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
 
       return new Response(
         JSON.stringify({
@@ -85,7 +103,11 @@ export class DeltaController {
         });
       }
 
-      const historic = await this.deltaService.getLastsChanges(tenantId, normalizedDomain);
+      const historic = await this.deltaService.getLastsChanges(
+        tenantId,
+        context.userId,
+        normalizedDomain,
+      );
 
       return new Response(JSON.stringify({ success: true, data: historic }), {
         status: 200,

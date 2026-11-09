@@ -1,0 +1,250 @@
+import { describe, expect, test } from "bun:test";
+import { PostgresScanRepository } from "../../src/scanner/repository";
+import { DeltaEngineService } from "../../src/delta/deltaService";
+import { ScanService } from "../../src/scanner/service";
+import { ScanReportPdfService } from "../../src/scanner/domain/services/scanReportPdfService";
+import type { PostgresDatabase } from "../../infra/postgres";
+
+describe("scan access and auditor organization history", (): void => {
+  test("lists at most five latest completed scans, one per organization and user tenant", async (): Promise<void> => {
+    let capturedQuery = "";
+    let capturedParameters: unknown[] = [];
+    const expected = [
+      {
+        organizationId: 12,
+        organizationName: "Example Org",
+        targetRoot: "example.com",
+        scanId: 81,
+        createdAt: "2026-11-05T10:00:00.000Z",
+      },
+    ];
+    const database = {
+      prepare: (
+        query: string,
+      ): { all: (...parameters: unknown[]) => Promise<typeof expected> } => ({
+        all: async (...parameters: unknown[]): Promise<typeof expected> => {
+          capturedQuery = query;
+          capturedParameters = parameters;
+          return expected;
+        },
+      }),
+    } as unknown as PostgresDatabase;
+    const repository = new PostgresScanRepository(database);
+
+    const result = await repository.getLatestCompletedOrganizationsForUser(7, 42);
+
+    expect(capturedQuery).toContain("s.tenant_id = $1 AND s.user_id = $2");
+    expect(capturedQuery).toContain("s.status = 'completed'");
+    expect(capturedQuery).toContain("PARTITION BY s.organization_id");
+    expect(capturedQuery).toContain("WHERE scan_rank = 1");
+    expect(capturedQuery).toContain("LIMIT 5");
+    expect(capturedParameters).toEqual([7, 42]);
+    expect(result).toEqual(expected);
+  });
+
+  test("resolves a scan tenant only for its creator or an internal owner", async (): Promise<void> => {
+    let capturedQuery = "";
+    let capturedParameters: unknown[] = [];
+    const database = {
+      prepare: (
+        query: string,
+      ): { get: (...parameters: unknown[]) => Promise<{ scanTenantId: number }> } => ({
+        get: async (...parameters: unknown[]): Promise<{ scanTenantId: number }> => {
+          capturedQuery = query;
+          capturedParameters = parameters;
+          return { scanTenantId: 9 };
+        },
+      }),
+    } as unknown as PostgresDatabase;
+    const repository = new PostgresScanRepository(database);
+
+    const scanTenantId = await repository.getAccessibleScanTenantId(81, 7, 42);
+
+    expect(capturedQuery).toContain("s.tenant_id = $2 AND s.user_id = $3");
+    expect(capturedQuery).toContain("membership.tenant_id = $2");
+    expect(capturedQuery).toContain("membership.granted_role = 'internal_owner'");
+    expect(capturedParameters).toEqual([81, 7, 42]);
+    expect(scanTenantId).toBe(9);
+  });
+
+  test("scopes domain history to scans by the actor or organizations they own", async (): Promise<void> => {
+    let capturedQuery = "";
+    let capturedParameters: unknown[] = [];
+    const expected: [] = [];
+    const database = {
+      prepare: (query: string): { all: (...parameters: unknown[]) => Promise<[]> } => ({
+        all: async (...parameters: unknown[]): Promise<[]> => {
+          capturedQuery = query;
+          capturedParameters = parameters;
+          return expected;
+        },
+      }),
+    } as unknown as PostgresDatabase;
+    const repository = new PostgresScanRepository(database);
+
+    await repository.getRecentScansHistory(7, 42, "example.com");
+
+    expect(capturedQuery).toContain("s.target_root = $1");
+    expect(capturedQuery).toContain("s.status = 'completed'");
+    expect(capturedQuery).toContain("s.tenant_id = $2 AND s.user_id = $3");
+    expect(capturedQuery).toContain("membership.granted_role = 'internal_owner'");
+    expect(capturedQuery).toContain("LIMIT $4");
+    expect(capturedParameters).toEqual(["example.com", 7, 42, 5]);
+  });
+
+  test("does not query delta changes when the actor cannot access the scan", async (): Promise<void> => {
+    let changesWereRead = false;
+    const scanRepository = {
+      getAccessibleScanTenantId: async (): Promise<null> => null,
+    } as unknown as PostgresScanRepository;
+    const deltaRepository = {
+      getFilteredChanges: async (): Promise<[]> => {
+        changesWereRead = true;
+        return [];
+      },
+    } as never;
+    const service = new DeltaEngineService(scanRepository, deltaRepository);
+
+    const result = await service.getFilteredChanges(81, undefined, undefined, 7, 42);
+
+    expect(result).toBeNull();
+    expect(changesWereRead).toBe(false);
+  });
+
+  test("allows custom delta after the shared scan access check succeeds", async (): Promise<void> => {
+    const expected = [
+      {
+        host: "app.example.com",
+        changeType: 1,
+        field: null,
+        oldValue: null,
+        newValue: null,
+        createdAt: "2026-11-05T10:00:00.000Z",
+      },
+    ];
+    const scanRepository = {
+      getAccessibleScanTenantId: async (): Promise<number> => 9,
+    } as unknown as PostgresScanRepository;
+    const deltaRepository = {
+      getFilteredChanges: async (): Promise<typeof expected> => expected,
+    } as never;
+    const service = new DeltaEngineService(scanRepository, deltaRepository);
+
+    const result = await service.getFilteredChanges(81, undefined, undefined, 7, 42);
+
+    expect(result).toEqual(expected);
+  });
+
+  test("allows PDF export to the scan creator but denies an unrelated user", async (): Promise<void> => {
+    const report = {
+      scan: {
+        id: 81,
+        targetRoot: "example.com",
+        tenantType: "mssp_auditor",
+        internalOwnerAccess: 0,
+      },
+    } as never;
+    const scanRepository = {
+      getAccessibleScanTenantId: async (
+        _scanId: number,
+        actorTenantId: number,
+        userId: number,
+      ): Promise<number | null> => (actorTenantId === 7 && userId === 42 ? 7 : null),
+      getScanReportData: async (): Promise<typeof report> => report,
+    } as unknown as PostgresScanRepository;
+    const pdfService = {
+      generate: async (): Promise<Uint8Array> => new Uint8Array([37, 80, 68, 70]),
+    } as unknown as ScanReportPdfService;
+    const service = new ScanService(
+      scanRepository,
+      {} as never,
+      pdfService,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const creatorResult = await service.generateScanReport(81, 7, 42, "mssp_auditor");
+    const unrelatedResult = await service.generateScanReport(81, 7, 99, "mssp_auditor");
+
+    expect(creatorResult.kind).toBe("ok");
+    expect(unrelatedResult.kind).toBe("forbidden");
+  });
+
+  test("allows a company scan creator even when they are not the organization owner", async (): Promise<void> => {
+    const report = {
+      scan: {
+        id: 82,
+        targetRoot: "example.com",
+        tenantType: "company_internal",
+        internalOwnerAccess: 0,
+      },
+    } as never;
+    const scanRepository = {
+      getAccessibleScanTenantId: async (
+        _scanId: number,
+        actorTenantId: number,
+        userId: number,
+      ): Promise<number | null> => (actorTenantId === 7 && userId === 42 ? 7 : null),
+      getScanReportData: async (): Promise<typeof report> => report,
+    } as unknown as PostgresScanRepository;
+    const pdfService = {
+      generate: async (): Promise<Uint8Array> => new Uint8Array([37, 80, 68, 70]),
+    } as unknown as ScanReportPdfService;
+    const service = new ScanService(
+      scanRepository,
+      {} as never,
+      pdfService,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const result = await service.generateScanReport(82, 7, 42, "company_internal");
+
+    expect(result.kind).toBe("ok");
+  });
+
+  test("allows an internal owner to export an auditor scan in their organization", async (): Promise<void> => {
+    let reportTenantId: number | undefined;
+    let actorTenantId: number | undefined;
+    const report = {
+      scan: {
+        id: 81,
+        targetRoot: "example.com",
+        tenantType: "mssp_auditor",
+        internalOwnerAccess: 1,
+      },
+    } as never;
+    const scanRepository = {
+      getAccessibleScanTenantId: async (): Promise<number | null> => 7,
+      getScanReportData: async (
+        _scanId: number,
+        scanTenant: number,
+        _userId: number,
+        actorTenant: number,
+      ): Promise<typeof report> => {
+        reportTenantId = scanTenant;
+        actorTenantId = actorTenant;
+        return report;
+      },
+    } as unknown as PostgresScanRepository;
+    const pdfService = {
+      generate: async (): Promise<Uint8Array> => new Uint8Array([37, 80, 68, 70]),
+    } as unknown as ScanReportPdfService;
+    const service = new ScanService(
+      scanRepository,
+      {} as never,
+      pdfService,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const result = await service.generateScanReport(81, 2, 5, "company_internal");
+
+    expect(result.kind).toBe("ok");
+    expect(reportTenantId).toBe(7);
+    expect(actorTenantId).toBe(2);
+  });
+});

@@ -104,7 +104,9 @@ export class DeltaEngineService {
   async getFilteredChanges(
     currentId: number,
     _previousId: number | undefined,
-    filters?: DeltaFilters,
+    filters: DeltaFilters | undefined,
+    tenantId: number,
+    userId: number,
   ): Promise<
     Array<{
       host: string;
@@ -113,12 +115,19 @@ export class DeltaEngineService {
       oldValue: string | null;
       newValue: string | null;
       createdAt: string;
-    }>
+    }> | null
   > {
+    const scanTenantId = await this.scanRepository.getAccessibleScanTenantId(
+      currentId,
+      tenantId,
+      userId,
+    );
+    if (scanTenantId === null) return null;
     return this.deltaRepository.getFilteredChanges(currentId, filters);
   }
   async getLastsChanges(
     tenantId: number,
+    userId: number,
     targetRoot: string,
   ): Promise<
     Array<{
@@ -129,7 +138,7 @@ export class DeltaEngineService {
       mutated: number;
     }>
   > {
-    const res = await this.scanRepository.getRecentScansHistory(tenantId, targetRoot);
+    const res = await this.scanRepository.getRecentScansHistory(tenantId, userId, targetRoot);
     return res;
   }
   async getDeltaGlobalAnalytics(): Promise<GlobalAnalyticsDTO> {

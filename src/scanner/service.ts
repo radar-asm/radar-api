@@ -24,6 +24,7 @@ import { Errors } from "../../helpers/errorHelper";
 import type { EventEmitter } from "nodemailer/lib/xoauth2";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import type { DeltaEngineService } from "../delta/deltaService";
+import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
 
 export class ScanService {
   constructor(
@@ -34,6 +35,29 @@ export class ScanService {
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
   ) {}
+
+  async getAccessibleScanTenantId(
+    scanId: number,
+    actorTenantId: number,
+    userId: number,
+  ): Promise<number | null> {
+    return this.scanRepository.getAccessibleScanTenantId(scanId, actorTenantId, userId);
+  }
+
+  async getMyLatestCompletedOrganizations(
+    tenantId: number,
+    userId: number,
+  ): Promise<
+    Array<{
+      organizationId: number;
+      organizationName: string | null;
+      targetRoot: string;
+      scanId: number;
+      createdAt: string;
+    }>
+  > {
+    return this.scanRepository.getLatestCompletedOrganizationsForUser(tenantId, userId);
+  }
 
   async saveWebhookTarget(
     scanId: number | bigint,
@@ -61,22 +85,26 @@ export class ScanService {
     scanId: number,
     tenantId: number,
     userId: number,
-    actorTenantType: string,
+    _actorTenantType: string,
   ): Promise<
     | { kind: "ok"; pdf: Uint8Array; filename: string }
     | { kind: "not_found" }
     | { kind: "forbidden" }
   > {
-    const report = await this.scanRepository.getScanReportData(scanId, tenantId, userId);
-    if (!report) return { kind: "not_found" };
+    const scanTenantId = await this.scanRepository.getAccessibleScanTenantId(
+      scanId,
+      tenantId,
+      userId,
+    );
+    if (scanTenantId === null) return { kind: "forbidden" };
 
-    const isMsspAuditor =
-      actorTenantType === "mssp_auditor" && report.scan.tenantType === "mssp_auditor";
-    const isInternalOwner =
-      actorTenantType === "company_internal" &&
-      report.scan.tenantType === "company_internal" &&
-      report.scan.internalOwnerAccess === 1;
-    if (!isMsspAuditor && !isInternalOwner) return { kind: "forbidden" };
+    const report = await this.scanRepository.getScanReportData(
+      scanId,
+      scanTenantId,
+      userId,
+      tenantId,
+    );
+    if (!report) return { kind: "not_found" };
 
     const pdf = await this.scanReportPdfService.generate(report);
     const safeRoot = report.scan.targetRoot
@@ -88,23 +116,38 @@ export class ScanService {
   async getLatestScanDashboard(
     target: string | null,
     tenantId: number,
-    page = 1,
-    limit = 50,
+    userId: number,
+    page:number,
+    limit:number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
   ): Promise<RadarReport | null> {
-    const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId);
+    const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId, userId);
     if (!lastScan) return null;
 
     const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(
       lastScan.scanId,
-      tenantId,
+      lastScan.scanTenantId,
       page,
       limit,
+      filters,
+    );
+    const totalHosts = await this.scanRepository.countTargetsByScanId(
+      lastScan.scanId,
+      lastScan.scanTenantId,
+      filters,
     );
 
     const previousAssetsCount = await this.scanRepository.countAssetsInPreviousScan(
       lastScan.targetRoot,
       lastScan.scanId,
+      lastScan.scanTenantId,
       tenantId,
+      userId,
+      filters,
+    );
+    const filterOptions = await this.scanRepository.getScanFilterOptions(
+      lastScan.scanId,
+      lastScan.scanTenantId,
     );
 
     const hosts = rawTargets.map(
@@ -205,7 +248,16 @@ export class ScanService {
       scanId: lastScan.scanId,
       createdAt: lastScan.createdAt,
       previousAssetsCount,
-      totalHosts: hosts.length, // poner el total real de la tabla
+      totalHosts,
+      filters: filterOptions,
+      pagination: {
+        page,
+        limit,
+        total: totalHosts,
+        totalPages: Math.ceil(totalHosts / limit),
+        hasNext: page < Math.ceil(totalHosts / limit),
+        hasPrevious: page > 1,
+      },
       hosts,
     };
   }
@@ -364,8 +416,68 @@ export class ScanService {
     await this.scanRepository.finalizeScan(scanId, updates);
   }
 
-  async getHostDetailById(targetId: number, tenantId: number): Promise<HostDetailResponse | null> {
-    const rawTarget = await this.scanRepository.getTargetBaseInfo(targetId, tenantId);
+  async getHostDetailById(
+    targetId: number,
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    target: {
+      id: number;
+      host: string;
+      ip: string;
+      title: string;
+      statusCode: number;
+      webserver: string;
+      appStatus: number;
+      priority: number;
+      cdn: number;
+      analysis_phase: AnalysisPhase;
+      analysis_state: AnalysisState;
+      analysis_confidence: AnalysisConfidence;
+      evidence?: AnalysisEvidence;
+      whois_raw: string | null;
+      rootDomain: string;
+      hsts: boolean;
+      csp: boolean;
+      xfo: boolean;
+      nosniff: boolean;
+    };
+    ports: OpenPort[];
+    httpStack: { name: string; version: string | null }[];
+    infra: {
+      asn: string;
+      asnOwner: string;
+      org: string;
+      country: string;
+      asname: string;
+      region: string;
+      hosting: boolean;
+      isCloud: boolean;
+      isProxy: boolean;
+      reverse: string;
+      lastUpdated: string;
+      scope: "ip";
+    } | null;
+    whois: {
+      registrar: string;
+      creationDate: string;
+      expirationDate: string;
+      nameServers: string[];
+      emails: string[];
+      raw: string;
+    } | null;
+    whois_raw: string | null;
+    recentChanges: {
+      changeType: number;
+      fieldChanged: string | null;
+      oldValue: string | null;
+      newValue: string | null;
+      createdAt: string;
+    }[];
+    sharedInfra: { host: string; relation: "same_ip"; dataSource: "ip_proximity" }[];
+    proximityNotice: string;
+  } | null> {
+    const rawTarget = await this.scanRepository.getTargetBaseInfo(targetId, tenantId, userId);
     console.log(rawTarget);
     if (!rawTarget) return null;
 
@@ -377,16 +489,23 @@ export class ScanService {
       analysisConfidence,
       evidenceJson,
       whoisRaw,
+      scanTenantId,
       ...targetBase
     } = rawTarget;
 
     const [ports, httpStack, infra, whois, recentChanges, sharedInfra] = await Promise.all([
       this.scanRepository.getPortsByTarget(targetId),
       this.scanRepository.getHttpStackByTarget(targetId),
-      this.scanRepository.getInfraByIp(rawTarget.ip, tenantId),
-      this.scanRepository.getWhoisByRootDomain(rootDomain, tenantId),
-      this.scanRepository.getRecentChangesByHost(rawTarget.host, tenantId),
-      this.scanRepository.getRelatedHostsByIp(rawTarget.ip, targetId, tenantId),
+      this.scanRepository.getInfraByIp(rawTarget.ip, scanTenantId),
+      this.scanRepository.getWhoisByRootDomain(rootDomain, scanTenantId),
+      this.scanRepository.getRecentChangesByHost(rawTarget.host, scanTenantId, tenantId, userId),
+      this.scanRepository.getRelatedHostsByIp(
+        rawTarget.ip,
+        targetId,
+        scanTenantId,
+        tenantId,
+        userId,
+      ),
     ]);
 
     return {
@@ -432,15 +551,26 @@ export class ScanService {
   async getScanHostsForDelta(
     scanId: number,
     tenantId: number,
-    page = 1,
-    limit = 50,
+    page: number,
+    limit: number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+    ip?: string,
   ): Promise<RadarReport> {
     const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(
       scanId,
       tenantId,
       page,
       limit,
+      filters,
+      ip,
     );
+    const totalHosts = await this.scanRepository.countTargetsByScanId(
+      scanId,
+      tenantId,
+      filters,
+      ip,
+    );
+    const filterOptions = await this.scanRepository.getScanFilterOptions(scanId, tenantId);
 
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
@@ -517,10 +647,69 @@ export class ScanService {
     return {
       scanId,
       createdAt: new Date().toISOString(),
-      totalHosts: hosts.length,
+      totalHosts,
+      filters: filterOptions,
+      pagination: {
+        page,
+        limit,
+        total: totalHosts,
+        totalPages: Math.ceil(totalHosts / limit),
+        hasNext: page < Math.ceil(totalHosts / limit),
+        hasPrevious: page > 1,
+      },
       hosts,
     };
   }
+
+  async getScanIpGroups(
+    scanId: number,
+    tenantId: number,
+    page: number,
+    limit: number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+  ): Promise<{
+    scanId: number;
+    ips: Array<{ ip: string; subdomainCount: number; asn: string | null }>;
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    const [ips, total] = await Promise.all([
+      this.scanRepository.findIpGroupsByScanId(scanId, tenantId, page, limit, filters),
+      this.scanRepository.countIpGroupsByScanId(scanId, tenantId, filters),
+    ]);
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      scanId,
+      ips,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+        hasNext: page < totalPages,
+        hasPrevious: page > 1,
+      },
+    };
+  }
+
+  async getScanHostsByIp(
+    scanId: number,
+    ip: string,
+    tenantId: number,
+    page: number,
+    limit: number,
+    filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+  ): Promise<RadarReport> {
+    return this.getScanHostsForDelta(scanId, tenantId, page, limit, filters, ip);
+  }
+
   async startScan(
     tenantId: number,
     target: string,
@@ -569,7 +758,7 @@ export class ScanService {
     const scanId = await this.scanRepository.createScanWithOptionalUser(
       tenantId,
       targetOrgId,
-      target,
+      normalizedDomain,
       userId,
     );
     // el worker cloud va a invocar al handleWebhook atravez de el endpoint /api/webhook

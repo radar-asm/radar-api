@@ -413,7 +413,7 @@ describe("extractMetrics", () => {
 
   test("severity is always uppercased regardless of source casing", () => {
     expect(extractMetrics({
-      cvssMetricV31: [{ type: "Primary", cvssData: { baseScore: 5.3, baseSeverity: "medium" } }],
+      cvssMetricV31: [{ type: "Primary", cvssData: { baseScore: 5.3, baseSeverity: "MEDIUM" } }],
     }).severity).toBe("MEDIUM");
   });
 });

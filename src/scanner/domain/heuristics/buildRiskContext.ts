@@ -1,4 +1,4 @@
-import type { VulnerabilityRecord } from '../../../../helpers/cveService';
+import type { VulnerabilityRecord } from "../../../../helpers/cveService";
 import type {
   AnalysisConfidence,
   AnalysisEvidence,
@@ -6,7 +6,6 @@ import type {
   AnalysisState,
   AnalyzedTarget,
   OpenPort,
-  SearchSploitResult,
   Technology,
 } from "../../../types";
 

@@ -16,7 +16,6 @@ import type {
   AnalysisState,
   AuthContext,
   RadarWebhookRequest,
-  HostDetailResponse,
   AnalysisEvidence,
   WhoisIntel,
   HostDetailInfans,
@@ -28,6 +27,8 @@ import type { EventEmitter } from "nodemailer/lib/xoauth2";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import type { DeltaEngineService } from "../delta/deltaService";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
+import cveService, { cveServiceIterator, type VulnerabilityRecord } from '../../helpers/cveService';
+
 
 export class ScanService {
   constructor(
@@ -37,7 +38,7 @@ export class ScanService {
     private organizationService: OrganizationService,
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
-  ) {}
+  ) { }
 
   async getAccessibleScanTenantId(
     scanId: number,
@@ -211,35 +212,35 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                    (a: {
-                      method: string;
-                      requestHeader: string;
-                      statusCode: number;
-                      sizeBytes: number;
-                      attemptedAt: Date;
-                    }): {
-                      method: string;
-                      header: string | null;
-                      status: number;
-                      size: number;
-                      timestamp: Date;
-                    } => ({
-                      method: a.method || "GET",
-                      header: a.requestHeader || null,
-                      status: a.statusCode ?? realStatusCode,
-                      size: a.sizeBytes || 0,
-                      timestamp: a.attemptedAt || new Date().toISOString(),
-                    }),
-                  )
+                  (a: {
+                    method: string;
+                    requestHeader: string;
+                    statusCode: number;
+                    sizeBytes: number;
+                    attemptedAt: Date;
+                  }): {
+                    method: string;
+                    header: string | null;
+                    status: number;
+                    size: number;
+                    timestamp: Date;
+                  } => ({
+                    method: a.method || "GET",
+                    header: a.requestHeader || null,
+                    status: a.statusCode ?? realStatusCode,
+                    size: a.sizeBytes || 0,
+                    timestamp: a.attemptedAt || new Date().toISOString(),
+                  }),
+                )
                 : [
-                    {
-                      method: "GET",
-                      header: null,
-                      status: realStatusCode,
-                      size: 0,
-                      timestamp: new Date().toISOString(),
-                    },
-                  ],
+                  {
+                    method: "GET",
+                    header: null,
+                    status: realStatusCode,
+                    size: 0,
+                    timestamp: new Date().toISOString(),
+                  },
+                ],
             error: attemptsData[0]?.error || null,
             headers: {},
           },
@@ -351,7 +352,10 @@ export class ScanService {
   }
 
   async finalizeScan(scanId: number): Promise<void> {
+
     const rows = await this.scanRepository.getTargetsForFinalization(scanId);
+
+    const vulnerabilitiesMap = await cveServiceIterator(rows);
     const updates = rows.map((row): FinalizationTarget => {
       const openPorts = JSON.parse(row.openPortsJson) as OpenPort[];
       const httpStack = JSON.parse(row.httpStackJson) as Technology[];
@@ -387,7 +391,8 @@ export class ScanService {
         },
         http_stack: httpStack,
         open_ports: openPorts,
-        vulnerabilities: [],
+        vulnerabilities:
+          vulnerabilitiesMap.has(row.host) ? vulnerabilitiesMap.get(row.host) : [],
         infra_status: null,
         app_status: row.appStatus,
         whois: {
@@ -604,20 +609,20 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                    (a: {
-                      sizeBytes: number;
-                      attemptedAt: Date;
-                      statusCode: number;
-                      requestHeader: string;
-                      method: string;
-                    }) => ({
-                      method: a.method || "GET",
-                      header: a.requestHeader || null,
-                      status: a.statusCode,
-                      size: a.sizeBytes || 0,
-                      timestamp: a.attemptedAt || new Date().toISOString(),
-                    }),
-                  )
+                  (a: {
+                    sizeBytes: number;
+                    attemptedAt: Date;
+                    statusCode: number;
+                    requestHeader: string;
+                    method: string;
+                  }) => ({
+                    method: a.method || "GET",
+                    header: a.requestHeader || null,
+                    status: a.statusCode,
+                    size: a.sizeBytes || 0,
+                    timestamp: a.attemptedAt || new Date().toISOString(),
+                  }),
+                )
                 : [],
             error: null,
             cookies: null,

@@ -9,6 +9,7 @@ import type {
 } from "../types";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
+import type { VulnerabilityRecord } from "../../helpers/cveService";
 
 function buildScanTargetPredicate(
   scanId: number,
@@ -136,6 +137,7 @@ export type FinalizationTarget = {
   evidenceJson: string | null;
   openPortsJson: string;
   httpStackJson: string;
+  vulnerabilities?: VulnerabilityRecord[];
   infraCloud: boolean | null;
   infraProxy: boolean | null;
 };
@@ -201,7 +203,7 @@ export type ScanReportData = {
 };
 
 export class PostgresScanRepository {
-  constructor(private db: PostgresDatabase) {}
+  constructor(private db: PostgresDatabase) { }
 
   async saveUpdateByWebhook(
     scanId: number | bigint,
@@ -389,7 +391,23 @@ export class PostgresScanRepository {
             .run(targetId, technology.name, technology.version || null);
         }
       }
+      if (target.vulnerabilities && target.vulnerabilities.length > 0) {
+        // Limpiamos las vulnerabilidades anteriores de este target para evitar duplicados en re-análisis
+        await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(targetId);
+
+        for (const vuln of target.vulnerabilities) {
+          await this.db
+            .prepare(
+              `
+            INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
+            VALUES ($1, $2, $3, $4, $5)
+          `,
+            )
+            .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
+        }
+      }
     });
+
     return targetId;
   }
 
@@ -644,6 +662,7 @@ export class PostgresScanRepository {
       analysisState: string;
       analysisConfidence: string;
       evidenceJson: string | null;
+      vulnerabilitiesJson: string;
       open_ports_raw: string;
       http_stack_raw: string;
       attempts_raw: string;
@@ -670,6 +689,16 @@ export class PostgresScanRepository {
           'requestHeader', a.request_header, 'statusCode', a.status_code, 'sizeBytes', a.size_bytes,
           'sizeComplete', a.size_complete, 'error', a.error, 'attemptedAt', a.attempted_at))::text
           FROM http_attempts a WHERE a.target_id = t.id), '[]') AS attempts_raw
+        COALESCE((
+          SELECT json_agg(json_build_object(
+             'cve_id', v.cve_id,
+             'severity', v.severity,
+             'score', v.score,
+             'description', v.description
+              ))::text 
+           FROM vulnerabilities v 
+           WHERE v.target_id = t.id
+        ), '[]') AS "vulnerabilitiesJson"
       FROM targets t LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
       JOIN scans s ON s.id = t.scan_id WHERE ${predicate.where}
       ORDER BY t.priority DESC, t.host ASC
@@ -862,16 +891,7 @@ export class PostgresScanRepository {
       .all<FinalizationTarget>(scanId);
   }
 
-  async finalizeScan(
-    scanId: number,
-    updates: Array<{
-      id: number;
-      infraType: number;
-      priority: number;
-      analysisPhase: number;
-      analysisState: string;
-    }>,
-  ): Promise<void> {
+  async finalizeScan(scanId: number, updates: FinalizationTarget[]): Promise<void> {
     await this.db.transaction(async (): Promise<void> => {
       for (const update of updates) {
         await this.db
@@ -890,6 +910,28 @@ export class PostgresScanRepository {
             update.id,
             scanId,
           );
+        // 2. Limpiamos vulnerabilidades viejas de este target para evitar duplicados
+        await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(update.id);
+
+        // 3. Insertamos las nuevas vulnerabilidades si el target tiene alguna
+        if (update.vulnerabilities && update.vulnerabilities.length > 0) {
+          for (const vuln of update.vulnerabilities) {
+            await this.db
+              .prepare(
+                `
+              INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
+              VALUES ($1, $2, $3, $4, $5)
+            `,
+              )
+              .run(
+                update.id,
+                vuln.cve_id,
+                vuln.severity,
+                vuln.score ?? null,
+                vuln.description || "",
+              );
+          }
+        }
       }
       await this.db.prepare("UPDATE scans SET status = 'completed' WHERE id = $1").run(scanId);
     });

@@ -37,7 +37,7 @@ export class ScanService {
     private organizationService: OrganizationService,
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
-  ) {}
+  ) { }
 
   async getAccessibleScanTenantId(
     scanId: number,
@@ -175,10 +175,12 @@ export class ScanService {
         open_ports_raw: string;
         http_stack_raw: string;
         attempts_raw: string;
+        vulnerabilitiesJson: string;
       }): Partial<FrontendAnalyzedTarget> => {
         const openPorts = row.open_ports_raw ? JSON.parse(row.open_ports_raw) : [];
         const httpStack = row.http_stack_raw ? JSON.parse(row.http_stack_raw) : [];
         const attemptsData = row.attempts_raw ? JSON.parse(row.attempts_raw) : [];
+        const vulnerabilities = row.vulnerabilitiesJson ? JSON.parse(row.vulnerabilitiesJson) : [];
         const realStatusCode = row.statusCode ?? 0;
 
         return {
@@ -188,6 +190,7 @@ export class ScanService {
           host: row.target,
           ip: row.ip,
           asn: row.asn,
+          vulnerabilities: vulnerabilities,
           priority: row.priority,
           analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,
           analysis_state: row.analysisState as AnalysisState,
@@ -211,35 +214,35 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                    (a: {
-                      method: string;
-                      requestHeader: string;
-                      statusCode: number;
-                      sizeBytes: number;
-                      attemptedAt: Date;
-                    }): {
-                      method: string;
-                      header: string | null;
-                      status: number;
-                      size: number;
-                      timestamp: Date;
-                    } => ({
-                      method: a.method || "GET",
-                      header: a.requestHeader || null,
-                      status: a.statusCode ?? realStatusCode,
-                      size: a.sizeBytes || 0,
-                      timestamp: a.attemptedAt || new Date().toISOString(),
-                    }),
-                  )
+                  (a: {
+                    method: string;
+                    requestHeader: string;
+                    statusCode: number;
+                    sizeBytes: number;
+                    attemptedAt: Date;
+                  }): {
+                    method: string;
+                    header: string | null;
+                    status: number;
+                    size: number;
+                    timestamp: Date;
+                  } => ({
+                    method: a.method || "GET",
+                    header: a.requestHeader || null,
+                    status: a.statusCode ?? realStatusCode,
+                    size: a.sizeBytes || 0,
+                    timestamp: a.attemptedAt || new Date().toISOString(),
+                  }),
+                )
                 : [
-                    {
-                      method: "GET",
-                      header: null,
-                      status: realStatusCode,
-                      size: 0,
-                      timestamp: new Date().toISOString(),
-                    },
-                  ],
+                  {
+                    method: "GET",
+                    header: null,
+                    status: realStatusCode,
+                    size: 0,
+                    timestamp: new Date().toISOString(),
+                  },
+                ],
             error: attemptsData[0]?.error || null,
             headers: {},
           },
@@ -415,6 +418,7 @@ export class ScanService {
         priority: calculatePriority(refined),
         analysisPhase: row.analysisPhase,
         analysisState: row.analysisState,
+        vulnerabilities: vulnerabilitiesMap.has(row.host) ? vulnerabilitiesMap.get(row.host) : [],
       } as FinalizationTarget;
     });
 
@@ -557,6 +561,7 @@ export class ScanService {
     );
     const filterOptions = await this.scanRepository.getScanFilterOptions(scanId, tenantId);
 
+
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
     const hosts: Partial<FrontendAnalyzedTarget>[] = rawTargets
@@ -574,7 +579,7 @@ export class ScanService {
             ? JSON.parse(row.http_stack_raw)
             : row.http_stack_raw
           : [];
-
+        const vulnerabilities = row.vulnerabilitiesJson ? JSON.parse(row.vulnerabilitiesJson) : [];
         const attemptsData = row.attempts_raw ? JSON.parse(row.attempts_raw) : [];
 
         return {
@@ -584,6 +589,7 @@ export class ScanService {
           host: row.target as string,
           ip: row.ip as string,
           asn: row.asn,
+          vulnerabilities,
           url: (row.url as string) || (row.target as string),
           priority: row.priority as number,
           analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,
@@ -606,20 +612,20 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                    (a: {
-                      sizeBytes: number;
-                      attemptedAt: Date;
-                      statusCode: number;
-                      requestHeader: string;
-                      method: string;
-                    }) => ({
-                      method: a.method || "GET",
-                      header: a.requestHeader || null,
-                      status: a.statusCode,
-                      size: a.sizeBytes || 0,
-                      timestamp: a.attemptedAt || new Date().toISOString(),
-                    }),
-                  )
+                  (a: {
+                    sizeBytes: number;
+                    attemptedAt: Date;
+                    statusCode: number;
+                    requestHeader: string;
+                    method: string;
+                  }) => ({
+                    method: a.method || "GET",
+                    header: a.requestHeader || null,
+                    status: a.statusCode,
+                    size: a.sizeBytes || 0,
+                    timestamp: a.attemptedAt || new Date().toISOString(),
+                  }),
+                )
                 : [],
             error: null,
             cookies: null,

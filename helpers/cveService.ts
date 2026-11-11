@@ -1,5 +1,8 @@
+import type { FinalizationTarget } from '../src/scanner/repository';
+
 const api = "https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch="
 
+const cveCache = new Map<string, VulnerabilityRecord[]>();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NVD CVE 2.0 API Response Parser
@@ -444,6 +447,9 @@ export function parseWebserverBanner(banner: string | null | undefined): ParsedB
 
   return { vendor, product, version };
 }
+
+
+
 export function shouldQueryCves(webserverBanner: string | null): boolean {
   if (!webserverBanner) return false;
 
@@ -471,6 +477,28 @@ export function shouldQueryCves(webserverBanner: string | null): boolean {
 
   return true;
 }
+
+
+// Función auxiliar para reintentar con delay 
+async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<Response> {
+  for (let i = 0; i < retries; i++) {
+    const res = await fetch(url, { cache: "no-cache" });
+
+    // Si nos tira 429 (Too Many Requests) o un error de servidor (5xx)
+    if (res.status === 429 || res.status >= 500) {
+      console.warn(`[NVD API] Advertencia: Recibido status ${res.status}. Reintento ${i + 1} de ${retries} en ${delay}ms...`);
+      if (i < retries - 1) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        // Duplicamos el delay para el próximo reintento (backoff exponencial casero)
+        delay *= 2;
+        continue;
+      }
+    }
+
+    return res;
+  }
+  throw new Error("[NVD API ERROR] Se agotaron los reintentos por errores de servidor / rate limit.");
+}
 export default async function cveService(webserver: string): Promise<VulnerabilityRecord[]> {
   const shouldQuery = shouldQueryCves(webserver);
   if (!shouldQuery) {
@@ -478,11 +506,15 @@ export default async function cveService(webserver: string): Promise<Vulnerabili
     return [];
   }
 
+  // Ya lo tenemos cacheado en esta corrida? 
+  if (cveCache.has(webserver)) {
+    console.log("[CVE SERVICE] Cache hit para el banner:", webserver);
+    return cveCache.get(webserver)!;
+  }
+
   const parsed = parseWebserverBanner(webserver);
-  // Normalizamos a array por si viene un único objeto o una lista
   const techs = Array.isArray(parsed) ? parsed : [parsed];
 
-  // FILTRO CLAVE: Nos quedamos solo con las tecnologías que tienen una versión real (que no sea "0.0.0" ni "unknown")
   const validTechs = techs.filter(
     t => t.version !== "0.0.0" && t.version !== "unknown" && t.vendor !== "unknown"
   );
@@ -495,31 +527,55 @@ export default async function cveService(webserver: string): Promise<Vulnerabili
   const allVulnerabilities: VulnerabilityRecord[] = [];
 
   try {
-    // Como la NVD busca por keyword usando el banner completo o el producto, 
-    // hacés la request solo si pasamos el filtro de versiones reales
-    const res = await fetch(`${api}${webserver}`, {
-      cache: "no-cache",
-    });
+    const res = await fetchWithRetry(`${api}${webserver}`);
 
     if (!res.ok) {
-      throw new Error(`Error al obtener CVEs: ${res.status} ${res.statusText}`);
+      console.error("[CVE SERVICE ERROR] Error al obtener CVEs para:", webserver, res.status, res.statusText);
+      throw new Error("Failed to fetch CVEs");
     }
 
     const vulnerabilities = await res.json() as NvdResponse;
 
-    // Iteramos solo sobre las tecnologías válidas
     for (const tech of validTechs) {
       const results = parseNvdResponse(vulnerabilities, tech.vendor, tech.product, tech.version);
       allVulnerabilities.push(...results);
     }
 
-    // Deduplicamos por cve_id
-    return Array.from(
+    const uniqueVulnerabilities = Array.from(
       new Map(allVulnerabilities.map(v => [v.cve_id, v])).values()
     );
+
+    // Guardamos el resultado en la caché
+    cveCache.set(webserver, uniqueVulnerabilities);
+
+    return uniqueVulnerabilities;
   }
   catch (error) {
-    console.error("[CVE SERVICE ERROR] Error al obtener CVEs:", error);
+    console.error("[CVE SERVICE ERROR] Error al obtener CVEs para:", webserver, error);
     throw new Error("Failed to fetch CVEs");
   }
+}
+
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+
+export async function cveServiceIterator(arrayOfWebservers: FinalizationTarget[]): Promise<Map<string, VulnerabilityRecord[]>> {
+  const vulnerabilityMap = new Map<string, VulnerabilityRecord[]>();
+
+  for (const item of arrayOfWebservers) {
+    if (item.webserver && !vulnerabilityMap.has(item.webserver)) {
+      // Verificamos si ya estaba cacheado antes de llamar al servicio
+      const wasCached = cveCache.has(item.webserver);
+
+      const vulnerabilities = await cveService(item.webserver);
+      vulnerabilityMap.set(item.webserver, vulnerabilities);
+
+      // Solo metemos el delay preventivo si realmente fue a la red (no hubo cache hit)
+      if (!wasCached) {
+        await delay(6000);
+      }
+    }
+  }
+
+  return vulnerabilityMap;
 }

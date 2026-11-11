@@ -1,3 +1,4 @@
+import type { VulnerabilityRecord } from '../../../../helpers/cveService';
 import type {
   AnalysisConfidence,
   AnalysisEvidence,
@@ -29,7 +30,7 @@ export function buildRiskContext(item: AnalyzedTarget): {
   analysisState: AnalysisState | undefined;
   analysisConfidence: AnalysisConfidence | undefined;
   openPorts: OpenPort[] | [];
-  vulnerabilities: SearchSploitResult[] | [];
+  vulnerabilities: VulnerabilityRecord[] | [];
 } {
   return {
     impact: scoreImpact(item),

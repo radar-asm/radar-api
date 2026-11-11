@@ -12,6 +12,7 @@ const cveCache = new Map<string, VulnerabilityRecord[]>();
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Interfaces: NVD CVE 2.0 response shape ───────────────────────────────────
+type SeverityType = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
 
 /** A single CPE match entry inside a configuration node. */
 interface CpeMatch {
@@ -49,7 +50,7 @@ export interface CvssMetricV3x {
   type: "Primary" | "Secondary";
   cvssData: {
     baseScore: number;
-    baseSeverity: string;
+    baseSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   };
 }
 
@@ -57,7 +58,7 @@ export interface CvssMetricV3x {
 export interface CvssMetricV2 {
   type: "Primary" | "Secondary";
   /** For V2, severity is on the metric object itself. */
-  baseSeverity: string;
+  baseSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   cvssData: {
     baseScore: number;
   };
@@ -88,7 +89,7 @@ export interface NvdResponse {
 /** Flat record written to the database per affected CVE. */
 export interface VulnerabilityRecord {
   cve_id: string;       // e.g. "CVE-2013-4352"
-  severity: string;     // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN"
+  severity: SeverityType;     // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN"
   score: number | null; // CVSS base score, e.g. 7.5
   description: string;  // English description text
 }
@@ -256,8 +257,8 @@ export function isCveAffected(
  */
 export function extractMetrics(
   metrics: CveMetrics | undefined
-): { score: number | null; severity: string } {
-  const defaultResult = { score: null as number | null, severity: "UNKNOWN" };
+): { score: number | null; severity: SeverityType } {
+  const defaultResult = { score: null as number | null, severity: "UNKNOWN" as SeverityType };
   if (!metrics) return defaultResult;
 
   // Helper: pick the Primary entry, or fall back to the first available
@@ -273,7 +274,7 @@ export function extractMetrics(
   if (v31) {
     return {
       score: v31.cvssData.baseScore,
-      severity: v31.cvssData.baseSeverity.toUpperCase(),
+      severity: v31.cvssData.baseSeverity.toUpperCase() as SeverityType,
     };
   }
 
@@ -282,7 +283,7 @@ export function extractMetrics(
   if (v30) {
     return {
       score: v30.cvssData.baseScore,
-      severity: v30.cvssData.baseSeverity.toUpperCase(),
+      severity: v30.cvssData.baseSeverity.toUpperCase() as SeverityType,
     };
   }
 
@@ -291,7 +292,7 @@ export function extractMetrics(
   if (v2) {
     return {
       score: v2.cvssData.baseScore,
-      severity: v2.baseSeverity.toUpperCase(),
+      severity: v2.baseSeverity.toUpperCase() as SeverityType,
     };
   }
 

@@ -2,6 +2,8 @@
 // 1. ÁTOMOS Y PRIMITIVAS BASE (Single Source of Truth)
 // ==========================================
 
+import type { VulnerabilityRecord } from "../helpers/cveService";
+
 export type AnalysisPhase = 2 | 3;
 export type AnalysisState = "partial" | "complete" | "failed";
 export type AnalysisConfidence = "low" | "medium" | "high";
@@ -148,7 +150,7 @@ export interface AnalyzedTarget extends Classifier {
   http_intel: HttpIntel;
   http_stack: Technology[];
   open_ports: OpenPort[];
-  vulnerabilities: SearchSploitResult[];
+  vulnerabilities: VulnerabilityRecord[];
   infra_status: number | null;
   app_status: 0 | 1;
 

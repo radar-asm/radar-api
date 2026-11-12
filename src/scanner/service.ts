@@ -1,4 +1,4 @@
-import { PostgresScanRepository, type FinalizationTarget } from "./repository";
+import { PostgresScanRepository, type FinalizationTarget, type ScanReportData } from "./repository";
 import { SENSORS } from "../const";
 import { calculatePriority } from "./domain/heuristics/calculatePriority";
 import { refineInfraExposure } from "./domain/heuristics/refineExposure";
@@ -37,7 +37,7 @@ export class ScanService {
     private organizationService: OrganizationService,
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
-  ) { }
+  ) {}
 
   async getAccessibleScanTenantId(
     scanId: number,
@@ -94,14 +94,14 @@ export class ScanService {
     | { kind: "not_found" }
     | { kind: "forbidden" }
   > {
-    const scanTenantId = await this.scanRepository.getAccessibleScanTenantId(
+    const scanTenantId: number | null = await this.scanRepository.getAccessibleScanTenantId(
       scanId,
       tenantId,
       userId,
     );
     if (scanTenantId === null) return { kind: "forbidden" };
 
-    const report = await this.scanRepository.getScanReportData(
+    const report: ScanReportData | null = await this.scanRepository.getScanReportData(
       scanId,
       scanTenantId,
       userId,
@@ -196,7 +196,7 @@ export class ScanService {
           analysis_state: row.analysisState as AnalysisState,
           analysis_confidence: row.analysisConfidence as AnalysisConfidence,
           evidence: row.evidenceJson ? JSON.parse(row.evidenceJson) : undefined,
-          webserver: row.webserver || "Desconocido",
+          webserver: row.webserver || "Unkwnown",
           open_ports: openPorts,
           http_intel: {
             protocol: 1,
@@ -208,41 +208,41 @@ export class ScanService {
               nosniff: row.nosniff !== null ? Boolean(row.nosniff) : null,
             },
             cookies: false, //  en el futuro  detección de cookies, se mapea aquí
-            server: row.webserver || "Desconocido",
+            server: row.webserver || "Unkwnown",
             poweredBy: httpStack[0]?.name || null,
             // 🟢 Mapeo de intentos reales obtenidos de la base de datos
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    method: string;
-                    requestHeader: string;
-                    statusCode: number;
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                  }): {
-                    method: string;
-                    header: string | null;
-                    status: number;
-                    size: number;
-                    timestamp: Date;
-                  } => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode ?? realStatusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a: {
+                      method: string;
+                      requestHeader: string;
+                      statusCode: number;
+                      sizeBytes: number;
+                      attemptedAt: Date;
+                    }): {
+                      method: string;
+                      header: string | null;
+                      status: number;
+                      size: number;
+                      timestamp: Date;
+                    } => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode ?? realStatusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: a.attemptedAt || new Date().toISOString(),
+                    }),
+                  )
                 : [
-                  {
-                    method: "GET",
-                    header: null,
-                    status: realStatusCode,
-                    size: 0,
-                    timestamp: new Date().toISOString(),
-                  },
-                ],
+                    {
+                      method: "GET",
+                      header: null,
+                      status: realStatusCode,
+                      size: 0,
+                      timestamp: new Date().toISOString(),
+                    },
+                  ],
             error: attemptsData[0]?.error || null,
             headers: {},
           },
@@ -267,47 +267,6 @@ export class ScanService {
       hosts,
     };
   }
-
-  // executeDockerScan(
-  //   target: string,
-  //   tenantId: number,
-  //   organizationId: number,
-  //   network: string,
-  //   scanId: number,
-  //   isOsintMode: boolean,
-  // ): string {
-  //   const cleanTarget = target.trim().toLowerCase();
-  //   const webhookUrl = `http://radar-api:8080/api/webhook?tenant_id=${tenantId}&org_id=${organizationId}`;
-
-  //   const dockerArgs = [
-  //     "run",
-  //     "--rm",
-  //     "--network",
-  //     network,
-  //     "-e",
-  //     `WEBHOOK_URL=${webhookUrl}`,
-  //     "-e",
-  //     `NODE_ENV=dev`,
-  //     "-e",
-  //     `SCAN_ID=${scanId}`,
-  //     "-e",
-  //     "IS_DOCKER=false",
-  //     "-e",
-  //     `IS_OSINT=${isOsintMode}`,
-  //     "--entrypoint",
-  //     "bun",
-  //     "chmod351/radar:latest",
-  //     "run",
-  //     "src/app/use-cases/index.ts",
-  //     cleanTarget,
-  //   ];
-
-  //   const child = spawn("docker", dockerArgs, { stdio: "inherit" });
-
-  //   child.on("error", (err): void => console.error(`[SISTEMA OPERATIVO ERROR]:`, err.message));
-
-  //   return `docker ${dockerArgs.join(" ")}`;
-  // }
 
   async getExtendedIpInfo(ip: string): Promise<ASNIntel> {
     const api = `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,country,query}`;
@@ -561,7 +520,6 @@ export class ScanService {
     );
     const filterOptions = await this.scanRepository.getScanFilterOptions(scanId, tenantId);
 
-
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
     const hosts: Partial<FrontendAnalyzedTarget>[] = rawTargets
@@ -596,7 +554,7 @@ export class ScanService {
           analysis_state: row.analysisState as AnalysisState,
           analysis_confidence: row.analysisConfidence as AnalysisConfidence,
           evidence: row.evidenceJson ? JSON.parse(row.evidenceJson) : undefined,
-          webserver: (row.webserver as string) || "Desconocido",
+          webserver: (row.webserver as string) || "Unkwnown",
           open_ports: openPorts,
           http_intel: {
             protocol: 1,
@@ -607,25 +565,25 @@ export class ScanService {
               xfo: row.xfo !== null ? Boolean(row.xfo) : null,
               nosniff: row.nosniff ? Boolean(row.nosniff) : null,
             },
-            server: (row.webserver as string) || "Desconocido",
+            server: (row.webserver as string) || "Unkwnown",
             poweredBy: (httpStack[0]?.name as string) || null,
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                    statusCode: number;
-                    requestHeader: string;
-                    method: string;
-                  }) => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a: {
+                      sizeBytes: number;
+                      attemptedAt: Date;
+                      statusCode: number;
+                      requestHeader: string;
+                      method: string;
+                    }) => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: a.attemptedAt || new Date().toISOString(),
+                    }),
+                  )
                 : [],
             error: null,
             cookies: null,

@@ -182,6 +182,7 @@ export type ScanReportData = {
     whoisExpiresAt: string | null;
     nameServers: string | null;
     asn: string | null;
+    vulnerabilities: VulnerabilityRecord[];
     asnOwner: string | null;
     country: string | null;
     region: string | null;
@@ -508,7 +509,17 @@ export class PostgresScanRepository {
         COALESCE((SELECT json_agg(json_build_object('ordinal', a.ordinal, 'kind', a.kind, 'method', a.method,
           'requestHeader', a.request_header, 'statusCode', a.status_code, 'sizeBytes', a.size_bytes,
           'sizeComplete', a.size_complete, 'error', a.error, 'attemptedAt', a.attempted_at))::text
-          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS "attemptsJson"
+          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS "attemptsJson",
+        COALESCE((
+          SELECT json_agg(json_build_object(
+             'cve_id', v.cve_id,
+             'severity', v.severity,
+             'score', v.score,
+             'description', v.description
+              ))::text 
+           FROM vulnerabilities v 
+           WHERE v.target_id = t.id
+        ), '[]') AS "vulnerabilitiesJson"
       FROM targets t LEFT JOIN whois_data w ON w.root_domain = t.root_domain
       LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
       WHERE t.scan_id = $1 ORDER BY t.priority DESC, t.host ASC
@@ -688,7 +699,7 @@ export class PostgresScanRepository {
         COALESCE((SELECT json_agg(json_build_object('ordinal', a.ordinal, 'kind', a.kind, 'method', a.method,
           'requestHeader', a.request_header, 'statusCode', a.status_code, 'sizeBytes', a.size_bytes,
           'sizeComplete', a.size_complete, 'error', a.error, 'attemptedAt', a.attempted_at))::text
-          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS attempts_raw
+          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS attempts_raw,
         COALESCE((
           SELECT json_agg(json_build_object(
              'cve_id', v.cve_id,

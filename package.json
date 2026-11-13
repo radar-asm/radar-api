@@ -19,6 +19,7 @@
   "scripts": {
     "dev": "bun run --watch server.ts",
     "lint": "eslint \"src/**/*.ts\"",
+    "backfill:cves": "bun run scripts/backfill-cves.ts",
     "lint:fix": "eslint \"src/**/*.ts\" --fix",
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "bun test"

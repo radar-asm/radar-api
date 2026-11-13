@@ -1,3 +1,4 @@
+import { scanRepository } from '../src/composition/container';
 import type { FinalizationTarget } from '../src/scanner/repository';
 
 const api = "https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch="
@@ -527,6 +528,22 @@ export default async function cveService(webserver: string): Promise<Vulnerabili
 
   const allVulnerabilities: VulnerabilityRecord[] = [];
 
+  // 2. Check L2 (Base de Datos a través del repositorio)
+  try {
+    const getCveCache = await scanRepository.getCveByServer(webserver);
+
+    if (getCveCache && getCveCache.vulnerabilities) {
+      console.log("[CVE SERVICE] Cache hit (DB) para el banner:", webserver);
+      const parsedVulns = JSON.parse(getCveCache.vulnerabilities) as VulnerabilityRecord[];
+
+      // Subimos a RAM (L1) para acelerar próximas pasadas en esta ejecución
+      cveCache.set(webserver, parsedVulns);
+      return parsedVulns;
+    }
+  } catch (dbError) {
+    console.error("[CVE SERVICE DB ERROR] Falló al consultar la caché en DB:", dbError);
+    // Si falla la DB, continuamos al fetch externo como fallback de seguridad
+  }
   try {
     const res = await fetchWithRetry(`${api}${webserver}`);
 
@@ -547,6 +564,7 @@ export default async function cveService(webserver: string): Promise<Vulnerabili
     );
 
     // Guardamos el resultado en la caché
+    await scanRepository.writeCveCacheByServer(webserver, uniqueVulnerabilities);
     cveCache.set(webserver, uniqueVulnerabilities);
 
     return uniqueVulnerabilities;

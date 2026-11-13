@@ -1276,4 +1276,34 @@ export class PostgresScanRepository {
       .get(scanId, tenantId, organizationId);
     return Boolean(row);
   }
+  async getCveByServer(webserver: string) {
+    const cachedEntry = await this.db.prepare(`
+      SELECT vulnerabilities, updated_at 
+      FROM banner_cve_cache 
+      WHERE webserver = $1 
+        AND updated_at >= NOW() - INTERVAL '24 hours'
+    `).get(webserver) as { vulnerabilities: string; updated_at: string } | undefined;
+    return cachedEntry;
+  }
+  async writeCveCacheByServer(webserver: string, uniqueVulnerabilities: VulnerabilityRecord[]) {
+    const writeCve = await this.db.prepare(`
+      INSERT INTO banner_cve_cache (webserver, vulnerabilities, updated_at)
+      VALUES ($1, $2, CURRENT_TIMESTAMP)
+      ON CONFLICT(webserver) DO UPDATE SET 
+        vulnerabilities = excluded.vulnerabilities,
+        updated_at = CURRENT_TIMESTAMP
+    `).run(webserver, JSON.stringify(uniqueVulnerabilities));
+    return writeCve
+  }
+  async getUniqueWebservers(): Promise<string[]> {
+    const rows = await this.db.prepare(`
+    SELECT DISTINCT webserver 
+    FROM targets 
+    WHERE webserver IS NOT NULL 
+      AND webserver != '' 
+      AND webserver NOT LIKE '%desconocido%'
+  `).all() as Array<{ webserver: string }>;
+
+    return rows.map(r => r.webserver);
+  }
 }

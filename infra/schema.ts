@@ -196,4 +196,12 @@ export const closedSchemaTables = `
 
   CREATE INDEX IF NOT EXISTS idx_vulnerabilities_target_id ON vulnerabilities(target_id);
   CREATE INDEX IF NOT EXISTS idx_vulnerabilities_cve_id ON vulnerabilities(cve_id);
+  
+  CREATE TABLE IF NOT EXISTS banner_cve_cache (
+  webserver TEXT PRIMARY KEY,
+  vulnerabilities TEXT NOT NULL, -- JSON string con el array de VulnerabilityRecord
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_banner_cache_updated ON banner_cve_cache(updated_at);
 `;

@@ -22,195 +22,270 @@ The seed truncates application tables and is intended only for a disposable deve
 
 All endpoints below require the user's existing authenticated session/token. The tenant is taken from the authentication context; do not send a `tenantId` query parameter.
 
-### Endpoints
+# Radar API — Architecture and Business Logic
 
-| Method and path                   | Required query    | Result                                                                                                  |
-| --------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------- |
-| `GET /api/scan/last`              | `target` optional | Latest scan report; response body is the report directly, or `null` when no scan is found.              |
-| `GET /api/scans/my-organizations` | none              | Auditor's 5 latest organizations with a completed scan they initiated; response is `{ success, data }`. |
-| `GET /api/scan`                   | `scanId`          | Hosts for a selected scan (delta view); response is `{ success, data }`.                                |
-| `GET /api/scan/ips`               | `scanId`          | IP groups for a selected scan, sorted by unique host count descending; response is `{ success, data }`. |
-| `GET /api/scan/ip/hosts`          | `scanId`, `ip`    | Hosts in the selected scan that share the IP; response is `{ success, data }`.                          |
+## 1. What is Radar API?
 
-The four paginated scan-data endpoints accept pagination and the filters below. `/api/scans/my-organizations` is a compact history list and does not accept those filters. `/api/scan/host` and `/api/scan/report` are not affected by these filters.
+Radar API is the backend responsible for receiving, storing, interpreting, and exposing the information collected by Radar's scanning engine.
 
-`GET /api/scans/my-organizations` is restricted to `mssp_auditor` tenants and lists one latest completed scan per organization, ordered by scan date descending, limited to five organizations. The query is scoped by both the authenticated `tenantId` and `userId`. The scan table does not persist an OSINT-mode flag, so the endpoint intentionally lists all completed scans initiated by that auditor, not only scans explicitly launched with OSINT mode.
+It acts as the boundary between raw reconnaissance data and the information consumed by the dashboard.
 
-For endpoints that receive a `scanId` (`/api/scan`, `/api/scan/ips`, `/api/scan/ip/hosts`, `/api/scan/report`, and `/api/delta`), access is allowed to the scan creator in the same tenant, or to an `internal_owner` member of that scan's organization. Other callers receive `404`. The organization historical endpoint `/api/delta/historic` returns scans created by the requesting auditor plus scans from organizations they own.
+The API is not just a CRUD layer. It also handles:
 
-### Query Parameters
+- Scan lifecycle and processing events.
+- Asset normalization and persistence.
+- Infrastructure and HTTP intelligence.
+- Contextual risk classification.
+- Vulnerability intelligence data.
+- Scan history and change tracking.
+- Tenant, organization, user, and access management.
 
-| Parameter                                       | Type               | Example                               | Meaning                                                                                                                                                        |
-| ----------------------------------------------- | ------------------ | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `page`                                          | positive integer   | `page=2`                              | 1-based page; defaults to `1`.                                                                                                                                 |
-| `limit`                                         | positive integer   | `limit=25`                            | Items per page; defaults to `50`, maximum `100`.                                                                                                               |
-| `include.asn` / `exclude.asn`                   | ASN string or list | `include.asn=AS64500,AS7303`          | ASN format is `AS` followed by digits; comparison is case-insensitive.                                                                                         |
-| `include.httpStatus` / `exclude.httpStatus`     | integer or list    | `include.httpStatus=200,301`          | HTTP status codes from `100` to `599`; `0` means no HTTP status was observed.                                                                                  |
-| `include.ports` / `exclude.ports`               | integer or list    | `exclude.ports=22,3389`               | Ports from `1` to `65535`. A host matches an included port if it has at least one of the listed ports; excluded ports remove a host if it has any listed port. |
-| `include.webTechStack` / `exclude.webTechStack` | string or list     | `include.webTechStack=Apache%202.2.2` | Exact technology label from `filters.webTechStack`; matches the server value or detected HTTP stack, case-insensitively.                                       |
+The API receives information from the scanner, applies the backend's domain logic, and exposes the resulting data through authenticated endpoints.
 
-Lists may be comma-separated or repeated query keys. Values within the same filter are ORed; different filters are ANDed. For example, `include.asn=AS64500,AS7303&include.ports=80,443` means ASN 64500 or 7303, and also port 80 or 443. Empty/missing includes do not restrict results; empty/missing excludes remove nothing. Invalid filter values return HTTP 400.
+## 2. Main architecture
 
-Examples:
+The application is divided into domain-oriented modules.
 
-```text
-GET /api/scan/last?target=example.com&page=1&limit=25&include.asn=AS64500&include.ports=80,443&exclude.httpStatus=500
-GET /api/scan?scanId=42&page=2&limit=25&include.httpStatus=200,301&exclude.webTechStack=nginx
-GET /api/scan/ips?scanId=42&page=1&limit=25&exclude.ports=22
-GET /api/scan/ip/hosts?scanId=42&ip=203.0.113.8&page=1&limit=50&include.webTechStack=Apache%202.2.2
-```
+| Module | Responsibility |
+|---|---|
+| `users` | Authentication, user accounts, sessions, and user-related operations. |
+| `organizations` | Organization management, membership, invitations, and domain ownership. |
+| `scanner` | Scan initiation, scanner events, webhook processing, asset data, and scan reports. |
+| `delta` | Historical scan comparison and change-related analytics. |
+| `composition` | Application wiring, dependency composition, and route aggregation. |
 
-For dynamic frontend filters, append each selected value with `URLSearchParams`; this avoids hand-built query strings and handles encoding:
+The main application entry point is `server.ts`.
 
-```ts
-type ScanFilterValues = {
-  asn?: string[];
-  httpStatus?: number[];
-  ports?: number[];
-  webTechStack?: string[];
-};
+It initializes the database, creates the main router, and starts the Bun HTTP server. The main router combines the routers provided by the individual modules.
 
-type ScanFilters = {
-  include?: ScanFilterValues;
-  exclude?: ScanFilterValues;
-};
+## 3. Data flow
 
-function appendScanFilters(params: URLSearchParams, filters: ScanFilters): void {
-  for (const mode of ["include", "exclude"] as const) {
-    const values = filters[mode];
-    for (const name of ["asn", "httpStatus", "ports", "webTechStack"] as const) {
-      const selected = values?.[name] ?? [];
-      if (selected.length > 0) params.set(`${mode}.${name}`, selected.join(","));
-    }
-  }
-}
+At a high level, the system follows this flow:
 
-const params = new URLSearchParams({ scanId: "42", page: "1", limit: "25" });
-appendScanFilters(params, {
-  include: { asn: ["AS64500"], ports: [80, 443] },
-  exclude: { httpStatus: [500] },
-});
-const url = `/api/scan/ips?${params.toString()}`;
-```
+1. A user requests a scan through the API.
+2. The API validates the request and its authorization context.
+3. The scanning engine performs reconnaissance and technical analysis.
+4. The scanner sends processing events and results to the API through the webhook integration.
+5. The API processes and persists the received information.
+6. The dashboard retrieves scan results, infrastructure information, and historical data through API endpoints.
 
-### Response Types
+The scanner is responsible for collecting technical evidence. The API is responsible for managing that information and applying backend business logic.
 
-JSON numbers are JavaScript `number` values (database `bigint` IDs are serialized as numbers). Hosts in these list responses contain the fields below; optional analysis evidence may be absent until available.
+### Scanner events
 
-````ts
-type Pagination = {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-  hasNext: boolean;
-  hasPrevious: boolean;
-};
+The API defines contracts for scanner events, including:
 
-type ScanHost = {
-  id: number;
-  scanId: number;
-  status: string; // scan state, e.g. "done"
-  host: string;
-  ip: string | null;
-  asn: string | null;
-  url?: string;
-  priority: number;
-  analysis_phase: 2 | 3;
-  analysis_state: "partial" | "complete" | "failed";
-  analysis_confidence: "low" | "medium" | "high";
-  evidence?: {
-    dns: boolean;
-    asn: boolean;
-    http: boolean;
-    whois: boolean;
-    nmap: boolean;
-    whatweb: boolean;
-  };
-  webserver: string;
-  open_ports: Array<{
-    port: number;
-    service: string | null;
-    protocol: number;
-    version: string | null;
-    transport: number;
-  }>;
-  http_intel: {
-    protocol: number;
-    status: number; // 0 means no HTTP status was observed
-    security: { hsts: boolean; csp: boolean; xfo: boolean; nosniff: boolean };
-    server: string;
-    poweredBy: string | null;
-    attempts: Array<{
-      method: string;
-      header: string | null;
-      status: number;
-      size: number;
-      timestamp: string;
-    }>;
-    error: string | null;
-    cookies: boolean;
-  };
-  http_stack: Array<{ name: string; version: string | null }>;
-};
+- `EventSubdomainAnalisys`: carries analyzed target information.
+- `EventPhaseEnd`: indicates that a scan phase has completed.
+- `RadarWebhookRequest`: represents the webhook envelope received by the API.
 
-type ScanReport = {
-  scanId: number;
-  createdAt: string;
-  totalHosts: number; // total after filters, before pagination
-  previousAssetsCount?: number;
-  filters: {
-    httpStatus: number[];
-    Ports: number[];
-    ASN: string[];
-    webTechStack: string[];
-  };
-  pagination: Pagination;
-  hosts: ScanHost[];
-};
+The target contract also includes analysis metadata:
 
-type ApiResult<T> = { success: true; data: T };
+| Field | Meaning |
+|---|---|
+| `analysis_phase` | Analysis phase associated with the target (`2` or `3`). |
+| `analysis_state` | Whether the analysis is `partial`, `complete`, or `failed`. |
+| `analysis_confidence` | Confidence level: `low`, `medium`, or `high`. |
+| `evidence` | Indicates which sources contributed information to the analysis. |
 
-type ScanIpGroups = {
-  scanId: number;
-  ips: Array<{ ip: string; subdomainCount: number; asn: string | null }>;
-  pagination: Pagination; // total counts IP groups, not hosts
-};
+These fields describe the state and provenance of the analysis. They should not be interpreted as risk levels.
 
-type MyOrganizationScan = {
-  organizationId: number;
-  organizationName: string | null;
-  targetRoot: string;
-  scanId: number;
-  createdAt: string;
-};
+## 4. The asset data model
 
-type MyOrganizationsResponse = ApiResult<MyOrganizationScan[]>; // GET /api/scans/my-organizations
+`AnalyzedTarget` is the central target contract defined in `src/types.ts`.
 
+It combines several types of information about an asset:
 
-Example response:
+- **Identity:** hostname, URL, IP address, and scan identifiers.
+- **DNS and infrastructure:** resolved IP, ASN, organization, hosting, proxy, and geographic information.
+- **HTTP intelligence:** response status, protocol, security headers, cookies, and request attempts.
+- **Technology fingerprinting:** detected server and HTTP stack.
+- **Network exposure:** open ports and detected services.
+- **Vulnerability intelligence:** reported findings returned by the vulnerability search integration.
+- **Analysis metadata:** phase, state, confidence, and evidence.
+- **Classification:** priority, infrastructure type, and action fields.
 
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "organizationId": 12,
-      "organizationName": "Example Org",
-      "targetRoot": "example.com",
-      "scanId": 81,
-      "createdAt": "2026-11-05T10:00:00.000Z"
-    }
-  ]
-}
-````
+The same central model is reused by the scanner-facing contracts and persistence-related types. `SavedAnalyzedTarget` extends the analyzed target with persistence and report information.
 
-type DashboardResponse = ScanReport | null; // GET /api/scan/last
-type DeltaResponse = ApiResult<ScanReport>; // GET /api/scan
-type IpGroupsResponse = ApiResult<ScanIpGroups>; // GET /api/scan/ips
-type IpHostsResponse = ApiResult<ScanReport>; // GET /api/scan/ip/hosts
+### Important distinction: infrastructure vs. HTTP observations
 
-```
+An IP address and an HTTP response do not describe the same scope of information.
 
-The dashboard endpoint returns `ScanReport` directly. Delta and both IP endpoints wrap the result in `ApiResult`. `ScanReport.filters` contains scan-wide, distinct options, independent of the current page and selected filters: `httpStatus` includes `0` when the scan has hosts with no HTTP response; `Ports` contains observed ports; `ASN` contains observed ASNs; and `webTechStack` contains server and detected HTTP stack labels (including versions where available). For example, the frontend can populate its controls from `response.data.filters` on delta, or directly from the dashboard response. In `ScanIpGroups`, `subdomainCount` is the number of unique hosts with that IP after filters; groups are sorted by that count descending, then IP ascending. The IP detail report's `totalHosts` counts matching hosts for that IP. All data and totals are scoped to the authenticated tenant.
-```
+Infrastructure intelligence can be associated with an IP address and may be relevant to multiple hosts sharing that IP.
+
+HTTP observations are host-specific. Different hostnames can share an IP while serving different applications, virtual hosts, redirects, status codes, or responses.
+
+**Sharing an IP must not be treated as proof that two hosts have the same HTTP behavior.**
+
+When propagating information between assets, the API must preserve the scope of each observation. Historical comparisons must not interpret copied or incorrectly propagated data as a real change.
+
+## 5. Risk classification
+
+Radar uses contextual classification to estimate the risk associated with an exposed asset.
+
+The main entry points are:
+
+- `buildRiskContext()`
+- `calculateRiskTotal()`
+- `calculatePriority()`
+
+Located under `src/scanner/domain/heuristics/`.
+
+### Risk context
+
+`buildRiskContext()` transforms an analyzed target into a structured context.
+
+It combines four areas:
+
+| Area | What it evaluates |
+|---|---|
+| Impact | Business or functional significance inferred from the hostname and asset context. |
+| Exposure | Publicly exposed ports and services. |
+| Availability | Whether the host returned an observable HTTP response. |
+| Weakness | Observable technical weaknesses, security headers, and server fingerprint information. |
+
+The context also preserves supporting information such as detected technologies, open ports, vulnerabilities, analysis state, and evidence.
+
+### Risk calculation
+
+`calculateRiskTotal()` evaluates the asset profile through four scoring blocks:
+
+1. **Network exposure:** exposed data services, remote access, DevOps services, internal services, and other open ports.
+2. **Asset impact:** administrative, financial, government, database, and production-related identity signals.
+3. **Web exposure:** HTTP response availability, HTTPS, security headers, application signals, and exposed server version information.
+4. **Correlated risk:** combinations of signals that can increase the relevance of an exposure.
+
+The resulting value is normalized to a range from 0 to 100.
+
+This value represents a contextual risk temperature. It is **not a probability of compromise or a percentage of certainty**.
+
+### Priority mapping
+
+`calculatePriority()` converts the calculated risk temperature into the priority classification:
+
+| Risk temperature | Priority |
+|---|---|
+| 75–100 | Critical |
+| 45–74 | High |
+| 20–44 | Medium |
+| 0–19 | Low |
+
+The function returns the corresponding `SENSORS.PRIORITY` value, not the temperature itself.
+
+### Important limitations
+
+Risk classification is based on observable evidence and inferred context.
+
+For example:
+
+- A hostname containing an administrative keyword is an indicator, not proof that the service is an administration panel.
+- An exposed server version is technical information, not proof of a vulnerability.
+- Missing security headers are relevant weaknesses, but their absence alone does not establish a critical security incident.
+- An unavailable HTTP response must not be interpreted as proof that the asset is safe.
+
+Vulnerability Intelligence is currently separate from the contextual risk classifier. The presence of vulnerability results in `AnalyzedTarget` does not mean those results contribute to `calculateRiskTotal()`.
+
+A reported vulnerability for a detected version must not automatically be described as a confirmed, exploitable vulnerability. Distribution-specific patches and backported fixes can change the actual security status.
+
+## 6. Scan history and delta
+
+Radar exposes scan history and comparison functionality through the scanner and delta modules.
+
+The current domain types define three change categories:
+
+| Change type | Meaning |
+|---|---|
+| `ADDED` | An asset or observed property appeared in the comparison. |
+| `REMOVED` | An asset or observed property disappeared from the comparison. |
+| `MUTATION` | An existing asset or observed property changed. |
+
+The scanner module exposes scan-specific data, while the delta module exposes historical and custom comparison endpoints.
+
+Historical data must represent changes observed between scans, not incidental differences introduced by data enrichment, propagation, or serialization.
+
+The exact comparison algorithm, observation identity rules, and treatment of incomplete scans should be documented alongside the delta implementation. They are important domain rules and should not be inferred solely from the API response format.
+
+## 7. Tenants, organizations, and authorization
+
+Radar separates the billing and user boundary from the organization boundary.
+
+- A **tenant** represents the account and billing boundary.
+- A **user** belongs to a tenant.
+- An **organization** represents an asset ownership or operational boundary within the tenant.
+- A user can have a different granted role in each organization.
+
+The main domain types are:
+
+- `TenantType`
+- `GrantedRole`
+- `PlanTier`
+- `UserStatus`
+- `UserRole`
+- `AuthContext`
+- `OrgAuthContext`
+
+The organization membership roles include:
+
+| Role | General purpose |
+|---|---|
+| `internal_owner` | Internal organization ownership and management. |
+| `external_auditor` | External auditing access. |
+| `viewer` | Read-oriented access. |
+| `banned` | Explicitly restricted membership. |
+
+The API uses the authenticated context to identify the tenant and user. Scan access is also scoped according to the scan and organization permissions.
+
+Authorization should always be evaluated at the backend boundary. Hiding information in the dashboard is not a substitute for enforcing access restrictions in the API.
+
+## 8. Vulnerability intelligence
+
+The central target model includes a `vulnerabilities` collection.
+
+The current `SearchSploitResult` contract contains:
+
+- `Title`
+- `Path`
+
+This information represents vulnerability intelligence associated with the detected technology.
+
+It should be kept conceptually separate from:
+
+- Confirmed vulnerability status.
+- Exploitability.
+- Evidence of active compromise.
+- Contextual asset risk.
+
+A version match or search result is an indicator that requires interpretation. It must not be presented as proof that the deployed service is vulnerable.
+
+## 9. Where to start reading the code
+
+When returning to the project, these files provide a useful starting point:
+
+| File | Why it matters |
+|---|---|
+| `server.ts` | Application startup and server initialization. |
+| `src/composition/orchestrator.ts` | How the main application routes are assembled. |
+| `src/types.ts` | Central domain contracts and data structures. |
+| `src/scanner/routes.ts` | Scanner-related HTTP endpoints. |
+| `src/delta/routes.ts` | Delta-related HTTP endpoints. |
+| `src/scanner/domain/heuristics/buildRiskContext.ts` | How raw target data becomes a risk context. |
+| `src/scanner/domain/heuristics/calculatePriority.ts` | How contextual risk becomes a priority classification. |
+| `src/scanner/domain/heuristics/calculateExposure.ts` | Network exposure classification. |
+| `src/scanner/domain/heuristics/calculateImpact.ts` | Business impact signals. |
+| `src/scanner/domain/heuristics/calculateWeakness.ts` | Technical weakness signals. |
+| `src/scanner/domain/heuristics/calculateLifeOsServer.ts` | Availability and HTTP response interpretation. |
+
+## 10. Documentation principles
+
+This README describes the domain and the main responsibilities of the API. It is not intended to replace code-level documentation.
+
+When changing business logic, preserve these distinctions:
+
+- Collection is not the same as interpretation.
+- Infrastructure intelligence is not the same as host-specific HTTP evidence.
+- Analysis completeness is not the same as risk.
+- Risk temperature is not probability.
+- A vulnerability intelligence match is not a confirmed vulnerability.
+- A historical mutation must represent an actual observed change.
+
+When a business rule changes, update this document so that the README remains a reliable entry point into the project.

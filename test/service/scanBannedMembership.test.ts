@@ -1,12 +1,13 @@
 import { describe, expect, test, mock } from "bun:test";
-import { ScanController } from "../../src/scanner/controller";
+import { ScanService } from "../../src/scanner/service";
 
-describe("ScanController.startScan permissions", (): void => {
-  test("rejects viewer and banned organization members with a permissions error", async (): Promise<void> => {
-    const startScan = mock(async (): Promise<number> => 1);
+describe("ScanService.startScan permissions", (): void => {
+  test("rejects viewer and banned organization members before creating a scan", async (): Promise<void> => {
+    const createScanWithOptionalUser = mock(async (): Promise<number> => 1);
     let grantedRole = "banned";
-    const orgController = {
-      findOrgByDomain: mock(async (): Promise<{ verified: number }> => ({ verified: 1 })),
+
+    const organizationService = {
+      findOrg: mock(async (): Promise<{ verified: number }> => ({ verified: 1 })),
       findUserOrganizationByDomain: mock(
         async (): Promise<{
           organization_id: number;
@@ -24,35 +25,39 @@ describe("ScanController.startScan permissions", (): void => {
 
     for (const role of ["banned", "viewer"]) {
       grantedRole = role;
-      const controller = new ScanController(
+
+      const scanRepository = {
+        createScanWithOptionalUser,
+      };
+      const service = new ScanService(
+        scanRepository as never,
         {} as never,
-        { startScan } as never,
         {} as never,
-        new Map(),
-        orgController as never,
+        organizationService as never,
+        {} as never,
+        {} as never,
       );
-      const request = new Request("https://api.radar.test/api/scan", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ target: "https://example.com" }),
-      });
 
-      const response = await controller.startScan(request, {
-        userId: 7,
-        tenantId: 3,
-        role: "user",
-        planTier: "free",
-        userStatus: "active",
-        tenant_type: "mssp_auditor",
-      });
-
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({
-        error: "Error de permisos",
-        message: "No tenés permiso para escanear esta organización.",
-      });
+      await expect(
+        service.startScan(
+          3,
+          "https://example.com",
+          false,
+          {
+            userId: 7,
+            tenantId: 3,
+            role: "user",
+            planTier: "free",
+            userStatus: "active",
+            tenant_type: "mssp_auditor",
+          },
+          "example.com",
+          { target: "https://example.com" },
+          7,
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 });
     }
 
-    expect(startScan).not.toHaveBeenCalled();
+    expect(createScanWithOptionalUser).not.toHaveBeenCalled();
   });
 });

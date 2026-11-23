@@ -230,42 +230,70 @@ export class PostgresScanRepository {
       target.whois?.emails,
     );
     const rootDomain = hasWhois ? normalizeOrgDomain(host) : null;
-    let existing = await this.db
-      .prepare(
-        `
-      SELECT id, analysis_phase AS "analysisPhase"
-      FROM targets WHERE scan_id = $1 AND host = $2
-    `,
-      )
-      .get<{ id: number; analysisPhase: number }>(numericScanId, host);
 
-    if (!existing) {
-      existing = await this.db
+    return this.db.transaction(async (): Promise<number | false> => {
+      // Serializa los webhooks del mismo host incluso cuando el target todavía no existe.
+      // El lock es transaccional y se libera automáticamente al confirmar o revertir.
+      await this.db
+        .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .get(`${numericScanId}:${host}`);
+
+      let wasCreated = false;
+      let existing = await this.db
         .prepare(
           `
-        INSERT INTO targets (
-          scan_id, host, ip, priority, scan_status,
-          analysis_phase, analysis_state, analysis_confidence, evidence_json
-        ) VALUES ($1, $2, $3, $4, 'PROCESSING', $5, $6, $7, $8)
-        RETURNING id, analysis_phase AS "analysisPhase"
+        SELECT id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
+        FROM targets
+        WHERE scan_id = $1 AND host = $2
+        FOR UPDATE
       `,
         )
-        .get<{ id: number; analysisPhase: number }>(
+        .get<{ id: number; analysisPhase: number; analysisState: string }>(
           numericScanId,
           host,
-          target.ip || "0.0.0.0",
-          priority,
-          analysisPhase,
-          analysisState,
-          analysisConfidence,
-          evidenceJson,
         );
-    }
-    if (!existing) throw new Error(`Could not create target ${host} for scan ${numericScanId}`);
-    if (analysisPhase < (existing.analysisPhase ?? 0)) return false;
 
-    const targetId = existing.id;
-    await this.db.transaction(async (): Promise<void> => {
+      if (!existing) {
+        existing = await this.db
+          .prepare(
+            `
+          INSERT INTO targets (
+            scan_id, host, ip, priority, scan_status,
+            analysis_phase, analysis_state, analysis_confidence, evidence_json
+          ) VALUES ($1, $2, $3, $4, 'PROCESSING', $5, $6, $7, $8)
+          RETURNING id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
+        `,
+          )
+          .get<{ id: number; analysisPhase: number; analysisState: string }>(
+            numericScanId,
+            host,
+            target.ip || "0.0.0.0",
+            priority,
+            analysisPhase,
+            analysisState,
+            analysisConfidence,
+            evidenceJson,
+          );
+        wasCreated = true;
+      }
+
+      if (!existing) {
+        throw new Error(`Could not create target ${host} for scan ${numericScanId}`);
+      }
+
+      // La fase nunca retrocede. Dentro de una misma fase, "complete" es terminal:
+      // un webhook parcial/duplicado que llegue tarde no puede degradar el resultado.
+      // El primer webhook también debe persistir sus campos aunque ya llegue completo.
+      if (
+        !wasCreated &&
+        (analysisPhase < (existing.analysisPhase ?? 0) ||
+          (analysisPhase === existing.analysisPhase && existing.analysisState === "complete"))
+      ) {
+        return false;
+      }
+
+      const targetId = existing.id;
+
       if (hasWhois && rootDomain) {
         const whois = target.whois;
         await this.db
@@ -304,41 +332,43 @@ export class PostgresScanRepository {
           `
         UPDATE targets
         SET ip = COALESCE($1, ip), url = COALESCE($2, url),
-            root_domain = COALESCE($3, root_domain), status_code = $4,
+            root_domain = COALESCE($3, root_domain), status_code = COALESCE($4, status_code),
             title = COALESCE($5, title), whois_raw = COALESCE($6, whois_raw),
             webserver = COALESCE($7, webserver), cdn = COALESCE($8, cdn),
-            action = $9, priority = $10, app_status = $11,
-            is_server_trustful = $12, hsts = $13, csp = $14, xfo = $15, nosniff = $16,
+            action = COALESCE($9, action), priority = COALESCE($10, priority),
+            app_status = COALESCE($11, app_status),
+            is_server_trustful = COALESCE($12, is_server_trustful),
+            hsts = COALESCE($13, hsts), csp = COALESCE($14, csp),
+            xfo = COALESCE($15, xfo), nosniff = COALESCE($16, nosniff),
             analysis_phase = $17, analysis_state = $18, analysis_confidence = $19,
-            evidence_json = COALESCE($20, evidence_json),
-            scan_status = CASE WHEN $21 >= 3 THEN 'DONE' ELSE 'PROCESSING' END
-        WHERE id = $22 AND $23 >= COALESCE(analysis_phase, 0)
+            evidence_json = COALESCE($20, evidence_json)
+        WHERE id = $21
       `,
         )
         .run(
-          target.ip || "0.0.0.0",
+          target.ip && target.ip !== "0.0.0.0" ? target.ip : null,
           target.url || null,
           rootDomain || null,
-          target.status_code ?? null,
+          target.status_code && target.status_code >= 100 && target.status_code <= 599
+            ? target.status_code
+            : null,
           target.title || null,
           whoisRaw,
-          target.webserver || null,
-          target.cdn ? 1 : 0,
-          target.action ?? 0,
+          target.webserver && target.webserver !== "Desconocido" ? target.webserver : null,
+          target.cdn === null || target.cdn === undefined ? null : (target.cdn ? 1 : 0),
+          target.action ?? null,
           priority,
           appStatus,
           isServerTrustful ? 1 : 0,
-          hstsVal !== null ? (hstsVal ? 1 : 0) : null,
-          cspVal !== null ? (cspVal ? 1 : 0) : null,
-          xfoVal !== null ? (xfoVal ? 1 : 0) : null,
-          nosniffVal !== null ? (nosniffVal ? 1 : 0) : null,
+          hstsVal == null ? null : (hstsVal ? 1 : 0),
+          cspVal == null ? null : (cspVal ? 1 : 0),
+          xfoVal == null ? null : (xfoVal ? 1 : 0),
+          nosniffVal == null ? null : (nosniffVal ? 1 : 0),
           analysisPhase,
           analysisState,
           analysisConfidence,
           evidenceJson,
-          analysisPhase,
           targetId,
-          analysisPhase,
         );
 
       if (target.asn || target.country) {
@@ -392,6 +422,7 @@ export class PostgresScanRepository {
             .run(targetId, technology.name, technology.version || null);
         }
       }
+
       if (target.vulnerabilities && target.vulnerabilities.length > 0) {
         // Limpiamos las vulnerabilidades anteriores de este target para evitar duplicados en re-análisis
         await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(targetId);
@@ -407,9 +438,9 @@ export class PostgresScanRepository {
             .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
         }
       }
-    });
 
-    return targetId;
+      return targetId;
+    });
   }
 
   async saveHttpAttempts(

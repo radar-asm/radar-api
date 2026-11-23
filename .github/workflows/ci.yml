@@ -21,6 +21,8 @@ jobs:
     name: Run test suite
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      JWT_SECRET: radar-ci-only-test-secret-not-for-production-2026
 
     steps:
       - name: Checkout repository

@@ -18,7 +18,7 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
   }
 
   // Fallback de Server Banner
-  const detectedServer = payload.webserver || payload.http_intel?.server || "Desconocido";
+  const detectedServer = payload.webserver || payload.http_intel?.server;
 
   return {
     scanId: payload.scanId,
@@ -28,7 +28,7 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     url: payload.url || `${schema}://${payload.host}`,
     status_code: httpStatus,
     title: payload.title || null,
-    webserver: detectedServer,
+    webserver: detectedServer || "Desconocido",
     cdn: payload.cdn ?? null,
     analysis_phase: payload.analysis_phase ?? 2,
     analysis_state: payload.analysis_state ?? "partial",
@@ -36,14 +36,19 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     evidence: payload.evidence ?? {
       dns: true,
       asn: Boolean(payload.asn || payload.asn_owner),
-      http: Boolean(httpStatus || detectedServer),
+      http: Boolean(
+        payload.status_code ||
+        payload.http_intel?.status ||
+        payload.webserver ||
+        payload.http_intel?.server
+      ),
       whois: Boolean(payload.whois || payload.whois_raw),
       nmap: false,
-      whatweb: false,
+      whatweb: Boolean(payload.http_stack && payload.http_stack.length > 0),
     },
-    priority: 0,
-    infra_type: 0,
-    action: payload?.total_stages_executed || 0,
+    priority: payload.priority || 0,
+    infra_type: payload.infra_type || 0,
+    action: payload?.action || 0,
 
     // Preservar datos de red BGP / Infraestructura
     asn: payload.asn || null,
@@ -55,7 +60,7 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
       protocol: payload.http_intel?.protocol ?? null,
       status: httpStatus,
       security: payload.http_intel?.security || { hsts: null, csp: null, xfo: null, nosniff: null },
-      server: detectedServer,
+      server: detectedServer || "Desconocido",
       poweredBy: payload.http_intel?.poweredBy || null,
       cookies: payload.http_intel?.cookies || null,
       attempts: payload.http_intel?.attempts || [],
@@ -66,7 +71,7 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     http_stack: (payload.http_stack as Technology[]) || [],
     open_ports: (payload.open_ports as OpenPort[]) || [],
     vulnerabilities: payload.vulnerabilities || [],
-    infra_status: null,
+    infra_status: payload.infra_status ?? null,
     app_status: payload.app_status || 0,
 
     whois: payload.whois || {
@@ -80,16 +85,16 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     },
 
     query: payload.ip || null,
-    hosting: null,
-    proxy: false,
-    reverse: null,
+    hosting: payload.hosting ?? null,
+    proxy: payload.proxy ?? null,
+    reverse: payload.reverse || null,
     as: payload.asn || null,
     org: payload.asn_owner || null,
-    regionName: null,
-    status: null,
-    message: null,
-    isProxy: null,
-    isCloud: null,
+    regionName: payload.regionName || null,
+    status: payload.status || null,
+    message: payload.message || null,
+    isProxy: payload.isProxy ?? null,
+    isCloud: payload.isCloud ?? null,
     whois_raw: payload.whois_raw || null,
   };
 }

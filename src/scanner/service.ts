@@ -1,33 +1,33 @@
-import { PostgresScanRepository, type FinalizationTarget, type ScanReportData } from "./repository";
+import type { EventEmitter } from "nodemailer/lib/xoauth2";
+import cveService, { cveServiceIterator, type VulnerabilityRecord } from "../../helpers/cveService";
+import { Errors } from "../../helpers/errorHelper";
+import { sendToApiProccessedData } from "../../helpers/webhookapievent";
+import cloudWorker from "../../infra/scannerWorker";
 import { SENSORS } from "../const";
-import { calculatePriority } from "./domain/heuristics/calculatePriority";
-import { refineInfraExposure } from "./domain/heuristics/refineExposure";
-import { HttpAttemptsService } from "./domain/services/httpAttemptsService";
-import { ScanReportPdfService } from "./domain/services/scanReportPdfService";
+import type { DeltaEngineService } from "../delta/deltaService";
+import type { OrganizationService } from "../organizations/service";
 import type {
   ASNIntel,
-  AnalyzedTarget,
-  FrontendAnalyzedTarget,
-  OpenPort,
-  RadarReport,
-  Technology,
   AnalysisConfidence,
+  AnalysisEvidence,
   AnalysisPhase,
   AnalysisState,
+  AnalyzedTarget,
   AuthContext,
-  RadarWebhookRequest,
-  AnalysisEvidence,
-  WhoisIntel,
+  FrontendAnalyzedTarget,
   HostDetailInfans,
+  OpenPort,
+  RadarReport,
+  RadarWebhookRequest,
+  Technology,
+  WhoisIntel,
 } from "../types";
-import cloudWorker from "../../infra/scannerWorker";
-import type { OrganizationService } from "../organizations/service";
-import { Errors } from "../../helpers/errorHelper";
-import type { EventEmitter } from "nodemailer/lib/xoauth2";
-import { sendToApiProccessedData } from "../../helpers/webhookapievent";
-import type { DeltaEngineService } from "../delta/deltaService";
+import { calculatePriority } from "./domain/heuristics/calculatePriority";
+import { refineInfraExposure } from "./domain/heuristics/refineExposure";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
-import cveService, { cveServiceIterator, type VulnerabilityRecord } from "../../helpers/cveService";
+import { HttpAttemptsService } from "./domain/services/httpAttemptsService";
+import { ScanReportPdfService } from "./domain/services/scanReportPdfService";
+import { PostgresScanRepository, type FinalizationTarget, type ScanReportData } from "./repository";
 
 export class ScanService {
   constructor(
@@ -763,7 +763,7 @@ export class ScanService {
     }
     console.log("conexto validado", validScanContext);
 
-    if (body.status === "completed" || body.event?.includes("finished")) {
+    if (body.event.includes("finished")) {
       console.log("webhook completo o finalizado");
       if (scanId) {
         this.enrichScanIPsInBulk(Number(scanId))

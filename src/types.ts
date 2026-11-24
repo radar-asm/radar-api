@@ -4,6 +4,13 @@
 
 import type { VulnerabilityRecord } from "../helpers/cveService";
 
+export type ScanHostAttempt = {
+  method: string;
+  header: string | null;
+  status: number;
+  size: number;
+  timestamp: Date;
+};
 export type AnalysisPhase = 2 | 3;
 export type AnalysisState = "partial" | "complete" | "failed";
 export type AnalysisConfidence = "low" | "medium" | "high";
@@ -214,7 +221,7 @@ export interface EventPublisher {
 
 export interface RadarWebhookRequest {
   event: string;
-  status: "process" | "processing" | "success" | "completed"|"failed"|"partial";
+  status: "process" | "processing" | "success" | "completed" | "failed" | "partial";
   payload: EventSubdomainAnalisys | EventPhaseEnd;
 }
 

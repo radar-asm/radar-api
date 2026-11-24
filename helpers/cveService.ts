@@ -1,5 +1,4 @@
-import { scanRepository } from '../src/composition/container';
-import type { FinalizationTarget } from '../src/scanner/repository';
+import type { FinalizationTarget, PostgresScanRepository } from '../src/scanner/repository';
 
 const api = "https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch="
 
@@ -481,7 +480,7 @@ export function shouldQueryCves(webserverBanner: string | null): boolean {
 }
 
 
-// Función auxiliar para reintentar con delay 
+// Función auxiliar para reintentar con delay
 async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<Response> {
   for (let i = 0; i < retries; i++) {
     const res = await fetch(url, { cache: "no-cache" });
@@ -501,14 +500,14 @@ async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<R
   }
   throw new Error("[NVD API ERROR] Se agotaron los reintentos por errores de servidor / rate limit.");
 }
-export default async function cveService(webserver: string): Promise<VulnerabilityRecord[]> {
+export default async function cveService(webserver: string, scanRepository: PostgresScanRepository): Promise<VulnerabilityRecord[]> {
   const shouldQuery = shouldQueryCves(webserver);
   if (!shouldQuery) {
     console.log("[CVE SERVICE] No se consultarán CVEs para el banner:", webserver);
     return [];
   }
 
-  // Ya lo tenemos cacheado en esta corrida? 
+  // Ya lo tenemos cacheado en esta corrida?
   if (cveCache.has(webserver)) {
     console.log("[CVE SERVICE] Cache hit para el banner:", webserver);
     return cveCache.get(webserver)!;
@@ -578,7 +577,7 @@ export default async function cveService(webserver: string): Promise<Vulnerabili
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 
-export async function cveServiceIterator(arrayOfWebservers: FinalizationTarget[]): Promise<Map<string, VulnerabilityRecord[]>> {
+export async function cveServiceIterator(arrayOfWebservers: FinalizationTarget[], scanRepository: PostgresScanRepository): Promise<Map<string, VulnerabilityRecord[]>> {
   const vulnerabilityMap = new Map<string, VulnerabilityRecord[]>();
 
   for (const item of arrayOfWebservers) {
@@ -586,7 +585,7 @@ export async function cveServiceIterator(arrayOfWebservers: FinalizationTarget[]
       // Verificamos si ya estaba cacheado antes de llamar al servicio
       const wasCached = cveCache.has(item.webserver);
 
-      const vulnerabilities = await cveService(item.webserver);
+      const vulnerabilities = await cveService(item.webserver, scanRepository);
       vulnerabilityMap.set(item.webserver, vulnerabilities);
 
       // Solo metemos el delay preventivo si realmente fue a la red (no hubo cache hit)

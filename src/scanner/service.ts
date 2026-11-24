@@ -7,18 +7,19 @@ import { SENSORS } from "../const";
 import type { DeltaEngineService } from "../delta/deltaService";
 import type { OrganizationService } from "../organizations/service";
 import type {
-  ASNIntel,
   AnalysisConfidence,
   AnalysisEvidence,
   AnalysisPhase,
   AnalysisState,
   AnalyzedTarget,
+  ASNIntel,
   AuthContext,
   FrontendAnalyzedTarget,
   HostDetailInfans,
   OpenPort,
   RadarReport,
   RadarWebhookRequest,
+  ScanHostAttempt,
   Technology,
   WhoisIntel,
 } from "../types";
@@ -315,7 +316,7 @@ export class ScanService {
   async finalizeScan(scanId: number): Promise<void> {
     const rows = await this.scanRepository.getTargetsForFinalization(scanId);
 
-    const vulnerabilitiesMap = await cveServiceIterator(rows);
+    const vulnerabilitiesMap = await cveServiceIterator(rows, this.scanRepository);
     const updates = rows.map((row): FinalizationTarget => {
       const openPorts = JSON.parse(row.openPortsJson) as OpenPort[];
       const httpStack = JSON.parse(row.httpStackJson) as Technology[];
@@ -576,7 +577,7 @@ export class ScanService {
                       statusCode: number;
                       requestHeader: string;
                       method: string;
-                    }) => ({
+                    }): ScanHostAttempt => ({
                       method: a.method || "GET",
                       header: a.requestHeader || null,
                       status: a.statusCode,
@@ -804,7 +805,7 @@ export class ScanService {
 
     let foundVulnerabilities: VulnerabilityRecord[] = [];
     if (scoringTarget.webserver) {
-      foundVulnerabilities = await cveService(scoringTarget.webserver);
+      foundVulnerabilities = await cveService(scoringTarget.webserver, this.scanRepository);
     }
 
     scoringTarget.vulnerabilities = foundVulnerabilities;
@@ -833,6 +834,10 @@ export class ScanService {
       ...enrichedResponse,
       payload: {
         ...enrichedResponse.payload,
+        http_intel: {
+          ...enrichedResponse.payload.http_intel,
+          attempts: scoringTarget.http_intel?.attempts || [],
+        },
         vulnerabilities: foundVulnerabilities,
         id: savedResults,
       },

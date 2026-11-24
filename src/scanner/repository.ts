@@ -1,3 +1,5 @@
+import type { VulnerabilityRecord } from "../../helpers/cveService";
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { PostgresDatabase } from "../../infra/postgres";
 import type {
   ASNIntel,
@@ -7,9 +9,7 @@ import type {
   OpenPort,
   WhoisIntel,
 } from "../types";
-import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
-import type { VulnerabilityRecord } from "../../helpers/cveService";
 
 function buildScanTargetPredicate(
   scanId: number,
@@ -204,7 +204,7 @@ export type ScanReportData = {
 };
 
 export class PostgresScanRepository {
-  constructor(private db: PostgresDatabase) { }
+  constructor(private db: PostgresDatabase) {}
 
   async saveUpdateByWebhook(
     scanId: number | bigint,
@@ -217,7 +217,8 @@ export class PostgresScanRepository {
     const host = target.host;
     const analysisPhase = target.analysis_phase ?? 2;
     const analysisState = target.analysis_state ?? "partial";
-    const analysisConfidence = target.analysis_confidence ?? (analysisPhase >= 3 ? "medium" : "low");
+    const analysisConfidence =
+      target.analysis_confidence ?? (analysisPhase >= 3 ? "medium" : "low");
     const evidenceJson = target.evidence ? JSON.stringify(target.evidence) : null;
     const whoisRaw = target.whois_raw || target.whois?.raw || null;
     const hasWhois = Boolean(
@@ -247,10 +248,7 @@ export class PostgresScanRepository {
         FOR UPDATE
       `,
         )
-        .get<{ id: number; analysisPhase: number; analysisState: string }>(
-          numericScanId,
-          host,
-        );
+        .get<{ id: number; analysisPhase: number; analysisState: string }>(numericScanId, host);
 
       if (!existing) {
         existing = await this.db
@@ -354,15 +352,15 @@ export class PostgresScanRepository {
           target.title || null,
           whoisRaw,
           target.webserver && target.webserver !== "Desconocido" ? target.webserver : null,
-          target.cdn === null || target.cdn === undefined ? null : (target.cdn ? 1 : 0),
+          target.cdn === null || target.cdn === undefined ? null : target.cdn ? 1 : 0,
           target.action ?? null,
           priority,
           appStatus,
           isServerTrustful ? 1 : 0,
-          hstsVal == null ? null : (hstsVal ? 1 : 0),
-          cspVal == null ? null : (cspVal ? 1 : 0),
-          xfoVal == null ? null : (xfoVal ? 1 : 0),
-          nosniffVal == null ? null : (nosniffVal ? 1 : 0),
+          hstsVal == null ? null : hstsVal ? 1 : 0,
+          cspVal == null ? null : cspVal ? 1 : 0,
+          xfoVal == null ? null : xfoVal ? 1 : 0,
+          nosniffVal == null ? null : nosniffVal ? 1 : 0,
           analysisPhase,
           analysisState,
           analysisConfidence,
@@ -546,8 +544,8 @@ export class PostgresScanRepository {
              'severity', v.severity,
              'score', v.score,
              'description', v.description
-              ))::text 
-           FROM vulnerabilities v 
+              ))::text
+           FROM vulnerabilities v
            WHERE v.target_id = t.id
         ), '[]') AS "vulnerabilitiesJson"
       FROM targets t LEFT JOIN whois_data w ON w.root_domain = t.root_domain
@@ -736,8 +734,8 @@ export class PostgresScanRepository {
              'severity', v.severity,
              'score', v.score,
              'description', v.description
-              ))::text 
-           FROM vulnerabilities v 
+              ))::text
+           FROM vulnerabilities v
            WHERE v.target_id = t.id
         ), '[]') AS "vulnerabilitiesJson"
       FROM targets t LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
@@ -1306,34 +1304,51 @@ export class PostgresScanRepository {
       .get(scanId, tenantId, organizationId);
     return Boolean(row);
   }
-  async getCveByServer(webserver: string) {
-    const cachedEntry = await this.db.prepare(`
-      SELECT vulnerabilities, updated_at 
-      FROM banner_cve_cache 
-      WHERE webserver = $1 
+  async getCveByServer(
+    webserver: string,
+  ): Promise<{ vulnerabilities: string; updated_at: string } | undefined> {
+    const cachedEntry = (await this.db
+      .prepare(
+        `
+      SELECT vulnerabilities, updated_at
+      FROM banner_cve_cache
+      WHERE webserver = $1
         AND updated_at >= NOW() - INTERVAL '24 hours'
-    `).get(webserver) as { vulnerabilities: string; updated_at: string } | undefined;
+    `,
+      )
+      .get(webserver)) as { vulnerabilities: string; updated_at: string } | undefined;
     return cachedEntry;
   }
-  async writeCveCacheByServer(webserver: string, uniqueVulnerabilities: VulnerabilityRecord[]) {
-    const writeCve = await this.db.prepare(`
+  async writeCveCacheByServer(
+    webserver: string,
+    uniqueVulnerabilities: VulnerabilityRecord[],
+  ): Promise<{ changes: number }> {
+    const writeCve = await this.db
+      .prepare(
+        `
       INSERT INTO banner_cve_cache (webserver, vulnerabilities, updated_at)
       VALUES ($1, $2, CURRENT_TIMESTAMP)
-      ON CONFLICT(webserver) DO UPDATE SET 
+      ON CONFLICT(webserver) DO UPDATE SET
         vulnerabilities = excluded.vulnerabilities,
         updated_at = CURRENT_TIMESTAMP
-    `).run(webserver, JSON.stringify(uniqueVulnerabilities));
-    return writeCve
+    `,
+      )
+      .run(webserver, JSON.stringify(uniqueVulnerabilities));
+    return writeCve;
   }
   async getUniqueWebservers(): Promise<string[]> {
-    const rows = await this.db.prepare(`
-    SELECT DISTINCT webserver 
-    FROM targets 
-    WHERE webserver IS NOT NULL 
-      AND webserver != '' 
+    const rows = (await this.db
+      .prepare(
+        `
+    SELECT DISTINCT webserver
+    FROM targets
+    WHERE webserver IS NOT NULL
+      AND webserver != ''
       AND webserver NOT LIKE '%desconocido%'
-  `).all() as Array<{ webserver: string }>;
+  `,
+      )
+      .all()) as Array<{ webserver: string }>;
 
-    return rows.map(r => r.webserver);
+    return rows.map((r): string => r.webserver);
   }
 }

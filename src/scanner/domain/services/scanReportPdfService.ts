@@ -1,11 +1,4 @@
-import {
-  PDFDocument,
-  StandardFonts,
-  rgb,
-  type PDFFont,
-  type PDFPage,
-  drawText,
-} from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 import type { ScanReportData } from "../../repository";
 
@@ -78,20 +71,12 @@ function clean(value: unknown): string {
     .trim();
 }
 
-function fitText(
-  text: string,
-  font: PDFFont,
-  size: number,
-  width: number,
-): string {
+function fitText(text: string, font: PDFFont, size: number, width: number): string {
   let fitted = clean(text);
   const suffix = "...";
   if (width <= 0) return "";
   if (font.widthOfTextAtSize(fitted, size) <= width) return fitted;
-  while (
-    fitted.length > 0 &&
-    font.widthOfTextAtSize(`${fitted}${suffix}`, size) > width
-  ) {
+  while (fitted.length > 0 && font.widthOfTextAtSize(`${fitted}${suffix}`, size) > width) {
     fitted = fitted.slice(0, -1);
   }
   return fitted ? `${fitted}${suffix}` : "";
@@ -118,12 +103,7 @@ function parseVulnerabilities(target: ReportTarget): VulnerabilityRow[] {
   return parseJson<VulnerabilityRow[]>(target.vulnerabilitiesJson, []);
 }
 
-function drawSectionTitle(
-  page: PDFPage,
-  title: string,
-  y: number,
-  font: PDFFont,
-): number {
+function drawSectionTitle(page: PDFPage, title: string, y: number, font: PDFFont): number {
   page.drawText(clean(title).toUpperCase(), {
     x: MARGIN,
     y,
@@ -187,7 +167,7 @@ function drawBarChart(
   let cursor = y - 14;
   const labelWidth = 95;
   const barWidth = width - labelWidth - 25;
-  const maxValue = Math.max(1, ...entries.map((entry) => entry.value));
+  const maxValue = Math.max(1, ...entries.map((entry): number => entry.value));
 
   for (const entry of entries) {
     page.drawText(fitText(entry.label, regular, 7.5, labelWidth - 5), {
@@ -226,8 +206,8 @@ function drawBarChart(
 }
 
 function getPortHostCount(targets: ReportTarget[], portNumber: number): number {
-  return targets.filter((target) =>
-    parsePorts(target).some((port) => port.port === portNumber),
+  return targets.filter((target): boolean =>
+    parsePorts(target).some((port): boolean => port.port === portNumber),
   ).length;
 }
 
@@ -235,10 +215,9 @@ function getHighestSeverity(
   vulnerabilities: VulnerabilityRow[],
 ): VulnerabilityRow["severity"] | null {
   if (vulnerabilities.length === 0) return null;
-  return vulnerabilities.reduce((highest, current) =>
-    SEVERITY_ORDER[current.severity] > SEVERITY_ORDER[highest]
-      ? current.severity
-      : highest,
+  return vulnerabilities.reduce(
+    (highest, current): VulnerabilityRow["severity"] =>
+      SEVERITY_ORDER[current.severity] > SEVERITY_ORDER[highest] ? current.severity : highest,
     vulnerabilities[0]!.severity,
   );
 }
@@ -318,7 +297,11 @@ function drawExecutiveSummaryPage(
     { label: "GLOBAL RISK", value: "HIGH", color: ACCENT_RED },
     { label: "DISCOVERED ASSETS", value: String(data.scan.totalHosts), color: TEXT_DARK },
     { label: "EXPOSED SERVICES", value: String(data.scan.totalPorts), color: TEXT_DARK },
-    { label: "SECURITY GAPS", value: String(targets.filter(t => t.hsts === 0 || t.csp === 0).length), color: ACCENT_ORANGE },
+    {
+      label: "SECURITY GAPS",
+      value: String(targets.filter((t): boolean => t.hsts === 0 || t.csp === 0).length),
+      color: ACCENT_ORANGE,
+    },
   ];
 
   const kpiGap = 8;
@@ -363,8 +346,8 @@ function drawExecutiveSummaryPage(
       ? Math.round((data.scan.reachableHosts / data.scan.totalHosts) * 100)
       : 0;
 
-  const missingHsts = targets.filter((target) => target.hsts === 0).length;
-  const missingCsp = targets.filter((target) => target.csp === 0).length;
+  const missingHsts = targets.filter((target): boolean => target.hsts === 0).length;
+  const missingCsp = targets.filter((target): boolean => target.csp === 0).length;
   const sshHosts = getPortHostCount(targets, 22);
 
   const summaryText =
@@ -386,12 +369,17 @@ function drawExecutiveSummaryPage(
   }
 
   const portEntries = [...topPorts.entries()]
-    .sort((a, b) => b[1].count - a[1].count)
+    .sort((a, b): number => b[1].count - a[1].count)
     .slice(0, 3)
-    .map(([port, info]) => ({
-      label: `Port ${port} / ${info.service || "unknown"}`,
-      value: info.count,
-    }));
+    .map(
+      ([port, info]: [number, { count: number; service: string | null }]): {
+        label: string;
+        value: number;
+      } => ({
+        label: `Port ${port} / ${info.service || "unknown"}`,
+        value: info.count,
+      }),
+    );
 
   if (portEntries.length === 0) portEntries.push({ label: "No ports detected", value: 0 });
 
@@ -403,8 +391,26 @@ function drawExecutiveSummaryPage(
   ];
 
   const chartStartY = y;
-  const leftEnd = drawBarChart(page, "Most Frequent Exposed Ports", portEntries, MARGIN, chartStartY, 240, bold, regular);
-  const rightEnd = drawBarChart(page, "Security Signals & Gaps", securityEntries, MARGIN + 260, chartStartY, 240, bold, regular);
+  const leftEnd = drawBarChart(
+    page,
+    "Most Frequent Exposed Ports",
+    portEntries,
+    MARGIN,
+    chartStartY,
+    240,
+    bold,
+    regular,
+  );
+  const rightEnd = drawBarChart(
+    page,
+    "Security Signals & Gaps",
+    securityEntries,
+    MARGIN + 260,
+    chartStartY,
+    240,
+    bold,
+    regular,
+  );
 
   y = Math.min(leftEnd, rightEnd) - 12;
 
@@ -465,9 +471,27 @@ function drawInventoryAndContextPage(
     color: BG_DARK,
   });
 
-  page.drawText("SUBDOMAIN / HOST", { x: MARGIN + 4, y: y - 9, font: bold, size: 7.5, color: WHITE });
-  page.drawText("STACK / PORTS", { x: MARGIN + 175, y: y - 9, font: bold, size: 7.5, color: WHITE });
-  page.drawText("CVES DETECTED", { x: MARGIN + 325, y: y - 9, font: bold, size: 7.5, color: WHITE });
+  page.drawText("SUBDOMAIN / HOST", {
+    x: MARGIN + 4,
+    y: y - 9,
+    font: bold,
+    size: 7.5,
+    color: WHITE,
+  });
+  page.drawText("STACK / PORTS", {
+    x: MARGIN + 175,
+    y: y - 9,
+    font: bold,
+    size: 7.5,
+    color: WHITE,
+  });
+  page.drawText("CVES DETECTED", {
+    x: MARGIN + 325,
+    y: y - 9,
+    font: bold,
+    size: 7.5,
+    color: WHITE,
+  });
   page.drawText("SEVERITY", { x: MARGIN + 450, y: y - 9, font: bold, size: 7.5, color: WHITE });
 
   y -= 20;
@@ -481,21 +505,45 @@ function drawInventoryAndContextPage(
 
     const stack =
       parseStack(target)
-        .map((item) => `${item.name}${item.version ? ` ${item.version}` : ""}`)
+        .map((item): string => `${item.name}${item.version ? ` ${item.version}` : ""}`)
         .join(", ") ||
       target.webserver ||
       "Standard HTTP";
 
     const vulnerabilities = parseVulnerabilities(target);
-    const cves = vulnerabilities.map((v) => v.cve_id).join(", ") || "None detected";
+    const cves = vulnerabilities.map((v): string => v.cve_id).join(", ") || "None detected";
     const severity = getHighestSeverity(vulnerabilities);
     const severityLabel = severity ?? "NONE";
     const severityColor = severity ? getSeverityColor(severity) : TEXT_MUTED;
 
-    page.drawText(fitText(target.host, bold, 7.5, 165), { x: MARGIN + 4, y, font: bold, size: 7.5, color: TEXT_DARK });
-    page.drawText(fitText(stack, regular, 7, 140), { x: MARGIN + 175, y, font: regular, size: 7, color: TEXT_MUTED });
-    page.drawText(fitText(cves, regular, 7, 115), { x: MARGIN + 325, y, font: regular, size: 7, color: severityColor });
-    page.drawText(severityLabel, { x: MARGIN + 450, y, font: bold, size: 7.5, color: severityColor });
+    page.drawText(fitText(target.host, bold, 7.5, 165), {
+      x: MARGIN + 4,
+      y,
+      font: bold,
+      size: 7.5,
+      color: TEXT_DARK,
+    });
+    page.drawText(fitText(stack, regular, 7, 140), {
+      x: MARGIN + 175,
+      y,
+      font: regular,
+      size: 7,
+      color: TEXT_MUTED,
+    });
+    page.drawText(fitText(cves, regular, 7, 115), {
+      x: MARGIN + 325,
+      y,
+      font: regular,
+      size: 7,
+      color: severityColor,
+    });
+    page.drawText(severityLabel, {
+      x: MARGIN + 450,
+      y,
+      font: bold,
+      size: 7.5,
+      color: severityColor,
+    });
 
     y -= 15;
     drawRule(page, y + 4);
@@ -513,7 +561,7 @@ function drawInventoryAndContextPage(
         font: regular,
         size: 7,
         color: TEXT_MUTED,
-      }
+      },
     );
   }
 }
@@ -535,17 +583,14 @@ export class ScanReportPdfService {
     drawInventoryAndContextPage(doc, data, regular, bold);
 
     const pages = doc.getPages();
-    pages.forEach((page, index) => {
-      page.drawText(
-        `RADAR // Scan #${data.scan.id} | Page ${index + 1} of ${pages.length}`,
-        {
-          x: MARGIN,
-          y: 18,
-          font: regular,
-          size: 7,
-          color: TEXT_MUTED,
-        },
-      );
+    pages.forEach((page, index): void => {
+      page.drawText(`RADAR // Scan #${data.scan.id} | Page ${index + 1} of ${pages.length}`, {
+        x: MARGIN,
+        y: 18,
+        font: regular,
+        size: 7,
+        color: TEXT_MUTED,
+      });
     });
 
     return doc.save();

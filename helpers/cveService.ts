@@ -1,6 +1,7 @@
 import type { FinalizationTarget, PostgresScanRepository } from '../src/scanner/repository';
 
 const api = "https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch="
+const NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 
 const cveCache = new Map<string, VulnerabilityRecord[]>();
 
@@ -136,6 +137,23 @@ export function extractCpeVersion(criteria: string): string | null {
   const version = parts[5];
   if (!version || version === "*" || version === "-") return null;
   return version;
+}
+
+function buildKeywordSearch(tech: ParsedBanner): string {
+  const productNames: Record<string, string> = {
+    "apache:http_server": "Apache",
+    "nginx:nginx": "nginx",
+    "microsoft:iis": "Microsoft IIS",
+    "openssl:openssl": "OpenSSL",
+    "php:php": "PHP",
+    "lighttpd:lighttpd": "lighttpd",
+    "openresty:openresty": "OpenResty",
+  };
+
+  const key = `${tech.vendor}:${tech.product}`;
+  const productName = productNames[key] ?? tech.vendor;
+
+  return `${productName} ${tech.version}`;
 }
 
 // ── Core: check whether a single CPE match covers the target ─────────────────
@@ -349,12 +367,6 @@ export interface ParsedBanner {
   version: string;
 }
 
-export interface ParsedBanner {
-  vendor: string;
-  product: string;
-  version: string;
-}
-
 export function parseWebserverBanner(banner: string | null | undefined): ParsedBanner | ParsedBanner[] {
   if (!banner || typeof banner !== 'string' || banner.trim() === '') {
     return { vendor: "unknown", product: "unknown", version: "0.0.0" };
@@ -500,77 +512,169 @@ async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<R
   }
   throw new Error("[NVD API ERROR] Se agotaron los reintentos por errores de servidor / rate limit.");
 }
-export default async function cveService(webserver: string, scanRepository: PostgresScanRepository): Promise<VulnerabilityRecord[]> {
+export default async function cveService(
+  webserver: string,
+  scanRepository: PostgresScanRepository
+): Promise<VulnerabilityRecord[]> {
   const shouldQuery = shouldQueryCves(webserver);
+
+  console.log("[CVE SERVICE] Se consultarán para:", webserver);
+
   if (!shouldQuery) {
-    console.log("[CVE SERVICE] No se consultarán CVEs para el banner:", webserver);
+    console.log(
+      "[CVE SERVICE] No se consultarán CVEs para el banner:",
+      webserver
+    );
     return [];
   }
 
-  // Ya lo tenemos cacheado en esta corrida?
+  const parsed = parseWebserverBanner(webserver);
+
+  // L1: caché en memoria
   if (cveCache.has(webserver)) {
-    console.log("[CVE SERVICE] Cache hit para el banner:", webserver);
-    return cveCache.get(webserver)!;
+    const cachedVulnerabilities = cveCache.get(webserver)!;
+
+    if (cachedVulnerabilities.length > 0) {
+      console.log("[CVE SERVICE] Cache hit (RAM) para:", webserver);
+      return cachedVulnerabilities;
+    }
+
+    // Una caché vacía no debe impedir una nueva consulta.
+    cveCache.delete(webserver);
   }
 
-  const parsed = parseWebserverBanner(webserver);
+  console.log("[CVE SERVICE] Tecnologías parseadas:", parsed);
+
   const techs = Array.isArray(parsed) ? parsed : [parsed];
 
   const validTechs = techs.filter(
-    t => t.version !== "0.0.0" && t.version !== "unknown" && t.vendor !== "unknown"
+    t =>
+      t.version !== "0.0.0" &&
+      t.version !== "unknown" &&
+      t.vendor !== "unknown"
   );
 
   if (validTechs.length === 0) {
-    console.log("[CVE SERVICE] Se descartó el banner por falta de versión válida:", webserver);
+    console.log(
+      "[CVE SERVICE] Se descartó el banner por falta de versión válida:",
+      webserver
+    );
     return [];
   }
 
   const allVulnerabilities: VulnerabilityRecord[] = [];
 
-  // 2. Check L2 (Base de Datos a través del repositorio)
+  // L2: caché en base de datos
   try {
     const getCveCache = await scanRepository.getCveByServer(webserver);
 
-    if (getCveCache && getCveCache.vulnerabilities) {
-      console.log("[CVE SERVICE] Cache hit (DB) para el banner:", webserver);
-      const parsedVulns = JSON.parse(getCveCache.vulnerabilities) as VulnerabilityRecord[];
+    if (getCveCache?.vulnerabilities) {
+      const parsedVulns = JSON.parse(
+        getCveCache.vulnerabilities
+      ) as VulnerabilityRecord[];
 
-      // Subimos a RAM (L1) para acelerar próximas pasadas en esta ejecución
-      cveCache.set(webserver, parsedVulns);
-      return parsedVulns;
+      if (parsedVulns.length > 0) {
+        console.log("[CVE SERVICE] Cache hit (DB) para:", webserver);
+
+        cveCache.set(webserver, parsedVulns);
+        return parsedVulns;
+      }
+
+      console.log(
+        "[CVE SERVICE] Cache DB vacía. Se volverá a consultar NVD:",
+        webserver
+      );
     }
   } catch (dbError) {
-    console.error("[CVE SERVICE DB ERROR] Falló al consultar la caché en DB:", dbError);
-    // Si falla la DB, continuamos al fetch externo como fallback de seguridad
+    console.error(
+      "[CVE SERVICE DB ERROR] Falló al consultar la caché en DB:",
+      dbError
+    );
+    // Si falla la DB, continuamos con el fetch externo.
   }
+
+  // Consulta NVD por cada tecnología detectada.
   try {
-    const res = await fetchWithRetry(`${api}${webserver}`);
-
-    if (!res.ok) {
-      console.error("[CVE SERVICE ERROR] Error al obtener CVEs para:", webserver, res.status, res.statusText);
-      throw new Error("Failed to fetch CVEs");
-    }
-
-    const vulnerabilities = await res.json() as NvdResponse;
-
     for (const tech of validTechs) {
-      const results = parseNvdResponse(vulnerabilities, tech.vendor, tech.product, tech.version);
+      const keywordSearch = buildKeywordSearch(tech);
+
+      const url =
+        `${NVD_CVE_API}?keywordSearch=${encodeURIComponent(keywordSearch)}`;
+
+      console.log("[CVE SERVICE] Consultando NVD:", {
+        webserver,
+        keywordSearch,
+        url,
+      });
+
+      const res = await fetchWithRetry(url);
+
+      if (!res.ok) {
+        console.error(
+          "[CVE SERVICE ERROR] Error al consultar NVD:",
+          keywordSearch,
+          res.status,
+          res.statusText
+        );
+
+        throw new Error(
+          `NVD request failed: ${res.status} ${res.statusText}`
+        );
+      }
+
+      const response = await res.json() as NvdResponse;
+
+      console.log("[CVE SERVICE] Respuesta NVD:", {
+        keywordSearch,
+        returnedByNvd: response.vulnerabilities.length,
+      });
+
+      const results = parseNvdResponse(
+        response,
+        tech.vendor,
+        tech.product,
+        tech.version
+      );
+
+      console.log("[CVE SERVICE] Resultados filtrados:", {
+        keywordSearch,
+        matchedByParser: results.length,
+      });
+
       allVulnerabilities.push(...results);
     }
 
+    // Deduplicación por CVE ID.
     const uniqueVulnerabilities = Array.from(
-      new Map(allVulnerabilities.map(v => [v.cve_id, v])).values()
+      new Map(
+        allVulnerabilities.map(v => [v.cve_id, v])
+      ).values()
     );
 
-    // Guardamos el resultado en la caché
-    await scanRepository.writeCveCacheByServer(webserver, uniqueVulnerabilities);
-    cveCache.set(webserver, uniqueVulnerabilities);
+    console.log("[CVE SERVICE] Resultado final:", {
+      webserver,
+      totalVulnerabilities: uniqueVulnerabilities.length,
+    });
+
+    // Persistimos y cacheamos únicamente resultados no vacíos.
+    if (uniqueVulnerabilities.length > 0) {
+      await scanRepository.writeCveCacheByServer(
+        webserver,
+        uniqueVulnerabilities
+      );
+
+      cveCache.set(webserver, uniqueVulnerabilities);
+    }
 
     return uniqueVulnerabilities;
-  }
-  catch (error) {
-    console.error("[CVE SERVICE ERROR] Error al obtener CVEs para:", webserver, error);
-    throw new Error("Failed to fetch CVEs");
+  } catch (error) {
+    console.error(
+      "[CVE SERVICE ERROR] Error al obtener CVEs para:",
+      webserver,
+      error
+    );
+
+    throw error;
   }
 }
 
@@ -584,6 +688,7 @@ export async function cveServiceIterator(arrayOfWebservers: FinalizationTarget[]
     if (item.webserver && !vulnerabilityMap.has(item.webserver)) {
       // Verificamos si ya estaba cacheado antes de llamar al servicio
       const wasCached = cveCache.has(item.webserver);
+      console.log("[CVE ITERATOR]:", item.webserver, wasCached ? "(cache hit)" : "(fetching)");
 
       const vulnerabilities = await cveService(item.webserver, scanRepository);
       vulnerabilityMap.set(item.webserver, vulnerabilities);

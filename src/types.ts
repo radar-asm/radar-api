@@ -214,7 +214,7 @@ export interface EventPublisher {
 
 export interface RadarWebhookRequest {
   event: string;
-  status: "process" | "processing" | "success" | "completed";
+  status: "process" | "processing" | "success" | "completed"|"failed"|"partial";
   payload: EventSubdomainAnalisys | EventPhaseEnd;
 }
 

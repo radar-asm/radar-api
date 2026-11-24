@@ -39,11 +39,11 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
       http: Boolean(httpStatus || detectedServer),
       whois: Boolean(payload.whois || payload.whois_raw),
       nmap: false,
-      whatweb: false,
+      whatweb: Boolean(payload.http_stack && payload.http_stack.length > 0),
     },
-    priority: 0,
-    infra_type: 0,
-    action: payload?.total_stages_executed || 0,
+    priority: payload.priority || 0,
+    infra_type: payload.infra_type || 0,
+    action: payload?.action || 0,
 
     // Preservar datos de red BGP / Infraestructura
     asn: payload.asn || null,
@@ -66,7 +66,7 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     http_stack: (payload.http_stack as Technology[]) || [],
     open_ports: (payload.open_ports as OpenPort[]) || [],
     vulnerabilities: payload.vulnerabilities || [],
-    infra_status: null,
+    infra_status: payload.infra_status || null,
     app_status: payload.app_status || 0,
 
     whois: payload.whois || {
@@ -80,16 +80,16 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
     },
 
     query: payload.ip || null,
-    hosting: null,
-    proxy: false,
-    reverse: null,
+    hosting: payload.hosting || null,
+    proxy: payload.proxy || null,
+    reverse: payload.reverse || null,
     as: payload.asn || null,
     org: payload.asn_owner || null,
-    regionName: null,
-    status: null,
-    message: null,
-    isProxy: null,
-    isCloud: null,
+    regionName: payload.regionName || null,
+    status: payload.status || null,
+    message: payload.message || null,
+    isProxy: payload.isProxy || null,
+    isCloud: payload.isCloud || null,
     whois_raw: payload.whois_raw || null,
   };
 }

@@ -1,6 +1,14 @@
 {
-  "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/index.ts", "src/worker.ts"],
-  "project": ["src/**/*.ts"],
-  "ignore": ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**", "dist/**"]
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": ["server.ts", "infra/**/*.ts", "scripts/**/*.ts", "src/seed.ts", "test/**/*.test.ts"],
+  "project": [
+    "server.ts",
+    "src/**/*.ts",
+    "helpers/**/*.ts",
+    "infra/**/*.ts",
+    "middlewares/**/*.ts",
+    "scripts/**/*.ts",
+    "test/**/*.ts"
+  ],
+  "ignore": ["dist/**"]
 }

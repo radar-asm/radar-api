@@ -9,11 +9,16 @@ export default tseslint.config(
       "node_modules/**",
       "coverage/**",
       ".husky/**",
+      "eslint.config.js",
+      "lint-staged.config.mjs",
       "src/middlewares/sanitize.ts",
     ],
   },
   eslint.configs.recommended,
-  ...tseslint.configs.recommendedTypeChecked,
+  ...tseslint.configs.recommendedTypeChecked.map((config) => ({
+    ...config,
+    files: ["**/*.ts"],
+  })),
   eslintPluginPrettierRecommended,
   {
     files: ["**/*.ts"],

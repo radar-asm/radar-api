@@ -2,16 +2,16 @@ import { emailService } from "../../helpers/emailService";
 import { db } from "../../infra/db";
 import { apiEvents, streamService } from "../../infra/events";
 import { DeltaController } from "../delta/deltaController";
+import { PostgresDeltaRepository } from "../delta/deltaRepositorio";
 import { DeltaEngineService } from "../delta/deltaService";
 import { OrganizationController } from "../organizations/controller";
 import { PostgresOrganizationRepository } from "../organizations/repository";
-import { PostgresDeltaRepository } from "../delta/deltaRepositorio";
 import { OrganizationService } from "../organizations/service";
 import { ScanController } from "../scanner/controller";
-import { PostgresScanRepository } from "../scanner/repository";
-import { ScanService } from "../scanner/service";
 import { HttpAttemptsService } from "../scanner/domain/services/httpAttemptsService";
 import { ScanReportPdfService } from "../scanner/domain/services/scanReportPdfService";
+import { PostgresScanRepository } from "../scanner/repository";
+import { ScanService } from "../scanner/service";
 import { PostgresTenantRepository } from "../tenants/repository";
 import { UserController } from "../users/controller";
 import { PostgresUserRepository } from "../users/repository";
@@ -21,7 +21,6 @@ const tenantRepository = new PostgresTenantRepository(db);
 const deltaRepository = new PostgresDeltaRepository(db);
 const userRepository = new PostgresUserRepository(db);
 export const orgRepository = new PostgresOrganizationRepository(db);
-
 export const userService = new UserService(
   db,
   tenantRepository,
@@ -29,18 +28,18 @@ export const userService = new UserService(
   orgRepository,
   emailService,
 );
-export const orgService = new OrganizationService(orgRepository, userService, emailService);
+const orgService = new OrganizationService(orgRepository, userService, emailService);
 export const userController = new UserController(userService);
 export const orgController = new OrganizationController(orgService, userService);
 
-export const scanRepository = new PostgresScanRepository(db);
+const scanRepository = new PostgresScanRepository(db);
 
-export const deltaService = new DeltaEngineService(scanRepository, deltaRepository);
+const deltaService = new DeltaEngineService(scanRepository, deltaRepository);
 export const deltaController = new DeltaController(deltaService);
 
 const httpAttemptsService = new HttpAttemptsService(scanRepository);
 const scanReportPdfService = new ScanReportPdfService();
-export const scanService = new ScanService(
+const scanService = new ScanService(
   scanRepository,
   httpAttemptsService,
   scanReportPdfService,

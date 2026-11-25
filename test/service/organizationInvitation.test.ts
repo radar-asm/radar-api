@@ -1,7 +1,6 @@
 // import { expect, test } from "bun:test";
 // import { OrganizationService } from "../../src/organizations/service";
 
-
 // test("organization invitation happy path: create/list/reject/revoke/accept", async () => {
 //  const state = {
 //   invitations: [] as Array<{

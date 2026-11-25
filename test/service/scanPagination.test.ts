@@ -1,36 +1,39 @@
 import { describe, expect, test } from "bun:test";
-import { ScanService } from "../../src/scanner/service";
 import type { PostgresScanRepository } from "../../src/scanner/repository";
+import { ScanService } from "../../src/scanner/service";
 
 describe("ScanService pagination metadata", (): void => {
   test("getLatestScanDashboard reports global host count and page state", async (): Promise<void> => {
     const repository = {
-      findLastScanByTarget: async (): Promise<{
+      findLastScanByTarget: (): Promise<{
         scanId: number;
         targetRoot: string;
         createdAt: string;
         scanTenantId: number;
-      }> => ({
-        scanId: 7,
-        targetRoot: "example.com",
-        createdAt: "2026-11-04T00:00:00.000Z",
-        scanTenantId: 2,
-      }),
-      findTargetsMetadataByScanId: async (): Promise<[]> => [],
-      countTargetsByScanId: async (): Promise<number> => 5,
-      countAssetsInPreviousScan: async (): Promise<number> => 3,
-      getScanFilterOptions: async (): Promise<{
+      }> =>
+        Promise.resolve({
+          scanId: 7,
+          targetRoot: "example.com",
+          createdAt: "2026-11-04T00:00:00.000Z",
+          scanTenantId: 2,
+        }),
+      findTargetsMetadataByScanId: (): Promise<[]> => Promise.resolve([]),
+      countTargetsByScanId: (): Promise<number> => Promise.resolve(5),
+      countAssetsInPreviousScan: (): Promise<number> => Promise.resolve(3),
+      getScanFilterOptions: (): Promise<{
         httpStatus: number[];
         Ports: number[];
         ASN: string[];
         webTechStack: string[];
-      }> => ({
-        httpStatus: [200, 429],
-        Ports: [80, 443],
-        ASN: ["AS64500"],
-        webTechStack: ["Apache 2.2.2"],
-      }),
+      }> =>
+        Promise.resolve({
+          httpStatus: [200, 429],
+          Ports: [80, 443],
+          ASN: ["AS64500"],
+          webTechStack: ["Apache 2.2.2"],
+        }),
     } as unknown as PostgresScanRepository;
+
     const service = new ScanService(
       repository,
       {} as never,
@@ -62,20 +65,22 @@ describe("ScanService pagination metadata", (): void => {
 
   test("getScanHostsForDelta reports the same pagination contract", async (): Promise<void> => {
     const repository = {
-      findTargetsMetadataByScanId: async (): Promise<[]> => [],
-      countTargetsByScanId: async (): Promise<number> => 5,
-      getScanFilterOptions: async (): Promise<{
+      findTargetsMetadataByScanId: (): Promise<[]> => Promise.resolve([]),
+      countTargetsByScanId: (): Promise<number> => Promise.resolve(5),
+      getScanFilterOptions: (): Promise<{
         httpStatus: number[];
         Ports: number[];
         ASN: string[];
         webTechStack: string[];
-      }> => ({
-        httpStatus: [0, 301],
-        Ports: [],
-        ASN: [],
-        webTechStack: [],
-      }),
+      }> =>
+        Promise.resolve({
+          httpStatus: [0, 301],
+          Ports: [],
+          ASN: [],
+          webTechStack: [],
+        }),
     } as unknown as PostgresScanRepository;
+
     const service = new ScanService(
       repository,
       {} as never,

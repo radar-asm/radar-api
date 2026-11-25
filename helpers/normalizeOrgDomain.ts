@@ -9,5 +9,8 @@ export const normalizeOrgDomain = (input: string): string => {
   const rootDomain = parsed.domain || parsed.hostname || "";
 
   // Solo quitamos 'www.' en caso de que quede un hostname residual
-  return rootDomain.replace(/^www\./, "").toLowerCase().trim();
+  return rootDomain
+    .replace(/^www\./, "")
+    .toLowerCase()
+    .trim();
 };

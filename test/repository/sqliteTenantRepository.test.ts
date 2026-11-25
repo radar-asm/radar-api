@@ -1,8 +1,6 @@
-
 // import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 // import { Database } from "bun:sqlite";
 // import {SQLiteTenantRepository} from "../../src/tenants/repository"
-
 
 // describe("SQLiteTenantRepository - Vulnerability & Logic Audit", () => {
 //   let db: Database;
@@ -68,14 +66,14 @@
 
 //   test("Mapea correctamente parámetros en orden para getUserOrganizations", async () => {
 //     const tenantId = await repo.createTenant({ name: "Corp", tenantType: "company_internal" });
-    
+
 //     db.run("INSERT INTO organizations (id, name, root_domain, verified) VALUES (10, 'Target Org', 'target.com', 1)");
 //     await repo.linkOrganization(tenantId, 10, 99, "external_auditor");
 
 //     db.run("INSERT INTO scans (tenant_id, organization_id) VALUES (?, ?)", [tenantId, 10]);
 
 //     const orgs = await repo.getUserOrganizations(tenantId, 99);
-    
+
 //     expect(orgs.length).toBe(1);
 //     expect(orgs[0].organization_id).toBe(10);
 //     expect(orgs[0].last_scan_id).toBe(1);

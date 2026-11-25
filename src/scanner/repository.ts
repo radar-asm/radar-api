@@ -1,11 +1,17 @@
 import type { VulnerabilityRecord } from "../../helpers/cveService";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
-import type { PostgresDatabase } from "../../infra/postgres";
+import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
+import type { CDN_PROVIDERS } from "../const";
 import type {
   ASNIntel,
+  AnalysisConfidence,
+  AnalysisPhase,
+  AnalysisState,
   AnalyzedTarget,
   BypassAttempt,
+  ChangeType,
   HostDetailInfans,
+  INFRA_TYPE,
   OpenPort,
   WhoisIntel,
 } from "../types";
@@ -81,6 +87,31 @@ function buildScanTargetPredicate(
   return { where: conditions.join(" AND "), parameters };
 }
 
+export interface CachedCveEntry {
+  vulnerabilities: string;
+  updated_at: Date;
+}
+
+function parseCachedCveEntry(row: QueryRow): CachedCveEntry {
+  if (typeof row.vulnerabilities !== "string" || !(row.updated_at instanceof Date)) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en banner_cve_cache");
+  }
+
+  return {
+    vulnerabilities: row.vulnerabilities,
+    updated_at: row.updated_at,
+  };
+}
+
+function parseWebserverRow(row: QueryRow): string {
+  if (typeof row.webserver !== "string") {
+    throw new Error(
+      "[REPOSITORY ERROR] Fila inválida en getUniqueWebservers: webserver no es string",
+    );
+  }
+
+  return row.webserver;
+}
 type TargetBaseRow = {
   id: number;
   scanTenantId: number;
@@ -90,17 +121,17 @@ type TargetBaseRow = {
   whoisRaw: string | null;
   statusCode: number;
   webserver: string;
-  appStatus: number;
+  appStatus: 0 | 1;
   priority: number;
-  cdn: number;
+  cdn: CDN_PROVIDERS;
   rootDomain: string | null;
   hsts: number | null;
   csp: number | null;
   xfo: number | null;
   nosniff: number | null;
-  analysisPhase: number;
-  analysisState: string;
-  analysisConfidence: string;
+  analysisPhase: AnalysisPhase;
+  analysisState: AnalysisState;
+  analysisConfidence: AnalysisConfidence;
   evidenceJson: string | null;
 };
 
@@ -123,17 +154,17 @@ export type FinalizationTarget = {
   statusCode: number;
   title: string | null;
   webserver: string | null;
-  cdn: number;
-  infraType: number;
+  cdn: CDN_PROVIDERS;
+  infraType: INFRA_TYPE;
   priority: number;
-  appStatus: number;
+  appStatus: 0 | 1;
   hsts: number | null;
   csp: number | null;
   xfo: number | null;
   nosniff: number | null;
-  analysisPhase: number;
-  analysisState: string;
-  analysisConfidence: string;
+  analysisPhase: AnalysisPhase;
+  analysisState: AnalysisState;
+  analysisConfidence: AnalysisConfidence;
   evidenceJson: string | null;
   openPortsJson: string;
   httpStackJson: string;
@@ -166,10 +197,10 @@ export type ScanReportData = {
     title: string | null;
     webserver: string | null;
     priority: number;
-    cdn: number;
+    cdn: CDN_PROVIDERS;
     scanStatus: string;
-    analysisPhase: number;
-    analysisState: string;
+    analysisPhase: AnalysisPhase;
+    analysisState: AnalysisState;
     analysisConfidence: string;
     evidenceJson: string | null;
     hsts: number | null;
@@ -186,15 +217,15 @@ export type ScanReportData = {
     asnOwner: string | null;
     country: string | null;
     region: string | null;
-    isCloud: number | null;
-    isProxy: number | null;
+    isCloud: 0 | 1 | null;
+    isProxy: 0 | 1 | null;
     portsJson: string;
     stackJson: string;
     attemptsJson: string;
   }>;
   changes: Array<{
     host: string;
-    changeType: 1 | 2 | 3 | null;
+    changeType: ChangeType | null;
     fieldChanged: string | null;
     oldValue: string | null;
     newValue: string | null;
@@ -210,7 +241,7 @@ export class PostgresScanRepository {
     scanId: number | bigint,
     target: AnalyzedTarget,
     priority: number,
-    appStatus: number,
+    appStatus: 0 | 1,
     isServerTrustful: boolean,
   ): Promise<number | false> {
     const numericScanId = Number(scanId);
@@ -248,7 +279,10 @@ export class PostgresScanRepository {
         FOR UPDATE
       `,
         )
-        .get<{ id: number; analysisPhase: number; analysisState: string }>(numericScanId, host);
+        .get<{ id: number; analysisPhase: AnalysisPhase; analysisState: AnalysisState }>(
+          numericScanId,
+          host,
+        );
 
       if (!existing) {
         existing = await this.db
@@ -261,7 +295,7 @@ export class PostgresScanRepository {
           RETURNING id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
         `,
           )
-          .get<{ id: number; analysisPhase: number; analysisState: string }>(
+          .get<{ id: number; analysisPhase: AnalysisPhase; analysisState: AnalysisState }>(
             numericScanId,
             host,
             target.ip || "0.0.0.0",
@@ -642,7 +676,7 @@ export class PostgresScanRepository {
       organizationName: string | null;
       targetRoot: string;
       scanId: number;
-      createdAt: string;
+      createdAt: Date;
     }>
   > {
     return this.db
@@ -670,7 +704,7 @@ export class PostgresScanRepository {
         organizationName: string | null;
         targetRoot: string;
         scanId: number;
-        createdAt: string;
+        createdAt: Date;
       }>(tenantId, userId);
   }
 
@@ -697,9 +731,9 @@ export class PostgresScanRepository {
       csp: boolean | null;
       xfo: boolean | null;
       nosniff: boolean | null;
-      analysisPhase: number;
-      analysisState: string;
-      analysisConfidence: string;
+      analysisPhase: AnalysisPhase;
+      analysisState: AnalysisState;
+      analysisConfidence: AnalysisConfidence;
       evidenceJson: string | null;
       vulnerabilitiesJson: string;
       open_ports_raw: string;
@@ -1017,7 +1051,7 @@ export class PostgresScanRepository {
   ): Promise<
     Array<{
       id: number;
-      createdAt: string;
+      createdAt: Date;
       added: number;
       removed: number;
       mutated: number;
@@ -1128,9 +1162,9 @@ export class PostgresScanRepository {
         country: string;
         asname: string;
         region: string;
-        hosting: number | null;
-        isCloud: number | null;
-        isProxy: number | null;
+        hosting: 0 | 1 | null;
+        isCloud: 0 | 1 | null;
+        isProxy: 0 | 1 | null;
         reverse: string;
         lastUpdated: string;
       }>(ip, tenantId);
@@ -1304,10 +1338,8 @@ export class PostgresScanRepository {
       .get(scanId, tenantId, organizationId);
     return Boolean(row);
   }
-  async getCveByServer(
-    webserver: string,
-  ): Promise<{ vulnerabilities: string; updated_at: string } | undefined> {
-    const cachedEntry = (await this.db
+  async getCveByServer(webserver: string): Promise<CachedCveEntry | undefined> {
+    const cachedEntry = await this.db
       .prepare(
         `
       SELECT vulnerabilities, updated_at
@@ -1316,8 +1348,11 @@ export class PostgresScanRepository {
         AND updated_at >= NOW() - INTERVAL '24 hours'
     `,
       )
-      .get(webserver)) as { vulnerabilities: string; updated_at: string } | undefined;
-    return cachedEntry;
+      .get(webserver);
+
+    if (!cachedEntry) return undefined;
+
+    return parseCachedCveEntry(cachedEntry);
   }
   async writeCveCacheByServer(
     webserver: string,
@@ -1337,7 +1372,7 @@ export class PostgresScanRepository {
     return writeCve;
   }
   async getUniqueWebservers(): Promise<string[]> {
-    const rows = (await this.db
+    const rows = await this.db
       .prepare(
         `
     SELECT DISTINCT webserver
@@ -1347,8 +1382,8 @@ export class PostgresScanRepository {
       AND webserver NOT LIKE '%desconocido%'
   `,
       )
-      .all()) as Array<{ webserver: string }>;
+      .all();
 
-    return rows.map((r): string => r.webserver);
+    return rows.map((r): string => parseWebserverRow(r));
   }
 }

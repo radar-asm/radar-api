@@ -1,21 +1,22 @@
 import { EventEmitter } from "node:events";
+import { StreamService } from "../src/scanner/domain/services/streamService";
 import type { RadarEventPayload } from "../src/types";
-import { StreamService } from '../src/scanner/domain/services/streamService';
 
 export const apiEvents = new EventEmitter();
 export const streamService = new StreamService();
 
 apiEvents.setMaxListeners(100);
 
-
 apiEvents.on("radar_event", (data: RadarEventPayload) => {
-  const userId = data?.userId as number | undefined;
-  const tenantId = data?.tenantId as number | undefined;
+  const userId = data?.userId as number;
+  const tenantId = data?.tenantId as number;
   console.log(`[STREAM-TRACE 3] Bus procesando radar_event para UserId: ${userId}`);
 
   const targetKey = typeof userId === "number" ? userId : tenantId;
   if (!targetKey) {
-    console.warn("[SECURITY ALERT] Evento emitido a SSE sin userId ni tenantId. Transmisión abortada.");
+    console.warn(
+      "[SECURITY ALERT] Evento emitido a SSE sin userId ni tenantId. Transmisión abortada.",
+    );
     return;
   }
 

@@ -1,6 +1,11 @@
 import type { EventEmitter } from "nodemailer/lib/xoauth2";
-import cveService, { cveServiceIterator, type VulnerabilityRecord } from "../../helpers/cveService";
+import cveService, {
+  cveServiceIterator,
+  type SeverityType,
+  type VulnerabilityRecord,
+} from "../../helpers/cveService";
 import { Errors } from "../../helpers/errorHelper";
+import { toValidDate } from "../../helpers/toValidDate";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import cloudWorker from "../../infra/scannerWorker";
 import { SENSORS } from "../const";
@@ -14,6 +19,8 @@ import type {
   AnalyzedTarget,
   ASNIntel,
   AuthContext,
+  BypassAttempRow,
+  BypassAttempt,
   FrontendAnalyzedTarget,
   HostDetailInfans,
   OpenPort,
@@ -26,10 +33,129 @@ import type {
 import { calculatePriority } from "./domain/heuristics/calculatePriority";
 import { refineInfraExposure } from "./domain/heuristics/refineExposure";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
-import { HttpAttemptsService } from "./domain/services/httpAttemptsService";
-import { ScanReportPdfService } from "./domain/services/scanReportPdfService";
-import { PostgresScanRepository, type FinalizationTarget, type ScanReportData } from "./repository";
+import type { HttpAttemptsService } from "./domain/services/httpAttemptsService";
+import type { ScanReportPdfService } from "./domain/services/scanReportPdfService";
+import type { FinalizationTarget, PostgresScanRepository, ScanReportData } from "./repository";
 
+const VALID_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]);
+
+function parseJsonArray<T>(raw: string, guard: (item: unknown) => item is T): T[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(guard);
+  } catch {
+    return [];
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isFinite(value));
+}
+function isNullableBoolean(value: unknown): value is boolean | null {
+  return value === null || typeof value === "boolean";
+}
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+const EMPTY_EVIDENCE: AnalysisEvidence = {
+  dns: false,
+  asn: false,
+  http: false,
+  whois: false,
+  nmap: false,
+  whatweb: false,
+};
+
+function isOpenPort(value: unknown): value is OpenPort {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  return (
+    isFiniteNumber(value.port) &&
+    isNullableString(value.service) &&
+    isFiniteNumber(value.protocol) &&
+    isNullableString(value.version) &&
+    isFiniteNumber(value.transport)
+  );
+}
+
+function isTechnology(value: unknown): value is Technology {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  return typeof value.name === "string" && isNullableString(value.version);
+}
+function isBypassAttemptRow(value: unknown): value is BypassAttempRow {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  return (
+    isNullableNumber(value.ordinal) &&
+    isNullableString(value.kind) &&
+    isNullableString(value.method) &&
+    isNullableString(value.requestHeader) &&
+    isNullableNumber(value.statusCode) &&
+    isNullableNumber(value.sizeBytes) &&
+    isNullableBoolean(value.sizeComplete) &&
+    isNullableString(value.error) &&
+    isNullableString(value.attemptedAt)
+  );
+}
+
+function isSeverityType(value: unknown): value is SeverityType {
+  return typeof value === "string" && VALID_SEVERITIES.has(value);
+}
+
+function isVulnerabilityRecord(value: unknown): value is VulnerabilityRecord {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  return (
+    typeof value.cve_id === "string" &&
+    isSeverityType(value.severity) &&
+    isNullableNumber(value.score) &&
+    typeof value.description === "string"
+  );
+}
+
+function parseEvidence(raw: string | null | undefined): AnalysisEvidence {
+  if (!raw) {
+    return { ...EMPTY_EVIDENCE };
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) {
+      return { ...EMPTY_EVIDENCE };
+    }
+    return {
+      dns: typeof parsed.dns === "boolean" ? parsed.dns : false,
+      asn: typeof parsed.asn === "boolean" ? parsed.asn : false,
+      http: typeof parsed.http === "boolean" ? parsed.http : false,
+      whois: typeof parsed.whois === "boolean" ? parsed.whois : false,
+      nmap: typeof parsed.nmap === "boolean" ? parsed.nmap : false,
+      whatweb: typeof parsed.whatweb === "boolean" ? parsed.whatweb : false,
+    };
+  } catch {
+    return { ...EMPTY_EVIDENCE };
+  }
+}
 export class ScanService {
   constructor(
     private scanRepository: PostgresScanRepository,
@@ -38,7 +164,7 @@ export class ScanService {
     private organizationService: OrganizationService,
     private deltaService: DeltaEngineService,
     private apiEvents: EventEmitter,
-  ) { }
+  ) {}
 
   async getAccessibleScanTenantId(
     scanId: number,
@@ -57,7 +183,7 @@ export class ScanService {
       organizationName: string | null;
       targetRoot: string;
       scanId: number;
-      createdAt: string;
+      createdAt: Date;
     }>
   > {
     return this.scanRepository.getLatestCompletedOrganizationsForUser(tenantId, userId);
@@ -66,7 +192,7 @@ export class ScanService {
   async saveWebhookTarget(
     scanId: number | bigint,
     target: AnalyzedTarget,
-    analysis: { priority: number; appStatus: number; isServerTrustful: boolean },
+    analysis: { priority: number; appStatus: 0 | 1; isServerTrustful: boolean },
   ): Promise<number | false> {
     return this.scanRepository.saveUpdateByWebhook(
       scanId,
@@ -178,10 +304,11 @@ export class ScanService {
         attempts_raw: string;
         vulnerabilitiesJson: string;
       }): Partial<FrontendAnalyzedTarget> => {
-        const openPorts = row.open_ports_raw ? JSON.parse(row.open_ports_raw) : [];
-        const httpStack = row.http_stack_raw ? JSON.parse(row.http_stack_raw) : [];
-        const attemptsData = row.attempts_raw ? JSON.parse(row.attempts_raw) : [];
-        const vulnerabilities = row.vulnerabilitiesJson ? JSON.parse(row.vulnerabilitiesJson) : [];
+        const openPorts = parseJsonArray(row.open_ports_raw, isOpenPort);
+        const httpStack = parseJsonArray(row.http_stack_raw, isTechnology);
+        const attemptsData = parseJsonArray(row.attempts_raw, isBypassAttemptRow);
+        const vulnerabilities = parseJsonArray(row.vulnerabilitiesJson, isVulnerabilityRecord);
+        const evidence = parseEvidence(row.evidenceJson);
         const realStatusCode = row.statusCode ?? 0;
 
         return {
@@ -193,10 +320,10 @@ export class ScanService {
           asn: row.asn,
           vulnerabilities: vulnerabilities,
           priority: row.priority,
-          analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,
+          analysis_phase: row.analysisPhase === 3 ? 3 : 2,
           analysis_state: row.analysisState as AnalysisState,
           analysis_confidence: row.analysisConfidence as AnalysisConfidence,
-          evidence: row.evidenceJson ? JSON.parse(row.evidenceJson) : undefined,
+          evidence: evidence,
           webserver: row.webserver || "Unkwnown",
           open_ports: openPorts,
           http_intel: {
@@ -215,35 +342,23 @@ export class ScanService {
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    method: string;
-                    requestHeader: string;
-                    statusCode: number;
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                  }): {
-                    method: string;
-                    header: string | null;
-                    status: number;
-                    size: number;
-                    timestamp: Date;
-                  } => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode ?? realStatusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a: BypassAttempRow): BypassAttempt => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode ?? realStatusCode,
+                      size: a.sizeBytes || 0,
+                      timestamp: toValidDate(a.attemptedAt),
+                    }),
+                  )
                 : [
-                  {
-                    method: "GET",
-                    header: null,
-                    status: realStatusCode,
-                    size: 0,
-                    timestamp: new Date().toISOString(),
-                  },
-                ],
+                    {
+                      method: "GET",
+                      header: null,
+                      status: realStatusCode,
+                      size: 0,
+                      timestamp: new Date(),
+                    },
+                  ],
             error: attemptsData[0]?.error || null,
             headers: {},
           },
@@ -381,7 +496,7 @@ export class ScanService {
         analysisPhase: row.analysisPhase,
         analysisState: row.analysisState,
         vulnerabilities: wsVulns,
-      } as FinalizationTarget;
+      };
     });
 
     await this.scanRepository.finalizeScan(scanId, updates);
@@ -466,9 +581,9 @@ export class ScanService {
         rootDomain,
         cdn: Number(rawTarget.cdn),
         analysis_phase: analysisPhase === 3 ? 3 : 2,
-        analysis_state: analysisState as AnalysisState,
-        analysis_confidence: analysisConfidence as AnalysisConfidence,
-        ...(evidenceJson ? { evidence: JSON.parse(evidenceJson) } : {}),
+        analysis_state: analysisState,
+        analysis_confidence: analysisConfidence,
+        ...(evidenceJson ? { evidence: parseEvidence(evidenceJson) } : {}),
         whois_raw: whoisRaw,
         hsts: rawTarget.hsts !== null ? Boolean(rawTarget.hsts) : null,
         csp: rawTarget.csp !== null ? Boolean(rawTarget.csp) : null,
@@ -528,36 +643,33 @@ export class ScanService {
     const hosts: Partial<FrontendAnalyzedTarget>[] = rawTargets
       .filter((row): row is NonNullable<typeof row> => Boolean(row))
       .map((row): Partial<FrontendAnalyzedTarget> => {
-        const openPorts: OpenPort[] = row.open_ports_raw
-          ? typeof row.open_ports_raw === "string"
-            ? JSON.parse(row.open_ports_raw)
-            : row.open_ports_raw
-          : [];
+        const openPorts = Array.isArray(row.open_ports_raw)
+          ? row.open_ports_raw.filter(isOpenPort)
+          : parseJsonArray(row.open_ports_raw, isOpenPort);
 
-        // Parseo seguro de http_stack
-        const httpStack = row.http_stack_raw
-          ? typeof row.http_stack_raw === "string"
-            ? JSON.parse(row.http_stack_raw)
-            : row.http_stack_raw
-          : [];
-        const vulnerabilities = row.vulnerabilitiesJson ? JSON.parse(row.vulnerabilitiesJson) : [];
-        const attemptsData = row.attempts_raw ? JSON.parse(row.attempts_raw) : [];
+        const httpStack = Array.isArray(row.http_stack_raw)
+          ? row.http_stack_raw.filter(isTechnology)
+          : parseJsonArray(row.http_stack_raw, isTechnology);
+
+        const vulnerabilities = parseJsonArray(row.vulnerabilitiesJson, isVulnerabilityRecord);
+        const attemptsData = parseJsonArray(row.attempts_raw, isBypassAttemptRow);
+        const evidence = parseEvidence(row.evidenceJson);
 
         return {
-          id: row.id as number,
-          scanId: row.scanId as number,
-          status: (row.status as string) ? (row.status.toLowerCase() as string) : "idle", // is the app alive or dead?
-          host: row.target as string,
-          ip: row.ip as string,
+          id: row.id,
+          scanId: row.scanId,
+          status: row.status ? row.status.toLowerCase() : "idle", // is the app alive or dead?
+          host: row.target,
+          ip: row.ip,
           asn: row.asn,
           vulnerabilities,
-          url: (row.url as string) || (row.target as string),
-          priority: row.priority as number,
-          analysis_phase: (row.analysisPhase === 3 ? 3 : 2) as AnalysisPhase,
-          analysis_state: row.analysisState as AnalysisState,
-          analysis_confidence: row.analysisConfidence as AnalysisConfidence,
-          evidence: row.evidenceJson ? JSON.parse(row.evidenceJson) : undefined,
-          webserver: (row.webserver as string) || "Unkwnown",
+          url: row.url || row.target,
+          priority: row.priority,
+          analysis_phase: row.analysisPhase === 3 ? 3 : 2,
+          analysis_state: row.analysisState,
+          analysis_confidence: row.analysisConfidence,
+          evidence,
+          webserver: row.webserver || "Unkwnown",
           open_ports: openPorts,
           http_intel: {
             protocol: 1,
@@ -568,31 +680,25 @@ export class ScanService {
               xfo: row.xfo !== null ? Boolean(row.xfo) : null,
               nosniff: row.nosniff ? Boolean(row.nosniff) : null,
             },
-            server: (row.webserver as string) || "Unkwnown",
-            poweredBy: (httpStack[0]?.name as string) || null,
+            server: row.webserver || "Unkwnown",
+            poweredBy: httpStack[0]?.name ?? null,
             attempts:
               attemptsData.length > 0
                 ? attemptsData.map(
-                  (a: {
-                    sizeBytes: number;
-                    attemptedAt: Date;
-                    statusCode: number;
-                    requestHeader: string;
-                    method: string;
-                  }): ScanHostAttempt => ({
-                    method: a.method || "GET",
-                    header: a.requestHeader || null,
-                    status: a.statusCode,
-                    size: a.sizeBytes || 0,
-                    timestamp: a.attemptedAt || new Date().toISOString(),
-                  }),
-                )
+                    (a): ScanHostAttempt => ({
+                      method: a.method || "GET",
+                      header: a.requestHeader || null,
+                      status: a.statusCode || 0,
+                      size: a.sizeBytes || 0,
+                      timestamp: toValidDate(a.attemptedAt) || new Date().toISOString(),
+                    }),
+                  )
                 : [],
             error: null,
             cookies: null,
             // cookies:
           },
-          http_stack: httpStack as Technology[],
+          http_stack: httpStack,
         };
       });
 
@@ -673,6 +779,9 @@ export class ScanService {
   ): Promise<number> {
     let targetOrgId: number;
 
+    if (!body.target) {
+      throw Errors.InvalidDomain();
+    }
     if (isOsint) {
       const unverifiedOrg = await this.organizationService.findOrCreateUnverifiedOrg(
         normalizedDomain,
@@ -825,7 +934,7 @@ export class ScanService {
     }
 
     if (scoringTarget.analysis_phase === 3 || scoringTarget.analysis_state === "complete") {
-      const savedAttempt = await this.saveHttpAttempts(
+      await this.saveHttpAttempts(
         payload.scanId,
         scoringTarget.host,
         scoringTarget.http_intel?.attempts || [],

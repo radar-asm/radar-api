@@ -1,0 +1,9 @@
+{
+  "path": ["src"],
+  "format": ["typescript"],
+  "minLines": 10,
+  "minTokens": 60,
+  "threshold": 0,
+  "reporters": ["console"],
+  "ignore": ["**/*.test.ts", "**/*.spec.ts", "**/__tests__/**", "**/node_modules/**", "**/dist/**"]
+}

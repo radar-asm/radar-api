@@ -1,6 +1,37 @@
-import type { PostgresDatabase } from "../../infra/postgres";
-import type { GrantedRole, TenantRow, TenantType } from "../types";
+import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
+import type { GrantedRole, PlanTier, TenantRow, TenantType } from "../types";
 
+const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
+const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
+function isTenantType(value: unknown): value is TenantType {
+  return typeof value === "string" && (TENANT_TYPES as readonly string[]).includes(value);
+}
+
+function isPlanTier(value: unknown): value is PlanTier {
+  return typeof value === "string" && (PLAN_TIERS as readonly string[]).includes(value);
+}
+
+function parseTenantRow(row: QueryRow): TenantRow {
+  if (
+    typeof row.id !== "number" ||
+    typeof row.name !== "string" ||
+    !isPlanTier(row.plan_tier) ||
+    (row.stripe_customer_id !== null && typeof row.stripe_customer_id !== "string") ||
+    !isTenantType(row.tenant_type) ||
+    !(row.created_at instanceof Date)
+  ) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en TenantRow");
+  }
+
+  return {
+    id: row.id,
+    name: row.name,
+    plan_tier: row.plan_tier,
+    stripe_customer_id: row.stripe_customer_id,
+    tenant_type: row.tenant_type,
+    created_at: row.created_at,
+  };
+}
 // 1. Interfaz para el resultado crudo de la SQL Query
 interface UserOrganizationRow {
   organization_id: number;
@@ -63,9 +94,11 @@ export class PostgresTenantRepository {
   async getTenantById(tenantId: number): Promise<TenantRow | undefined> {
     try {
       const sql = `SELECT id, name, plan_tier, stripe_customer_id, tenant_type, created_at FROM tenants WHERE id = $1`;
-      const tenant = (await this.db.prepare(sql).get(tenantId)) as TenantRow | undefined;
+      const tenant = await this.db.prepare(sql).get(tenantId);
 
-      return tenant ?? undefined;
+      if (!tenant) return undefined;
+
+      return parseTenantRow(tenant);
     } catch (e) {
       console.error("[REPOSITORY ERROR] Falló al buscar tenant por ID:", e);
       throw e;
@@ -73,36 +106,36 @@ export class PostgresTenantRepository {
   }
 
   // sin usar
-  async getMonthlyScanCount(tenantId: number): Promise<number> {
-    try {
-      const sql = `
-      SELECT COUNT(*) AS total 
-      FROM scans 
-      WHERE tenant_id = $1
-        AND date_trunc('month', created_at) = date_trunc('month', CURRENT_TIMESTAMP)
-    `;
+  // async getMonthlyScanCount(tenantId: number): Promise<number> {
+  //   try {
+  //     const sql = `
+  //     SELECT COUNT(*) AS total
+  //     FROM scans
+  //     WHERE tenant_id = $1
+  //       AND date_trunc('month', created_at) = date_trunc('month', CURRENT_TIMESTAMP)
+  //   `;
 
-      const result = (await this.db.prepare(sql).get(tenantId)) as { total: number } | undefined;
-      return result ? result.total : 0;
-    } catch (e) {
-      console.error("[REPOSITORY ERROR] Falló al contar escaneos mensuales:", e);
-      throw e;
-    }
-  }
+  //     const result = await this.db.prepare(sql).get(tenantId);
+  //     return result ? result.total : 0;
+  //   } catch (e) {
+  //     console.error("[REPOSITORY ERROR] Falló al contar escaneos mensuales:", e);
+  //     throw e;
+  //   }
+  // }
 
   async getUserOrganizations(tenantId: number, userId: number): Promise<UserOrganizationDTO[]> {
     const query = `
-    SELECT 
+    SELECT
       o.id AS organization_id,
       o.name AS organization_name,
       o.root_domain,
       o.verified,
       t_org.granted_role,
       (
-        SELECT s.id 
-        FROM scans s 
+        SELECT s.id
+        FROM scans s
         WHERE s.organization_id = o.id AND s.tenant_id = $1
-        ORDER BY s.created_at DESC, s.id DESC 
+        ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
       ) AS last_scan_id
     FROM tenant_organizations t_org

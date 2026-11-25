@@ -24,7 +24,7 @@ describe("start scan request parsing", (): void => {
   test("passes only the normalized target to the scan service", async (): Promise<void> => {
     let received: unknown[] = [];
     const scanService = {
-      startScan: async (...args: unknown[]): Promise<number> => {
+      startScan: (...args: unknown[]): number => {
         received = args;
         return 42;
       },

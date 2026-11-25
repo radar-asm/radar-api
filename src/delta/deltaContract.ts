@@ -1,4 +1,4 @@
-export interface InfrastructureFilters {
+interface InfrastructureFilters {
   isCloud?: boolean;
   isProxy?: boolean;
   countries?: string[];

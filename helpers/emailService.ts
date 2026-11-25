@@ -15,12 +15,11 @@ export class EmailService {
   }
 
   async sendVerificationEmail(email: string, token: string): Promise<void> {
-
     const verificationUrl = `${serverUrl}/validation?token=${token}`;
 
     const mailOptions = {
-    from: `"Radar Security" <${process.env.SMTP_FROM}>`,
-    to: email,
+      from: `"Radar Security" <${process.env.SMTP_FROM}>`,
+      to: email,
       subject: "Verifica tu cuenta de Radar",
       html: `
         <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee;">
@@ -37,19 +36,19 @@ export class EmailService {
     };
 
     try {
-  const  info= await this.transporter.sendMail(mailOptions);
-  console.log("[SMTP SUCCESS] MessageID:", info.messageId, "Response:", info.response);
+      const info = await this.transporter.sendMail(mailOptions);
+      console.log("[SMTP SUCCESS] MessageID:", info.messageId, "Response:", info.response);
     } catch (error) {
       console.error("[EMAIL ERROR] Error al enviar correo de verificación:", error);
-      throw new Error("Failed to send verification email");
+      throw new Error("Failed to send verification email", { cause: error });
     }
   }
 
   async sendInvitationEmail(email: string, token: string, acceptUrl?: string): Promise<void> {
     const url = acceptUrl || `${serverUrl}/dashboard/organization/accept?token=${token}`;
     const mailOptions = {
-    from: `"Radar Security" <${process.env.SMTP_FROM}>` , 
-    to: email,
+      from: `"Radar Security" <${process.env.SMTP_FROM}>`,
+      to: email,
       subject: "Has sido invitado a una organización en Radar",
       html: `
         <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee;">
@@ -64,15 +63,13 @@ export class EmailService {
     };
 
     try {
-  const info= await this.transporter.sendMail(mailOptions);
-  console.log(info)
+      const info = await this.transporter.sendMail(mailOptions);
+      console.log(info);
     } catch (error) {
       console.error("[EMAIL ERROR] Error al enviar correo de invitación:", error);
-      throw new Error("Failed to send invitation email");
+      throw new Error("Failed to send invitation email", { cause: error });
     }
   }
 }
 
 export const emailService = new EmailService();
-
-

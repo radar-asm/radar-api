@@ -25,7 +25,7 @@ const webhookPayloadSchema = z
 const webhookSchema = z
   .object({
     event: z.string().min(1),
-    status: z.enum(["process" ,"processing" , "success" , "completed","failed","partial"]),
+    status: z.enum(["process", "processing", "success", "completed", "failed", "partial"]),
     payload: webhookPayloadSchema,
   })
   .passthrough();

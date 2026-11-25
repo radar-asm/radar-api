@@ -1,7 +1,6 @@
 // import { cveServiceIterator } from '../helpers/cveService';
 // import { scanRepository } from '../src/composition/container';
 
-
 // async function runBackfill() {
 //   console.log("[BACKFILL] Iniciando barrido de banners históricos para caché de CVEs...");
 

@@ -1,10 +1,13 @@
-import { describe, test, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { SignJWT } from "jose";
-import { requireAuth, isPremium } from "../../middlewares/permision"; // Ajustá la ruta
+import { isPremium, requireAuth } from "../../middlewares/permision"; // Ajustá la ruta
 import { JWT_SECRET } from "../../src/auth";
 
 // Helper local para firmar tokens de prueba
-async function createTestToken(payload: Record<string, unknown>, expiresIn = "1h") {
+async function createTestToken(
+  payload: Record<string, unknown>,
+  expiresIn = "1h",
+): Promise<string> {
   return await new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime(expiresIn)

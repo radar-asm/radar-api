@@ -33,20 +33,20 @@ interface CveNode {
 }
 
 /** A configuration block containing one or more nodes. */
-export interface Configuration {
+interface Configuration {
   operator?: string;
   negate?: boolean;
   nodes: CveNode[];
 }
 
 /** A description entry (may be in multiple languages). */
-export interface Description {
+interface Description {
   lang: string;
   value: string;
 }
 
 /** CVSS v3.1 / v3.0 metric entry. */
-export interface CvssMetricV3x {
+interface CvssMetricV3x {
   type: "Primary" | "Secondary";
   cvssData: {
     baseScore: number;
@@ -55,7 +55,7 @@ export interface CvssMetricV3x {
 }
 
 /** CVSS v2 metric entry — note: baseSeverity lives on the metric, not cvssData. */
-export interface CvssMetricV2 {
+interface CvssMetricV2 {
   type: "Primary" | "Secondary";
   /** For V2, severity is on the metric object itself. */
   baseSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";

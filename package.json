@@ -13,16 +13,23 @@
     "eslint": "^10.4.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.6",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.2",
     "prettier": "^3.8.3",
+    "typescript": "^7.0.2",
     "typescript-eslint": "^8.60.1"
   },
   "scripts": {
     "dev": "bun run --watch server.ts",
-    "lint": "eslint \"src/**/*.ts\"",
     "backfill:cves": "bun run scripts/backfill-cves.ts",
-    "lint:fix": "eslint \"src/**/*.ts\" --fix",
-    "format": "prettier --write \"src/**/*.ts\"",
-    "test": "bun test"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"**/*.{ts,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,json,md}\"",
+    "test": "bun test",
+    "verify": "bun run typecheck && bun run lint && bun run format:check && bun test",
+    "prepare": "husky"
   },
   "peerDependencies": {
     "typescript": "^5"

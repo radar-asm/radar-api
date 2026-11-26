@@ -942,6 +942,7 @@ export class ScanService {
     if (body.event.includes("finished")) {
       console.log("webhook completo o finalizado");
       if (scanId) {
+        const ownerUserId = await this.getScanOwnerUserId(Number(scanId)).catch(() => null);
         this.enrichScanIPsInBulk(Number(scanId))
           .then(async (): Promise<void> => {
             const summary = await this.finalizeScan(Number(scanId));
@@ -954,7 +955,6 @@ export class ScanService {
               console.error(`[DELTA] Fallo al calcular el delta del scan ${scanId}:`, deltaError);
             }
 
-            const ownerUserId = await this.getScanOwnerUserId(Number(scanId));
             console.log("[SCAN COMPLETED]");
             this.apiEvents.emit("radar_event", {
               ...body,
@@ -970,7 +970,6 @@ export class ScanService {
             await this.scanRepository.markScanFailed(Number(scanId)).catch((markError) => {
               console.error(`[CRITICAL] No se pudo marcar como fallido el scan ${scanId}:`, markError);
             });
-            const ownerUserId = await this.getScanOwnerUserId(Number(scanId)).catch(() => null);
             this.apiEvents.emit("radar_event", {
               event: "scan:failed",
               status: "failed",

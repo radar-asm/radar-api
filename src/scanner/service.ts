@@ -168,7 +168,10 @@ export class ScanService {
     private apiEvents: EventEmitter,
   ) {}
 
-  private async getScanSummary(scanId: number): Promise<ScanSummary> {
+  private async getScanSummary(scanId: number): Promise<ScanSummary | null> {
+    const scanStatus = await this.scanRepository.getScanStatus(scanId);
+    if (scanStatus !== "completed") return null;
+
     const targets = await this.scanRepository.getScanSummaryTargets(scanId);
     return buildScanSummary(targets);
   }
@@ -528,7 +531,11 @@ export class ScanService {
     });
 
     await this.scanRepository.finalizeScan(scanId, updates);
-    return this.getScanSummary(scanId);
+    const summary = await this.getScanSummary(scanId);
+    if (!summary) {
+      throw new Error(`Scan ${scanId} was finalized without a completed summary`);
+    }
+    return summary;
   }
 
   async getHostDetailById(
@@ -939,7 +946,7 @@ export class ScanService {
     }
     console.log("conexto validado", validScanContext);
 
-    if (body.event.includes("finished")) {
+    if (body.event.includes("finished") || body.status === "completed") {
       console.log("webhook completo o finalizado");
       if (scanId) {
         const ownerUserId = await this.getScanOwnerUserId(Number(scanId)).catch(() => null);

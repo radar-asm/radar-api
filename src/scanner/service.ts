@@ -166,6 +166,25 @@ export class ScanService {
     private apiEvents: EventEmitter,
   ) {}
 
+  async getCurrentActiveScan(tenantId: number, userId: number) {
+    const activeScan = await this.scanRepository.getCurrentActiveScanForUser(tenantId, userId);
+    if (!activeScan) return null;
+
+    const report = await this.getScanHostsForDelta(
+      activeScan.id,
+      activeScan.tenant_id,
+      1,
+      100,
+      EMPTY_SCAN_HOST_FILTERS,
+    );
+
+    return {
+      ...activeScan,
+      created_at: activeScan.created_at.toISOString(),
+      ...report,
+    };
+  }
+
   async getAccessibleScanTenantId(
     scanId: number,
     actorTenantId: number,
@@ -776,7 +795,7 @@ export class ScanService {
     normalizedDomain: string,
     body: { target?: string; isOsintMode?: boolean },
     userId?: number,
-  ): Promise<number> {
+  ): Promise<{ scanId: number; organizationId: number; status: "running"; createdAt: string }> {
     let targetOrgId: number;
 
     if (!body.target) {
@@ -820,17 +839,50 @@ export class ScanService {
       tenantId,
       targetOrgId,
       normalizedDomain,
-      userId,
+      userId ?? context.userId,
     );
-    // el worker cloud va a invocar al handleWebhook atravez de el endpoint /api/webhook
-    await cloudWorker({
-      body,
-      isOsint,
-      context,
-      targetOrgId,
+    const createdAt = new Date().toISOString();
+    const ownerUserId = userId ?? context.userId;
+    const scanContext = {
       scanId,
+      organizationId: targetOrgId,
+      targetRoot: normalizedDomain,
+      status: "running" as const,
+      createdAt,
+    };
+
+    // Emitimos el contexto antes de despachar ECS para que el frontend pueda
+    // asociar los primeros webhooks al scan correcto, incluso si llegan rápido.
+    this.apiEvents.emit("radar_event", {
+      event: "scan:started",
+      status: "processing",
+      payload: scanContext,
+      tenantId,
+      userId: ownerUserId,
     });
-    return scanId;
+
+    try {
+      // El worker cloud invocará handleWebhook mediante /api/webhook.
+      await cloudWorker({
+        body,
+        isOsint,
+        context,
+        targetOrgId,
+        scanId,
+      });
+    } catch (error) {
+      await this.scanRepository.markScanFailed(scanId);
+      this.apiEvents.emit("radar_event", {
+        event: "scan:failed",
+        status: "failed",
+        payload: { ...scanContext, status: "failed" },
+        tenantId,
+        userId: ownerUserId,
+      });
+      throw error;
+    }
+
+    return scanContext;
   }
 
   async getScanOwnerUserId(scanId: number): Promise<number | null> {

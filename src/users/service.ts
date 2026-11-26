@@ -91,6 +91,7 @@ export class UserService {
   async getTenantOrganizations(
     tenantId: number,
     userId: number,
+    tenantType: TenantType,
   ): Promise<
     Array<{
       organization_id: number;
@@ -98,9 +99,10 @@ export class UserService {
       root_domain: string;
       verified: number;
       granted_role: GrantedRole;
+      last_scan_id: number | null;
     }>
   > {
-    return await this.tenantRepo.getUserOrganizations(tenantId, userId);
+    return await this.tenantRepo.getUserOrganizations(tenantId, userId, tenantType);
   }
   async login(
     email: string,

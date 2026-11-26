@@ -761,8 +761,8 @@ export class PostgresScanRepository {
              )
              AND (finalization_retry_at IS NULL OR finalization_retry_at <= CURRENT_TIMESTAMP)
            ORDER BY finalization_requested_at, id
-           FOR UPDATE SKIP LOCKED
            LIMIT 1
+           FOR UPDATE SKIP LOCKED
          )
          UPDATE scans AS scan
          SET finalization_claimed_at = CURRENT_TIMESTAMP,

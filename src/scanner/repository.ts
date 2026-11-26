@@ -982,6 +982,13 @@ export class PostgresScanRepository {
     return rows.map((row): string => row.ip);
   }
 
+  async getScanStatus(scanId: number): Promise<string | null> {
+    const row = await this.db
+      .prepare("SELECT status FROM scans WHERE id = $1")
+      .get<{ status: string }>(scanId);
+    return row?.status ?? null;
+  }
+
   async getScanSummaryTargets(scanId: number): Promise<Array<{
     priority: number;
     webserver: string | null;

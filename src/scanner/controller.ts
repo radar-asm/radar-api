@@ -134,7 +134,10 @@ export class ScanController {
       return Response.json({
         status: "processing",
         target: body.target,
-        ...startedScan,
+        scanId: startedScan.scanId,
+        organizationId: startedScan.organizationId,
+        scanStatus: startedScan.status,
+        createdAt: startedScan.createdAt,
       });
     } catch (error) {
       return this.handleControllerError("startScan", error);

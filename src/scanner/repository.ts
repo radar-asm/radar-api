@@ -667,6 +667,47 @@ export class PostgresScanRepository {
     return row?.scanTenantId ?? null;
   }
 
+  async getCurrentActiveScanForUser(
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    id: number;
+    tenant_id: number;
+    organization_id: number;
+    status: string;
+    created_at: Date;
+    target_root: string;
+  } | null> {
+    const activeScan = await this.db
+      .prepare(
+        `
+        SELECT id, tenant_id, organization_id, status, created_at, target_root
+        FROM scans
+        WHERE tenant_id = $1
+          AND user_id = $2
+          AND status = 'running'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      `,
+      )
+      .get<{
+        id: number;
+        tenant_id: number;
+        organization_id: number;
+        status: string;
+        created_at: Date;
+        target_root: string;
+      }>(tenantId, userId);
+
+    return activeScan ?? null;
+  }
+
+  async markScanFailed(scanId: number): Promise<void> {
+    await this.db
+      .prepare("UPDATE scans SET status = 'failed' WHERE id = $1 AND status = 'running'")
+      .run(scanId);
+  }
+
   async getLatestCompletedOrganizationsForUser(
     tenantId: number,
     userId: number,

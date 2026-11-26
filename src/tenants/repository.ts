@@ -123,29 +123,37 @@ export class PostgresTenantRepository {
   //   }
   // }
 
-  async getUserOrganizations(tenantId: number, userId: number): Promise<UserOrganizationDTO[]> {
+  async getUserOrganizations(
+    tenantId: number,
+    userId: number,
+    tenantType: TenantType,
+  ): Promise<UserOrganizationDTO[]> {
     const query = `
-    SELECT
-      o.id AS organization_id,
-      o.name AS organization_name,
-      o.root_domain,
-      o.verified,
-      t_org.granted_role,
-      (
-        SELECT s.id
-        FROM scans s
-        WHERE s.organization_id = o.id AND s.tenant_id = $1
-        ORDER BY s.created_at DESC, s.id DESC
-        LIMIT 1
-      ) AS last_scan_id
-    FROM tenant_organizations t_org
-    INNER JOIN organizations o ON t_org.organization_id = o.id
-    WHERE t_org.tenant_id = $2 AND t_org.user_id = $3
-    ORDER BY o.name ASC
-  `;
+      SELECT
+        o.id AS organization_id,
+        o.name AS organization_name,
+        o.root_domain,
+        o.verified,
+        t_org.granted_role,
+        (
+          SELECT s.id
+          FROM scans s
+          WHERE s.organization_id = o.id AND s.tenant_id = t_org.tenant_id
+          ORDER BY s.created_at DESC, s.id DESC
+          LIMIT 1
+        ) AS last_scan_id
+      FROM tenant_organizations t_org
+      INNER JOIN organizations o ON t_org.organization_id = o.id
+      WHERE t_org.user_id = $1
+        AND ($2::boolean OR t_org.tenant_id = $3)
+      ORDER BY o.name ASC
+    `;
 
-    // Casteamos el resultado de SQLite directamente a la interfaz de la fila
-    const rows = await this.db.prepare(query).all<UserOrganizationRow>(tenantId, tenantId, userId);
+    // An auditor belongs to the inviting organizations' tenant_organizations
+    // rows, not to the auditor's own tenant. Its user_id is the stable scope.
+    const rows = await this.db
+      .prepare(query)
+      .all<UserOrganizationRow>(userId, tenantType === "mssp_auditor", tenantId);
 
     return rows.map(
       (row): UserOrganizationDTO => ({

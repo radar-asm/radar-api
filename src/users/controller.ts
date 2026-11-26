@@ -179,6 +179,7 @@ export class UserController {
       const organizations = await this.userService.getTenantOrganizations(
         context.tenantId,
         context.userId,
+        context.tenant_type,
       );
       return Response.json({ data: organizations }, { status: 200 });
     } catch (error) {

@@ -243,6 +243,12 @@ export class ScanController {
     const userId = context.userId;
     const stream = this.streamService.createClientStream(userId);
 
+    void this.scanService
+      .replayLatestScanState(context.tenantId, userId)
+      .catch((error: unknown): void => {
+        console.error("[StreamController] No se pudo restaurar el estado del último scan:", error);
+      });
+
     req.signal.addEventListener("abort", (): void => {
       console.log(`[StreamController] Abort detectado para UserId: ${userId}`);
     });

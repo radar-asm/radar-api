@@ -682,6 +682,42 @@ export class PostgresScanRepository {
     return row?.scanTenantId ?? null;
   }
 
+  async getLatestStreamableScanForUser(
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    scanId: number;
+    status: "running" | "completed" | "failed";
+    targetRoot: string;
+    createdAt: Date;
+    failureReason: string | null;
+  } | null> {
+    const scan = await this.db
+      .prepare(
+        `SELECT id AS "scanId", status, target_root AS "targetRoot",
+           created_at AS "createdAt", failure_reason AS "failureReason"
+         FROM scans
+         WHERE tenant_id = $1 AND user_id = $2
+           AND (
+             status = 'running'
+             OR (
+               status IN ('completed', 'failed')
+               AND created_at >= CURRENT_TIMESTAMP - INTERVAL '5 minutes'
+             )
+           )
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1`,
+      )
+      .get<{
+        scanId: number;
+        status: "running" | "completed" | "failed";
+        targetRoot: string;
+        createdAt: Date;
+        failureReason: string | null;
+      }>(tenantId, userId);
+    return scan ?? null;
+  }
+
   async getCurrentActiveScanForUser(
     tenantId: number,
     userId: number,

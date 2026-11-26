@@ -167,6 +167,7 @@ function parseEvidence(raw: string | null | undefined): AnalysisEvidence {
 export class ScanService {
   private recoveryTimer: NodeJS.Timeout | null = null;
   private recoveryCycleRunning = false;
+  private recoveryStartupGraceUntil = 0;
 
   constructor(
     private scanRepository: PostgresScanRepository,
@@ -181,8 +182,10 @@ export class ScanService {
     if (this.recoveryTimer) return;
 
     const intervalMs = this.readPositiveIntegerEnv("SCAN_RECOVERY_INTERVAL_MS", 15_000);
+    const startupGraceMs = this.readPositiveIntegerEnv("SCAN_RECOVERY_STARTUP_GRACE_MS", 60_000);
+    this.recoveryStartupGraceUntil = Date.now() + startupGraceMs;
     console.info(
-      `[SCAN RECOVERY] Activado. Intervalo: ${intervalMs}ms; timeout sin actividad: ${this.readPositiveIntegerEnv("SCAN_STALE_TIMEOUT_MINUTES", 45)} minutos.`,
+      `[SCAN RECOVERY] Activado. Intervalo: ${intervalMs}ms; gracia inicial: ${startupGraceMs}ms; timeout sin actividad: ${this.readPositiveIntegerEnv("SCAN_STALE_TIMEOUT_MINUTES", 45)} minutos.`,
     );
 
     void this.runScanRecoveryCycle();
@@ -209,23 +212,27 @@ export class ScanService {
     this.recoveryCycleRunning = true;
 
     try {
-      const staleAfterMinutes = this.readPositiveIntegerEnv("SCAN_STALE_TIMEOUT_MINUTES", 45);
-      const staleScans = await this.scanRepository.findStaleRunningScans(staleAfterMinutes);
-      for (const staleScan of staleScans) {
-        const marked = await this.scanRepository.markScanFailed(
-          staleScan.scanId,
-          `worker_heartbeat_timeout_${staleAfterMinutes}m`,
-        );
-        if (marked) {
-          console.error(
-            `[SCAN RECOVERY] Scan ${staleScan.scanId} marcado failed: sin actividad del worker durante ${staleAfterMinutes} minutos.`,
-          );
-          this.emitScanFailed(
+      // Give surviving ECS workers time to reconnect and refresh their heartbeat
+      // after an API process restart before declaring their scans abandoned.
+      if (Date.now() >= this.recoveryStartupGraceUntil) {
+        const staleAfterMinutes = this.readPositiveIntegerEnv("SCAN_STALE_TIMEOUT_MINUTES", 45);
+        const staleScans = await this.scanRepository.findStaleRunningScans(staleAfterMinutes);
+        for (const staleScan of staleScans) {
+          const marked = await this.scanRepository.markScanFailed(
             staleScan.scanId,
-            staleScan.tenantId,
-            staleScan.userId,
             `worker_heartbeat_timeout_${staleAfterMinutes}m`,
           );
+          if (marked) {
+            console.error(
+              `[SCAN RECOVERY] Scan ${staleScan.scanId} marcado failed: sin actividad del worker durante ${staleAfterMinutes} minutos.`,
+            );
+            this.emitScanFailed(
+              staleScan.scanId,
+              staleScan.tenantId,
+              staleScan.userId,
+              `worker_heartbeat_timeout_${staleAfterMinutes}m`,
+            );
+          }
         }
       }
 
@@ -350,6 +357,48 @@ export class ScanService {
 
     const targets = await this.scanRepository.getScanSummaryTargets(scanId);
     return buildScanSummary(targets);
+  }
+
+  async replayLatestScanState(tenantId: number, userId: number): Promise<void> {
+    const latestScan = await this.scanRepository.getLatestStreamableScanForUser(tenantId, userId);
+    if (!latestScan) return;
+
+    if (latestScan.status === "running") {
+      this.apiEvents.emit("radar_event", {
+        event: "scan:heartbeat",
+        status: "processing",
+        payload: {
+          scanId: latestScan.scanId,
+          status: "running",
+          targetRoot: latestScan.targetRoot,
+          createdAt: latestScan.createdAt.toISOString(),
+        },
+        tenantId,
+        userId,
+      });
+      return;
+    }
+
+    if (latestScan.status === "completed") {
+      const summary = await this.getScanSummary(latestScan.scanId);
+      this.apiEvents.emit("radar_event", {
+        event: "scan:finished",
+        status: "completed",
+        analysisState: "complete",
+        payload: { scanId: latestScan.scanId, status: "completed" },
+        summary,
+        tenantId,
+        userId,
+      });
+      return;
+    }
+
+    this.emitScanFailed(
+      latestScan.scanId,
+      tenantId,
+      userId,
+      latestScan.failureReason ?? "scan_failed",
+    );
   }
 
   async getCurrentActiveScan(tenantId: number, userId: number) {

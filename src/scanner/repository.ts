@@ -678,7 +678,7 @@ export class PostgresScanRepository {
     created_at: Date;
     target_root: string;
   } | null> {
-    return this.db
+    const activeScan = await this.db
       .prepare(
         `
         SELECT id, tenant_id, organization_id, status, created_at, target_root
@@ -697,7 +697,9 @@ export class PostgresScanRepository {
         status: string;
         created_at: Date;
         target_root: string;
-      }>(tenantId, userId) ?? null;
+      }>(tenantId, userId);
+
+    return activeScan ?? null;
   }
 
   async markScanFailed(scanId: number): Promise<void> {

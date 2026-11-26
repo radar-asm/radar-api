@@ -27,12 +27,14 @@ import type {
   RadarReport,
   RadarWebhookRequest,
   ScanHostAttempt,
+  ScanSummary,
   Technology,
   WhoisIntel,
 } from "../types";
 import { calculatePriority } from "./domain/heuristics/calculatePriority";
 import { refineInfraExposure } from "./domain/heuristics/refineExposure";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
+import { buildScanSummary } from "./domain/scanSummary";
 import type { HttpAttemptsService } from "./domain/services/httpAttemptsService";
 import type { ScanReportPdfService } from "./domain/services/scanReportPdfService";
 import type { FinalizationTarget, PostgresScanRepository, ScanReportData } from "./repository";
@@ -166,10 +168,18 @@ export class ScanService {
     private apiEvents: EventEmitter,
   ) {}
 
+  private async getScanSummary(scanId: number): Promise<ScanSummary | null> {
+    const scanStatus = await this.scanRepository.getScanStatus(scanId);
+    if (scanStatus !== "completed") return null;
+
+    const targets = await this.scanRepository.getScanSummaryTargets(scanId);
+    return buildScanSummary(targets);
+  }
+
   async getCurrentActiveScan(
     tenantId: number,
     userId: number,
-  ): Promise<{ id: number | bigint; created_at: string } | null> {
+  ): Promise<{ scanId: number | bigint; created_at: string } | null> {
     const activeScan = await this.scanRepository.getCurrentActiveScanForUser(tenantId, userId);
     if (!activeScan) return null;
 
@@ -309,6 +319,7 @@ export class ScanService {
       lastScan.scanId,
       lastScan.scanTenantId,
     );
+    const summary = await this.getScanSummary(lastScan.scanId);
 
     const hosts = rawTargets.map(
       (row: {
@@ -401,6 +412,7 @@ export class ScanService {
       createdAt: lastScan.createdAt,
       previousAssetsCount,
       totalHosts,
+      summary,
       filters: filterOptions,
       pagination: {
         page,
@@ -458,7 +470,7 @@ export class ScanService {
     console.info(`[INFRASTRUCTURE] Enriquecimiento masivo finalizado para Scan ID: ${scanId}`);
   }
 
-  async finalizeScan(scanId: number): Promise<void> {
+  async finalizeScan(scanId: number): Promise<ScanSummary> {
     const rows = await this.scanRepository.getTargetsForFinalization(scanId);
 
     const vulnerabilitiesMap = await cveServiceIterator(rows, this.scanRepository);
@@ -530,6 +542,11 @@ export class ScanService {
     });
 
     await this.scanRepository.finalizeScan(scanId, updates);
+    const summary = await this.getScanSummary(scanId);
+    if (!summary) {
+      throw new Error(`Scan ${scanId} was finalized without a completed summary`);
+    }
+    return summary;
   }
 
   async getHostDetailById(
@@ -667,6 +684,7 @@ export class ScanService {
       ip,
     );
     const filterOptions = await this.scanRepository.getScanFilterOptions(scanId, tenantId);
+    const summary = await this.getScanSummary(scanId);
 
     // 1. Asignamos explícitamente el tipo de retorno en el map para evitar inferencia de undefined
     // Use Partial here because the DB rows don't contain the full FrontendAnalyzedTarget shape
@@ -736,6 +754,7 @@ export class ScanService {
       scanId,
       createdAt: new Date().toISOString(),
       totalHosts,
+      summary,
       filters: filterOptions,
       pagination: {
         page,
@@ -938,26 +957,52 @@ export class ScanService {
     }
     console.log("conexto validado", validScanContext);
 
-    if (body.event.includes("finished")) {
+    if (
+      body.event.includes("finished") ||
+      body.event.includes("completed") ||
+      body.status === "completed"
+    ) {
       console.log("webhook completo o finalizado");
       if (scanId) {
+        const ownerUserId = await this.getScanOwnerUserId(Number(scanId)).catch(() => null);
         this.enrichScanIPsInBulk(Number(scanId))
           .then(async (): Promise<void> => {
-            await this.finalizeScan(Number(scanId));
-            await this.deltaService.computeDelta(Number(scanId));
-            const ownerUserId = await this.getScanOwnerUserId(Number(scanId));
+            const summary = await this.finalizeScan(Number(scanId));
+
+            // Delta generation is ancillary to scan finalization. A delta failure
+            // must not suppress the terminal event or leave the frontend loading.
+            try {
+              await this.deltaService.computeDelta(Number(scanId));
+            } catch (deltaError) {
+              console.error(`[DELTA] Fallo al calcular el delta del scan ${scanId}:`, deltaError);
+            }
+
             console.log("[SCAN COMPLETED]");
             this.apiEvents.emit("radar_event", {
               ...body,
               status: "completed",
               analysisState: "complete",
+              summary,
               tenantId: numericTenantId,
               userId: ownerUserId,
             });
           })
-          .catch((err): void =>
-            console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err),
-          );
+          .catch(async (err): Promise<void> => {
+            console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err);
+            await this.scanRepository.markScanFailed(Number(scanId)).catch((markError) => {
+              console.error(
+                `[CRITICAL] No se pudo marcar como fallido el scan ${scanId}:`,
+                markError,
+              );
+            });
+            this.apiEvents.emit("radar_event", {
+              event: "scan:failed",
+              status: "failed",
+              payload: { scanId: Number(scanId), status: "failed" },
+              tenantId: numericTenantId,
+              userId: ownerUserId,
+            });
+          });
       }
       return "completed";
     }

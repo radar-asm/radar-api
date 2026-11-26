@@ -18,6 +18,8 @@ describe("ScanService pagination metadata", (): void => {
           scanTenantId: 2,
         }),
       findTargetsMetadataByScanId: (): Promise<[]> => Promise.resolve([]),
+      getScanStatus: (): Promise<string> => Promise.resolve("completed"),
+      getScanSummaryTargets: (): Promise<[]> => Promise.resolve([]),
       countTargetsByScanId: (): Promise<number> => Promise.resolve(5),
       countAssetsInPreviousScan: (): Promise<number> => Promise.resolve(3),
       getScanFilterOptions: (): Promise<{
@@ -47,6 +49,13 @@ describe("ScanService pagination metadata", (): void => {
 
     expect(report?.totalHosts).toBe(5);
     expect(report?.hosts).toHaveLength(0);
+    expect(report?.summary).toEqual({
+      globalRiskScore: "SAFE",
+      totalAssets: 0,
+      criticalHosts: 0,
+      totalVulnerabilities: 0,
+      verifiedServers: 0,
+    });
     expect(report?.filters).toEqual({
       httpStatus: [200, 429],
       Ports: [80, 443],
@@ -66,6 +75,8 @@ describe("ScanService pagination metadata", (): void => {
   test("getScanHostsForDelta reports the same pagination contract", async (): Promise<void> => {
     const repository = {
       findTargetsMetadataByScanId: (): Promise<[]> => Promise.resolve([]),
+      getScanStatus: (): Promise<string> => Promise.resolve("completed"),
+      getScanSummaryTargets: (): Promise<[]> => Promise.resolve([]),
       countTargetsByScanId: (): Promise<number> => Promise.resolve(5),
       getScanFilterOptions: (): Promise<{
         httpStatus: number[];
@@ -94,6 +105,13 @@ describe("ScanService pagination metadata", (): void => {
 
     expect(report.totalHosts).toBe(5);
     expect(report.hosts).toHaveLength(0);
+    expect(report.summary).toEqual({
+      globalRiskScore: "SAFE",
+      totalAssets: 0,
+      criticalHosts: 0,
+      totalVulnerabilities: 0,
+      verifiedServers: 0,
+    });
     expect(report.filters.httpStatus).toEqual([0, 301]);
     expect(report.pagination).toEqual({
       page: 3,

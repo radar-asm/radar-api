@@ -1202,7 +1202,7 @@ export class ScanService {
       priority: priorityCalculated,
       appStatus: statusCalculated,
       isServerTrustful: !!isTrustful,
-    } as never);
+    });
 
     if (!savedResults) {
       return "stale";

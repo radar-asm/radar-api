@@ -200,6 +200,7 @@ export interface EventSubdomainAnalisys extends AnalyzedTarget {
 export interface RadarWebhookRequest {
   event: string;
   status: "process" | "processing" | "success" | "completed" | "failed" | "partial";
+  timestamp?: string;
   payload: EventSubdomainAnalisys | EventPhaseEnd;
 }
 

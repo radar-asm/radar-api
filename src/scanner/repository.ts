@@ -213,7 +213,6 @@ export type ScanReportData = {
     whoisExpiresAt: string | null;
     nameServers: string | null;
     asn: string | null;
-    vulnerabilities: VulnerabilityRecord[];
     asnOwner: string | null;
     country: string | null;
     region: string | null;
@@ -222,6 +221,7 @@ export type ScanReportData = {
     portsJson: string;
     stackJson: string;
     attemptsJson: string;
+    vulnerabilitiesJson: string;
   }>;
   changes: Array<{
     host: string;

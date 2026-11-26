@@ -946,7 +946,7 @@ export class ScanService {
     }
     console.log("conexto validado", validScanContext);
 
-    if (body.event.includes("finished") || body.status === "completed") {
+    if (body.event.includes("finished") || body.event.includes("completed") || body.status === "completed") {
       console.log("webhook completo o finalizado");
       if (scanId) {
         const ownerUserId = await this.getScanOwnerUserId(Number(scanId)).catch(() => null);

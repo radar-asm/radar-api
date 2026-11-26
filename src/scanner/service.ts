@@ -1161,6 +1161,22 @@ export class ScanService {
     const isActive = await this.scanRepository.recordScanActivity(numericScanId);
     if (!isActive) return "stale";
 
+    if (eventKind === "heartbeat") {
+      const ownerUserId = await this.getScanOwnerUserId(numericScanId);
+      this.apiEvents.emit("radar_event", {
+        event: "scan:heartbeat",
+        status: "processing",
+        payload: {
+          scanId: numericScanId,
+          status: "running",
+          timestamp: body.timestamp ?? new Date().toISOString(),
+        },
+        tenantId: numericTenantId,
+        ...(ownerUserId === null ? {} : { userId: ownerUserId }),
+      });
+      return "processed";
+    }
+
     if (eventKind !== "host") {
       return "processed";
     }
@@ -1220,5 +1236,4 @@ export class ScanService {
     );
     return "processed";
   }
-}
 }

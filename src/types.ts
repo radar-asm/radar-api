@@ -316,10 +316,19 @@ export interface MemberDTO {
 // 6. REPORTES Y UTILIDADES EXTERNAS
 // ==========================================
 
+export interface ScanSummary {
+  globalRiskScore: "HIGH" | "SAFE";
+  totalAssets: number;
+  criticalHosts: number;
+  totalVulnerabilities: number;
+  verifiedServers: number;
+}
+
 export interface RadarReport {
   scanId: number | bigint;
   createdAt: string;
   totalHosts: number;
+  summary: ScanSummary | null;
   previousAssetsCount?: number;
   hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
   filters: {

@@ -28,6 +28,12 @@ export function createScannerRouter(): Router {
   );
 
   router.get(
+    "/api/scan/current-active",
+    async (req, context): Promise<Response> => scanController.getCurrentActiveScan(req, context!),
+    true,
+  );
+
+  router.get(
     "/api/scan/last", //dashboard
     async (req, context): Promise<Response> => scanController.getLastScan(req, context!),
     true,

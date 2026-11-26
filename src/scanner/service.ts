@@ -595,6 +595,7 @@ export class ScanService {
     const api = `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,country,query}`;
     const response = await fetch(api, {
       method: "GET",
+      signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
       throw new Error(`[Error en la API]: ${response.statusText}`);

@@ -992,10 +992,10 @@ export class PostgresScanRepository {
   async getScanSummaryTargets(scanId: number): Promise<Array<{
     priority: number;
     webserver: string | null;
-    hsts: boolean | null;
-    csp: boolean | null;
-    xfo: boolean | null;
-    nosniff: boolean | null;
+    hsts: number | null;
+    csp: number | null;
+    xfo: number | null;
+    nosniff: number | null;
     openPortsCount: number;
   }>> {
     return this.db

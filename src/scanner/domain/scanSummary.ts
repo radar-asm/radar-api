@@ -13,12 +13,9 @@ export interface ScanSummaryTarget {
 export function buildScanSummary(targets: readonly ScanSummaryTarget[]): ScanSummary {
   const criticalHosts = targets.filter((target) => target.priority >= 2).length;
   const totalVulnerabilities = targets.reduce((total, target) => {
-    const missingSecurityHeaders = [
-      target.hsts,
-      target.csp,
-      target.xfo,
-      target.nosniff,
-    ].filter((header) => header === false || header === 0).length;
+    const missingSecurityHeaders = [target.hsts, target.csp, target.xfo, target.nosniff].filter(
+      (header) => header === false || header === 0,
+    ).length;
 
     return total + missingSecurityHeaders + target.openPortsCount;
   }, 0);

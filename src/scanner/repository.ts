@@ -847,10 +847,7 @@ export class PostgresScanRepository {
       .run(scanId);
   }
 
-  async findStaleRunningScans(
-    staleAfterMinutes: number,
-    limit = 100,
-  ): Promise<StaleRunningScan[]> {
+  async findStaleRunningScans(staleAfterMinutes: number, limit = 100): Promise<StaleRunningScan[]> {
     return this.db
       .prepare(
         `SELECT id AS "scanId", tenant_id AS "tenantId", user_id AS "userId"
@@ -903,7 +900,11 @@ export class PostgresScanRepository {
          WHERE id = $1 AND status IN ('running', 'completed')
          RETURNING status`,
       )
-      .get<{ status: "running" | "completed" | "failed" }>(scanId, maxAttempts, reason.slice(0, 1000));
+      .get<{ status: "running" | "completed" | "failed" }>(
+        scanId,
+        maxAttempts,
+        reason.slice(0, 1000),
+      );
     return row?.status === "failed" ? "failed" : "retrying";
   }
 
@@ -1195,15 +1196,17 @@ export class PostgresScanRepository {
     return row?.status ?? null;
   }
 
-  async getScanSummaryTargets(scanId: number): Promise<Array<{
-    priority: number;
-    webserver: string | null;
-    hsts: number | null;
-    csp: number | null;
-    xfo: number | null;
-    nosniff: number | null;
-    openPortsCount: number;
-  }>> {
+  async getScanSummaryTargets(scanId: number): Promise<
+    Array<{
+      priority: number;
+      webserver: string | null;
+      hsts: number | null;
+      csp: number | null;
+      xfo: number | null;
+      nosniff: number | null;
+      openPortsCount: number;
+    }>
+  > {
     return this.db
       .prepare(
         `

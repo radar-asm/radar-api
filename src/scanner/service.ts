@@ -26,24 +26,24 @@ import type {
   OpenPort,
   RadarReport,
   RadarWebhookRequest,
-  ScanSummary,
   ScanHostAttempt,
+  ScanSummary,
   Technology,
   WhoisIntel,
 } from "../types";
 import { calculatePriority } from "./domain/heuristics/calculatePriority";
-import { buildScanSummary } from "./domain/scanSummary";
 import { refineInfraExposure } from "./domain/heuristics/refineExposure";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
+import { buildScanSummary } from "./domain/scanSummary";
 import type { HttpAttemptsService } from "./domain/services/httpAttemptsService";
 import type { ScanReportPdfService } from "./domain/services/scanReportPdfService";
+import { classifyScanWebhookEvent } from "./domain/webhookLifecycle";
 import type {
   FinalizationTarget,
   PostgresScanRepository,
   ScanFinalizationJob,
   ScanReportData,
 } from "./repository";
-import { classifyScanWebhookEvent } from "./domain/webhookLifecycle";
 
 const VALID_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]);
 
@@ -414,7 +414,10 @@ export class ScanService {
     );
   }
 
-  async getCurrentActiveScan(tenantId: number, userId: number) {
+  async getCurrentActiveScan(
+    tenantId: number,
+    userId: number,
+  ): Promise<{ scanId: number | bigint; created_at: string } | null> {
     const activeScan = await this.scanRepository.getCurrentActiveScanForUser(tenantId, userId);
     if (!activeScan) return null;
 
@@ -1171,6 +1174,9 @@ export class ScanService {
     body: RadarWebhookRequest;
     scanId: number | bigint;
   }): Promise<"completed" | "stale" | "processed"> {
+    if (!scanId) {
+      throw Errors.BadRequest();
+    }
     if (isNaN(numericTenantId)) {
       console.log({ numericTenantId });
       throw Errors.UnauthorizedRole();
@@ -1196,9 +1202,7 @@ export class ScanService {
         body as unknown as Record<string, unknown>,
       );
       if (!accepted) {
-        console.warn(
-          `[WEBHOOK] Terminal event ignored for non-running scan ${numericScanId}.`,
-        );
+        console.warn(`[WEBHOOK] Terminal event ignored for non-running scan ${numericScanId}.`);
         return "stale";
       }
 
@@ -1210,9 +1214,9 @@ export class ScanService {
     }
 
     if (eventKind === "failed") {
-      const payload = isRecord(body.payload) ? body.payload : {};
-      const reason =
-        typeof payload.reason === "string" ? payload.reason.slice(0, 1000) : "worker_reported_failure";
+      const rawReason = isRecord(body.payload) ? body.payload.reason : undefined;
+      const reason: string =
+        typeof rawReason === "string" ? rawReason.slice(0, 1000) : "worker_reported_failure";
       const marked = await this.scanRepository.markScanFailed(numericScanId, reason);
       if (!marked) return "stale";
 

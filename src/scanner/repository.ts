@@ -982,6 +982,33 @@ export class PostgresScanRepository {
     return rows.map((row): string => row.ip);
   }
 
+  async getScanSummaryTargets(scanId: number): Promise<Array<{
+    priority: number;
+    webserver: string | null;
+    hsts: boolean | null;
+    csp: boolean | null;
+    xfo: boolean | null;
+    nosniff: boolean | null;
+    openPortsCount: number;
+  }>> {
+    return this.db
+      .prepare(
+        `
+        SELECT
+          COALESCE(t.priority, 0)::INTEGER AS priority,
+          t.webserver,
+          t.hsts,
+          t.csp,
+          t.xfo,
+          t.nosniff,
+          (SELECT COUNT(*)::INTEGER FROM ports p WHERE p.target_id = t.id) AS "openPortsCount"
+        FROM targets t
+        WHERE t.scan_id = $1
+      `,
+      )
+      .all(scanId);
+  }
+
   async getTargetsForFinalization(scanId: number): Promise<FinalizationTarget[]> {
     return this.db
       .prepare(

@@ -99,9 +99,12 @@ test("Edge case: internal owner may invite external email from another org", asy
   const service = new OrganizationService(
     {
       createInvitation: (): Promise<number> => Promise.resolve(1),
+      findInvitationByToken: (): Promise<null> => Promise.resolve(null),
     } as unknown as PostgresOrganizationRepository,
     {} as unknown as UserService,
-    {} as unknown as EmailService,
+    {
+      sendInvitationEmail: (): Promise<void> => Promise.resolve(),
+    } as unknown as EmailService,
   );
 
   const controller = new OrganizationController(service, {} as unknown as UserService);

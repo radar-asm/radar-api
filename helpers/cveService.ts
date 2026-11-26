@@ -383,7 +383,7 @@ export function parseWebserverBanner(
       const rawProduct = (m[1] ?? "").trim().toLowerCase();
       const rawVersion = (m[2] ?? "").trim();
 
-      const versionMatch = rawVersionPart.match(/^([\d.]+)/);
+      const versionMatch = rawVersion.match(/^([\d.]+)/);
       const version: string = (versionMatch ? versionMatch[1] : rawVersion) || "0.0.0";
 
       let vendor: string;

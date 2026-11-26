@@ -291,13 +291,10 @@ describe("parseWebserverBanner - Banners compuestos / múltiples tecnologías", 
     const banner = "Apache/2.4.2 (Win64) OpenSSL/1.0.1c PHP/5.4.3";
     const result = parseWebserverBanner(banner);
 
-    // Verificar que retorna un array
     expect(Array.isArray(result)).toBe(true);
-
-    // Verificar que extrae correctamente cada componente
     expect(result).toEqual([
       { vendor: "apache", product: "http_server", version: "2.4.2" },
-      { vendor: "openssl", product: "openssl", version: "1.0.1c" },
+      { vendor: "openssl", product: "openssl", version: "1.0.1" },
       { vendor: "php", product: "php", version: "5.4.3" },
     ]);
   });

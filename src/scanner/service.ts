@@ -365,12 +365,13 @@ export class ScanService {
 
     if (latestScan.status === "running") {
       this.apiEvents.emit("radar_event", {
-        event: "scan:heartbeat",
+        event: "scan:started",
         status: "processing",
         payload: {
           scanId: latestScan.scanId,
-          status: "running",
+          organizationId: latestScan.organizationId,
           targetRoot: latestScan.targetRoot,
+          status: "running",
           createdAt:
             latestScan.createdAt instanceof Date
               ? latestScan.createdAt.toISOString()
@@ -388,7 +389,16 @@ export class ScanService {
         event: "scan:finished",
         status: "completed",
         analysisState: "complete",
-        payload: { scanId: latestScan.scanId, status: "completed" },
+        payload: {
+          scanId: latestScan.scanId,
+          organizationId: latestScan.organizationId,
+          targetRoot: latestScan.targetRoot,
+          status: "completed",
+          createdAt:
+            latestScan.createdAt instanceof Date
+              ? latestScan.createdAt.toISOString()
+              : String(latestScan.createdAt),
+        },
         summary,
         tenantId,
         userId,

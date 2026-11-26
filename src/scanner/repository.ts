@@ -694,8 +694,9 @@ export class PostgresScanRepository {
   } | null> {
     const scan = await this.db
       .prepare(
-        `SELECT id AS "scanId", status, target_root AS "targetRoot",
-           created_at AS "createdAt", failure_reason AS "failureReason"
+        `SELECT id AS "scanId", organization_id AS "organizationId", status,
+           target_root AS "targetRoot", created_at AS "createdAt",
+           failure_reason AS "failureReason"
          FROM scans
          WHERE tenant_id = $1 AND user_id = $2
            AND (
@@ -710,9 +711,10 @@ export class PostgresScanRepository {
       )
       .get<{
         scanId: number;
+        organizationId: number | null;
         status: "running" | "completed" | "failed";
         targetRoot: string;
-        createdAt: Date;
+        createdAt: Date | string;
         failureReason: string | null;
       }>(tenantId, userId);
     return scan ?? null;

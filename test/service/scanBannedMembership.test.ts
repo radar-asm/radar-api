@@ -1,25 +1,26 @@
-import { describe, expect, test, mock } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { ScanService } from "../../src/scanner/service";
 
 describe("ScanService.startScan permissions", (): void => {
   test("rejects viewer and banned organization members before creating a scan", async (): Promise<void> => {
-    const createScanWithOptionalUser = mock(async (): Promise<number> => 1);
+    const createScanWithOptionalUser = mock((): Promise<number> => Promise.resolve(1));
     let grantedRole = "banned";
 
     const organizationService = {
-      findOrg: mock(async (): Promise<{ verified: number }> => ({ verified: 1 })),
+      findOrg: mock((): Promise<{ verified: number }> => Promise.resolve({ verified: 1 })),
       findUserOrganizationByDomain: mock(
-        async (): Promise<{
+        (): Promise<{
           organization_id: number;
           root_domain: string;
           verified: number;
           granted_role: string;
-        }> => ({
-          organization_id: 42,
-          root_domain: "example.com",
-          verified: 1,
-          granted_role: grantedRole,
-        }),
+        }> =>
+          Promise.resolve({
+            organization_id: 42,
+            root_domain: "example.com",
+            verified: 1,
+            granted_role: grantedRole,
+          }),
       ),
     };
 
@@ -38,8 +39,9 @@ describe("ScanService.startScan permissions", (): void => {
         {} as never,
       );
 
-      await expect(
-        service.startScan(
+      let caughtError: unknown;
+      try {
+        await service.startScan(
           3,
           "https://example.com",
           false,
@@ -54,8 +56,12 @@ describe("ScanService.startScan permissions", (): void => {
           "example.com",
           { target: "https://example.com" },
           7,
-        ),
-      ).rejects.toMatchObject({ statusCode: 403 });
+        );
+      } catch (error: unknown) {
+        caughtError = error;
+      }
+
+      expect(caughtError).toMatchObject({ statusCode: 403 });
     }
 
     expect(createScanWithOptionalUser).not.toHaveBeenCalled();

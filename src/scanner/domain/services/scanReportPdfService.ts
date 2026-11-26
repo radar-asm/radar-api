@@ -60,7 +60,21 @@ function parseJson<T>(value: string | null | undefined, fallback: T): T {
 }
 
 function clean(value: unknown): string {
-  return String(value ?? "")
+  let raw: string;
+  if (value === null || value === undefined) {
+    raw = "";
+  } else if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    raw = String(value);
+  } else {
+    raw = JSON.stringify(value) ?? "";
+  }
+
+  return raw
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .replace(/[–—]/g, "-")
@@ -70,7 +84,6 @@ function clean(value: unknown): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-
 function fitText(text: string, font: PDFFont, size: number, width: number): string {
   let fitted = clean(text);
   const suffix = "...";

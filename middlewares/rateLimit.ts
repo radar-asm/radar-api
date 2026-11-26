@@ -1,6 +1,6 @@
 type RateEntry = { count: number; reset: number };
 
-export function createRateLimiter({ windowMs = 60_000, max = 60 } = {}): (
+function createRateLimiter({ windowMs = 60_000, max = 60 } = {}): (
   req: Request,
 ) => Response | null {
   const store = new Map<string, RateEntry>();

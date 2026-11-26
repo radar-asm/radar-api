@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import postgres from "postgres";
 
 type Executor = Pick<ReturnType<typeof postgres>, "unsafe">;
-type QueryRow = Record<string, unknown>;
+export type QueryRow = Record<string, unknown>;
 type QueryResult = QueryRow[] & { count: number };
 
 function bindParameters(

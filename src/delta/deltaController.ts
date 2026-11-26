@@ -1,8 +1,8 @@
-import type { AuthContext } from "../types";
+import { ERROR } from "../../helpers/errorHelper";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
+import type { AuthContext } from "../types";
 import { validateDeltaPayload } from "./deltaContract";
 import { type DeltaEngineService } from "./deltaService";
-import { ERROR } from "../../helpers/errorHelper";
 
 export class DeltaController {
   constructor(private deltaService: DeltaEngineService) {}
@@ -53,24 +53,6 @@ export class DeltaController {
         headers: {
           "Content-Type": "application/json",
         },
-      });
-    }
-  };
-
-  getDeltaGlobalAnalytics = async (_req: Request): Promise<Response> => {
-    try {
-      const delta = await this.deltaService.getDeltaGlobalAnalytics();
-      return new Response(JSON.stringify({ success: true, data: delta }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      console.error("[HISTORIC_DELTA_ERROR]:", message);
-      // 🟢 Tip: e.message ensures the error does not travel as an empty object '{}'
-      return new Response(JSON.stringify({ error: message || ERROR.INTERNAL_SERVER_ERROR }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
       });
     }
   };

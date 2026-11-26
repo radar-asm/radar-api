@@ -1,12 +1,26 @@
-import { type ScanService } from "./service";
-import type { AuthContext } from "../types";
-import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
-import { ALLOWED_ORIGIN } from "../composition/router";
-import { parseRadarWebhook } from "../../helpers/webhookcontract";
 import { AppError, ERROR, Errors, createErrorResponse } from "../../helpers/errorHelper";
-import type { StreamService } from "./domain/services/streamService";
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
+import { parseRadarWebhook } from "../../helpers/webhookcontract";
+import { ALLOWED_ORIGIN } from "../composition/router";
+import type { AuthContext } from "../types";
 import { parseScanHostFilters } from "./domain/scanFilters";
 import { StartScanRequestSchema } from "./domain/scanRequest";
+import type { StreamService } from "./domain/services/streamService";
+import { type ScanService } from "./service";
+
+type ScanHostFilterSet = NonNullable<ReturnType<typeof parseScanHostFilters>["filters"]>;
+
+type ParsedScanQuery =
+  | {
+      ok: true;
+      scanId: number;
+      page: number;
+      limit: number;
+      filters: ScanHostFilterSet;
+    }
+  | { ok: false; errorResponse: Response };
+
+type AccessibleScanResult = { ok: true; tenantId: number } | { ok: false; errorResponse: Response };
 
 function parsePagination(url: URL): { page: number; limit: number } {
   const parsePositiveInteger = (value: string | null, fallback: number): number => {
@@ -27,10 +41,66 @@ export class ScanController {
     private streamService: StreamService,
   ) {}
 
+  private parseScanListQuery(
+    url: URL,
+    context: AuthContext | undefined,
+    missingScanIdMessage = "Missing or invalid scanId",
+  ): ParsedScanQuery {
+    const scanId = Number(url.searchParams.get("scanId"));
+    if (!context?.tenantId || !Number.isSafeInteger(scanId) || scanId <= 0) {
+      return {
+        ok: false,
+        errorResponse: createErrorResponse(ERROR.BAD_REQUEST, missingScanIdMessage, 400),
+      };
+    }
+
+    const { page, limit } = parsePagination(url);
+    const parsedFilters = parseScanHostFilters(url.searchParams);
+    if (parsedFilters.filters === null) {
+      return {
+        ok: false,
+        errorResponse: createErrorResponse(ERROR.BAD_REQUEST, parsedFilters.error, 400),
+      };
+    }
+
+    return {
+      ok: true,
+      scanId,
+      page,
+      limit,
+      filters: parsedFilters.filters,
+    };
+  }
+
+  private async resolveAccessibleScanTenantId(
+    scanId: number,
+    context: AuthContext,
+  ): Promise<AccessibleScanResult> {
+    const scanTenantId = await this.scanService.getAccessibleScanTenantId(
+      scanId,
+      context.tenantId,
+      context.userId,
+    );
+    if (scanTenantId === null) {
+      return {
+        ok: false,
+        errorResponse: createErrorResponse(ERROR.NOT_FOUND, "Scan not found", 404),
+      };
+    }
+    return { ok: true, tenantId: scanTenantId };
+  }
+
+  private handleControllerError(tag: string, error: unknown): Response {
+    console.error(`[ScanController.${tag}] Error:`, error);
+    if (error instanceof AppError) {
+      return createErrorResponse(error);
+    }
+    return createErrorResponse(Errors.InternalError());
+  }
+
   startScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       const parsedBody = StartScanRequestSchema.safeParse(await req.json());
-
       if (!parsedBody.success) {
         return createErrorResponse(ERROR.BAD_REQUEST, "Invalid scan request.", 400);
       }
@@ -45,12 +115,12 @@ export class ScanController {
         return createErrorResponse(ERROR.BAD_REQUEST, "Invalid Domain.", 400);
       }
 
-      const isOsint = !!body.isOsintMode;
+      const isOsint = Boolean(body.isOsintMode);
       const scanBody = {
         target: body.target,
         ...(body.isOsintMode === undefined ? {} : { isOsintMode: body.isOsintMode }),
       };
-      // El servicio ahora ejecuta todo y devuelve el scanId o tira un error de negocio
+
       const scanId = await this.scanService.startScan(
         context.tenantId,
         body.target,
@@ -62,16 +132,11 @@ export class ScanController {
       );
 
       return Response.json({ status: "processing", target: body.target, scanId });
-    } catch (e) {
-      console.error("[ScanController.startScan] Error:", e);
-
-      if (e instanceof AppError) {
-        return createErrorResponse(e);
-      }
-
-      return createErrorResponse(Errors.InternalError());
+    } catch (error) {
+      return this.handleControllerError("startScan", error);
     }
   };
+
   getLastScan = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       if (!context) {
@@ -96,10 +161,7 @@ export class ScanController {
       );
       return Response.json(dashboardData);
     } catch (error) {
-      if (error instanceof AppError) {
-        return createErrorResponse(error);
-      }
-      return createErrorResponse(Errors.InternalError());
+      return this.handleControllerError("getLastScan", error);
     }
   };
 
@@ -118,26 +180,18 @@ export class ScanController {
       );
       return Response.json({ success: true, data });
     } catch (error) {
-      console.error("[ScanController.getMyOrganizations] Error:", error);
-      return createErrorResponse(Errors.InternalError());
+      return this.handleControllerError("getMyOrganizations", error);
     }
   };
 
-  // POST /api/webhook
-  handleWebhook = async (req: Request, context: AuthContext | undefined): Promise<Response> => {
-    console.log("[WEBHOOK STREAM] 📥 Solicitud de webhook recibida desde AWS ECS");
+  handleWebhook = async (req: Request): Promise<Response> => {
+    console.log("[WEBHOOK STREAM] Solicitud de webhook recibida desde AWS ECS");
     try {
-      console.log("[WEBHOOK STREAM Iniciando....:]");
       const url = new URL(req.url);
-
-      const tenantIdFromQuery = url.searchParams.get("tenant_id");
-      const numericTenantId = Number(tenantIdFromQuery);
-
-      const orgId = url.searchParams.get("org_id");
-      const numericOrgId = Number(orgId);
+      const numericTenantId = Number(url.searchParams.get("tenant_id"));
+      const numericOrgId = Number(url.searchParams.get("org_id"));
 
       const body = parseRadarWebhook(await req.json());
-      console.log("[WEBHOOK STREAM] 📦 Payload recibido:", JSON.stringify(body, null, 2));
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
@@ -148,32 +202,24 @@ export class ScanController {
         body,
         scanId,
       });
+
       if (result === "stale") {
         return new Response("Stale webhook ignored", { status: 200 });
       }
-      console.log("[WEBHOOK STREAM] ✅ Webhook procesado exitosamente con resultado:", result);
       return new Response("OK", { status: 200 });
     } catch (error) {
-      console.error("[ScanController.handleWebhook] Error:", error);
-
-      if (error instanceof AppError) {
-        return createErrorResponse(error);
-      }
-      return createErrorResponse(Errors.InternalError());
+      return this.handleControllerError("handleWebhook", error);
     }
   };
 
   streamEvents = (req: Request, context: AuthContext | undefined): Response => {
     if (!context?.tenantId || !context?.userId) {
-      return createErrorResponse(Errors.UnauthorizedRole()); // O un 401 custom
+      return createErrorResponse(Errors.UnauthorizedRole());
     }
 
     const userId = context.userId;
-
-    // 1. Pedimos el ReadableStream limpio al servicio
     const stream = this.streamService.createClientStream(userId);
 
-    // 2. El controlador solo maneja el transporte HTTP y los headers
     req.signal.addEventListener("abort", (): void => {
       console.log(`[StreamController] Abort detectado para UserId: ${userId}`);
     });
@@ -204,140 +250,91 @@ export class ScanController {
         context.tenantId,
         context.userId,
       );
-
-      console.log({ data });
-      return new Response(
-        JSON.stringify({
-          success: true,
-          data,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    } catch (e) {
-      console.error("[ScanController.getHostDetailById] Error:", e);
-      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "SERVER ERROR", 500);
+      return Response.json({ success: true, data });
+    } catch (error) {
+      return this.handleControllerError("getHostDetailById", error);
     }
   };
 
   getScanById = async (req: Request, context: AuthContext): Promise<Response> => {
-    const url = new URL(req.url);
-    const scanId = url.searchParams.get("scanId");
-    const { page, limit } = parsePagination(url);
-    if (!scanId || !context?.tenantId) {
-      return createErrorResponse(ERROR.BAD_REQUEST, "Bad Request: Missing requiered info", 400);
+    const parsed = this.parseScanListQuery(new URL(req.url), context);
+    if (!parsed.ok) {
+      return parsed.errorResponse;
     }
-    const numericScanId = Number(scanId);
-    if (!Number.isSafeInteger(numericScanId) || numericScanId <= 0) {
-      return createErrorResponse(ERROR.BAD_REQUEST, "Invalid scanId", 400);
-    }
-    const parsedFilters = parseScanHostFilters(url.searchParams);
-    if (parsedFilters.filters === null) {
-      return createErrorResponse(ERROR.BAD_REQUEST, parsedFilters.error, 400);
-    }
+
     try {
-      const scanTenantId = await this.scanService.getAccessibleScanTenantId(
-        numericScanId,
-        context.tenantId,
-        context.userId,
-      );
-      if (scanTenantId === null) {
-        return createErrorResponse(ERROR.NOT_FOUND, "Scan not found", 404);
+      const access = await this.resolveAccessibleScanTenantId(parsed.scanId, context);
+      if (!access.ok) {
+        return access.errorResponse;
       }
+
       const data = await this.scanService.getScanHostsForDelta(
-        numericScanId,
-        scanTenantId,
-        page,
-        limit,
-        parsedFilters.filters,
+        parsed.scanId,
+        access.tenantId,
+        parsed.page,
+        parsed.limit,
+        parsed.filters,
       );
-      return new Response(
-        JSON.stringify({
-          success: true,
-          data,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    } catch (e) {
-      console.error("[ScanController.getScanById] Error:", e);
-      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "Something went wrong", 500);
+      return Response.json({ success: true, data });
+    } catch (error) {
+      return this.handleControllerError("getScanById", error);
     }
   };
 
   getScanIpGroups = async (req: Request, context: AuthContext): Promise<Response> => {
-    const url = new URL(req.url);
-    const scanId = Number(url.searchParams.get("scanId"));
-    if (!context?.tenantId || !Number.isSafeInteger(scanId) || scanId <= 0) {
-      return createErrorResponse(ERROR.BAD_REQUEST, "Missing or invalid scanId", 400);
-    }
-    const { page, limit } = parsePagination(url);
-    const parsedFilters = parseScanHostFilters(url.searchParams);
-    if (parsedFilters.filters === null) {
-      return createErrorResponse(ERROR.BAD_REQUEST, parsedFilters.error, 400);
+    const parsed = this.parseScanListQuery(new URL(req.url), context);
+    if (!parsed.ok) {
+      return parsed.errorResponse;
     }
 
     try {
-      const scanTenantId = await this.scanService.getAccessibleScanTenantId(
-        scanId,
-        context.tenantId,
-        context.userId,
-      );
-      if (scanTenantId === null) {
-        return createErrorResponse(ERROR.NOT_FOUND, "Scan not found", 404);
+      const access = await this.resolveAccessibleScanTenantId(parsed.scanId, context);
+      if (!access.ok) {
+        return access.errorResponse;
       }
+
       const data = await this.scanService.getScanIpGroups(
-        scanId,
-        scanTenantId,
-        page,
-        limit,
-        parsedFilters.filters,
+        parsed.scanId,
+        access.tenantId,
+        parsed.page,
+        parsed.limit,
+        parsed.filters,
       );
       return Response.json({ success: true, data });
     } catch (error) {
-      console.error("[ScanController.getScanIpGroups] Error:", error);
-      return createErrorResponse(Errors.InternalError());
+      return this.handleControllerError("getScanIpGroups", error);
     }
   };
 
   getScanIpHosts = async (req: Request, context: AuthContext): Promise<Response> => {
     const url = new URL(req.url);
-    const scanId = Number(url.searchParams.get("scanId"));
     const ip = url.searchParams.get("ip")?.trim();
-    if (
-      !context?.tenantId ||
-      !Number.isSafeInteger(scanId) ||
-      scanId <= 0 ||
-      !ip ||
-      ip.length > 45
-    ) {
+    if (!ip || ip.length > 45) {
       return createErrorResponse(ERROR.BAD_REQUEST, "Missing or invalid scanId or ip", 400);
     }
-    const { page, limit } = parsePagination(url);
-    const parsedFilters = parseScanHostFilters(url.searchParams);
-    if (parsedFilters.filters === null) {
-      return createErrorResponse(ERROR.BAD_REQUEST, parsedFilters.error, 400);
+
+    const parsed = this.parseScanListQuery(url, context, "Missing or invalid scanId or ip");
+    if (!parsed.ok) {
+      return parsed.errorResponse;
     }
 
     try {
-      const scanTenantId = await this.scanService.getAccessibleScanTenantId(
-        scanId,
-        context.tenantId,
-        context.userId,
-      );
-      if (scanTenantId === null) {
-        return createErrorResponse(ERROR.NOT_FOUND, "Scan not found", 404);
+      const access = await this.resolveAccessibleScanTenantId(parsed.scanId, context);
+      if (!access.ok) {
+        return access.errorResponse;
       }
+
       const data = await this.scanService.getScanHostsByIp(
-        scanId,
+        parsed.scanId,
         ip,
-        scanTenantId,
-        page,
-        limit,
-        parsedFilters.filters,
+        access.tenantId,
+        parsed.page,
+        parsed.limit,
+        parsed.filters,
       );
       return Response.json({ success: true, data });
     } catch (error) {
-      console.error("[ScanController.getScanIpHosts] Error:", error);
-      return createErrorResponse(Errors.InternalError());
+      return this.handleControllerError("getScanIpHosts", error);
     }
   };
 
@@ -376,8 +373,7 @@ export class ScanController {
         },
       });
     } catch (error) {
-      console.error("[ScanController.getScanReport] Error:", error);
-      return createErrorResponse(ERROR.INTERNAL_SERVER_ERROR, "Something went wrong", 500);
+      return this.handleControllerError("getScanReport", error);
     }
   };
 }

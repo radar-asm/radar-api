@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { PostgresScanRepository } from "../../src/scanner/repository";
-import { parseScanHostFilters } from "../../src/scanner/domain/scanFilters";
 import type { PostgresDatabase } from "../../infra/postgres";
+import { parseScanHostFilters } from "../../src/scanner/domain/scanFilters";
+import { PostgresScanRepository } from "../../src/scanner/repository";
 
 describe("scan host filters", (): void => {
   test("parses repeated and comma-separated include/exclude values", (): void => {
@@ -40,10 +40,10 @@ describe("scan host filters", (): void => {
     let capturedParameters: unknown[] = [];
     const database = {
       prepare: (query: string): { all: (...parameters: unknown[]) => Promise<[]> } => ({
-        all: async (...parameters: unknown[]): Promise<[]> => {
+        all: (...parameters: unknown[]): Promise<[]> => {
           capturedQuery = query;
           capturedParameters = parameters;
-          return [];
+          return Promise.resolve([]);
         },
       }),
     } as unknown as PostgresDatabase;
@@ -88,10 +88,10 @@ describe("scan host filters", (): void => {
     let capturedParameters: unknown[] = [];
     const database = {
       prepare: (query: string): { all: (...parameters: unknown[]) => Promise<[]> } => ({
-        all: async (...parameters: unknown[]): Promise<[]> => {
+        all: (...parameters: unknown[]): Promise<[]> => {
           capturedQuery = query;
           capturedParameters = parameters;
-          return [];
+          return Promise.resolve([]);
         },
       }),
     } as unknown as PostgresDatabase;
@@ -119,10 +119,10 @@ describe("scan host filters", (): void => {
     };
     const database = {
       prepare: (query: string): { get: (...parameters: unknown[]) => Promise<typeof options> } => ({
-        get: async (...parameters: unknown[]): Promise<typeof options> => {
+        get: (...parameters: unknown[]): Promise<typeof options> => {
           capturedQuery = query;
           expect(parameters).toEqual([27, 4]);
-          return options;
+          return Promise.resolve(options);
         },
       }),
     } as unknown as PostgresDatabase;

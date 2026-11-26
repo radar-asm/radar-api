@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
-import { calculatePriority, calculateRiskTotal } from "../../src/scanner/domain/heuristics/calculatePriority";
-import type { AnalyzedTarget } from "../../src/types";
 import { SENSORS } from "../../src/const";
-import { buildRiskContext } from '../../src/scanner/domain/heuristics/buildRiskContext';
+import { calculatePriority } from "../../src/scanner/domain/heuristics/calculatePriority";
+import type { AnalyzedTarget } from "../../src/types";
 
 const nmapFixture = {
   host: "nmap.org",
@@ -46,7 +45,6 @@ const nmapFixture = {
   },
 } as unknown as AnalyzedTarget;
 
-
 type TargetOverrides = Partial<AnalyzedTarget>;
 
 const defaultSecurity = {
@@ -56,10 +54,7 @@ const defaultSecurity = {
   nosniff: true,
 };
 
-export function createTarget(
-  host: string,
-  overrides: TargetOverrides = {},
-): AnalyzedTarget {
+export function createTarget(host: string, overrides: TargetOverrides = {}): AnalyzedTarget {
   const base: AnalyzedTarget = {
     scanId: 1,
     id: 1,
@@ -117,9 +112,7 @@ export function createTarget(
       attempts: [],
     },
 
-    http_stack: [
-      { name: "nginx", version: null },
-    ],
+    http_stack: [{ name: "nginx", version: null }],
 
     open_ports: [],
 
@@ -151,7 +144,7 @@ export function createPort(
   port: number,
   service: string,
   version: string | null = null,
-) {
+): { port: number; service: string; version: string; protocol: number; transport: number } {
   return {
     port,
     service,
@@ -199,15 +192,11 @@ export const organizations = [
           whatweb: false,
         },
         http_stack: [],
-        open_ports: [
-          createPort(22, "ssh", "OpenSSH"),
-        ],
+        open_ports: [createPort(22, "ssh", "OpenSSH")],
       }),
 
       createTarget("cloud.saas.example", {
-        open_ports: [
-          createPort(8080, "http-proxy"),
-        ],
+        open_ports: [createPort(8080, "http-proxy")],
       }),
     ],
   },
@@ -216,15 +205,11 @@ export const organizations = [
     name: "Fintech Corp",
     assets: [
       createTarget("payment.fintech.example", {
-        open_ports: [
-          createPort(5432, "postgresql"),
-        ],
+        open_ports: [createPort(5432, "postgresql")],
       }),
 
       createTarget("db.fintech.example", {
-        open_ports: [
-          createPort(5432, "postgresql"),
-        ],
+        open_ports: [createPort(5432, "postgresql")],
       }),
 
       createTarget("auth.fintech.example"),
@@ -236,24 +221,16 @@ export const organizations = [
     assets: [
       createTarget("docker.shadow.example", {
         infra_type: SENSORS.INFRA_TYPE.SELF_HOSTED,
-        open_ports: [
-          createPort(2375, "docker"),
-          createPort(22, "ssh"),
-        ],
+        open_ports: [createPort(2375, "docker"), createPort(22, "ssh")],
       }),
 
       createTarget("redis.shadow.example", {
-        open_ports: [
-          createPort(6379, "redis"),
-        ],
+        open_ports: [createPort(6379, "redis")],
       }),
 
       createTarget("postgres.shadow.example", {
-        open_ports: [
-          createPort(5432, "postgresql"),
-        ],
+        open_ports: [createPort(5432, "postgresql")],
       }),
-
     ],
   },
 
@@ -291,7 +268,6 @@ export const organizations = [
   name: string;
   assets: AnalyzedTarget[];
 }[];
-
 
 test("Real fixture: nmap.org", () => {
   const priority = calculatePriority(nmapFixture);

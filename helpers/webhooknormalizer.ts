@@ -1,4 +1,4 @@
-import type { AnalyzedTarget, EventSubdomainAnalisys, OpenPort, Technology } from "../src/types";
+import type { AnalyzedTarget, EventSubdomainAnalisys } from "../src/types";
 
 /**
  * Convierte el resultado heterogéneo del scanner en el modelo persistente del Radar.
@@ -40,7 +40,7 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
         payload.status_code ||
         payload.http_intel?.status ||
         payload.webserver ||
-        payload.http_intel?.server
+        payload.http_intel?.server,
       ),
       whois: Boolean(payload.whois || payload.whois_raw),
       nmap: false,
@@ -68,8 +68,8 @@ export function webhooknormalizer(payload: EventSubdomainAnalisys): AnalyzedTarg
       error: payload.http_intel?.error || null,
     },
 
-    http_stack: (payload.http_stack as Technology[]) || [],
-    open_ports: (payload.open_ports as OpenPort[]) || [],
+    http_stack: payload.http_stack || [],
+    open_ports: payload.open_ports || [],
     vulnerabilities: payload.vulnerabilities || [],
     infra_status: payload.infra_status ?? null,
     app_status: payload.app_status || 0,

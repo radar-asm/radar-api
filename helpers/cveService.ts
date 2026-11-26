@@ -1,6 +1,5 @@
-import type { FinalizationTarget, PostgresScanRepository } from '../src/scanner/repository';
+import type { FinalizationTarget, PostgresScanRepository } from "../src/scanner/repository";
 
-const api = "https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch="
 const NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 
 const cveCache = new Map<string, VulnerabilityRecord[]>();
@@ -13,7 +12,7 @@ const cveCache = new Map<string, VulnerabilityRecord[]>();
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Interfaces: NVD CVE 2.0 response shape ───────────────────────────────────
-type SeverityType = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+export type SeverityType = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
 
 /** A single CPE match entry inside a configuration node. */
 interface CpeMatch {
@@ -34,20 +33,20 @@ interface CveNode {
 }
 
 /** A configuration block containing one or more nodes. */
-export interface Configuration {
+interface Configuration {
   operator?: string;
   negate?: boolean;
   nodes: CveNode[];
 }
 
 /** A description entry (may be in multiple languages). */
-export interface Description {
+interface Description {
   lang: string;
   value: string;
 }
 
 /** CVSS v3.1 / v3.0 metric entry. */
-export interface CvssMetricV3x {
+interface CvssMetricV3x {
   type: "Primary" | "Secondary";
   cvssData: {
     baseScore: number;
@@ -56,7 +55,7 @@ export interface CvssMetricV3x {
 }
 
 /** CVSS v2 metric entry — note: baseSeverity lives on the metric, not cvssData. */
-export interface CvssMetricV2 {
+interface CvssMetricV2 {
   type: "Primary" | "Secondary";
   /** For V2, severity is on the metric object itself. */
   baseSeverity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
@@ -89,10 +88,10 @@ export interface NvdResponse {
 
 /** Flat record written to the database per affected CVE. */
 export interface VulnerabilityRecord {
-  cve_id: string;       // e.g. "CVE-2013-4352"
-  severity: SeverityType;     // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN"
+  cve_id: string; // e.g. "CVE-2013-4352"
+  severity: SeverityType; // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN"
   score: number | null; // CVSS base score, e.g. 7.5
-  description: string;  // English description text
+  description: string; // English description text
 }
 
 // ── Helper: semver-style version comparison ───────────────────────────────────
@@ -173,7 +172,7 @@ export function isCpeAffected(
   cpeMatch: CpeMatch,
   vendor: string,
   product: string,
-  targetVersion: string
+  targetVersion: string,
 ): boolean {
   // 1. Must be marked vulnerable
   if (cpeMatch.vulnerable !== true) return false;
@@ -189,12 +188,8 @@ export function isCpeAffected(
   }
 
   // 4. Range checks — collect which bounds are defined
-  const {
-    versionStartIncluding,
-    versionStartExcluding,
-    versionEndIncluding,
-    versionEndExcluding,
-  } = cpeMatch;
+  const { versionStartIncluding, versionStartExcluding, versionEndIncluding, versionEndExcluding } =
+    cpeMatch;
 
   const hasRange =
     versionStartIncluding !== undefined ||
@@ -247,7 +242,7 @@ export function isCveAffected(
   cve: Cve,
   vendor: string,
   product: string,
-  targetVersion: string
+  targetVersion: string,
 ): boolean {
   if (!cve.configurations || cve.configurations.length === 0) return false;
 
@@ -273,16 +268,15 @@ export function isCveAffected(
  *
  * Note: For CVSS v2, baseSeverity is on the metric object itself (not cvssData).
  */
-export function extractMetrics(
-  metrics: CveMetrics | undefined
-): { score: number | null; severity: SeverityType } {
+export function extractMetrics(metrics: CveMetrics | undefined): {
+  score: number | null;
+  severity: SeverityType;
+} {
   const defaultResult = { score: null as number | null, severity: "UNKNOWN" as SeverityType };
   if (!metrics) return defaultResult;
 
   // Helper: pick the Primary entry, or fall back to the first available
-  function pickEntry<T extends { type: string }>(
-    entries: T[] | undefined
-  ): T | undefined {
+  function pickEntry<T extends { type: string }>(entries: T[] | undefined): T | undefined {
     if (!entries || entries.length === 0) return undefined;
     return entries.find((e) => e.type === "Primary") ?? entries[0];
   }
@@ -334,7 +328,7 @@ export function parseNvdResponse(
   response: NvdResponse,
   vendor: string,
   product: string,
-  targetVersion: string
+  targetVersion: string,
 ): VulnerabilityRecord[] {
   const results: VulnerabilityRecord[] = [];
 
@@ -343,8 +337,7 @@ export function parseNvdResponse(
     if (!isCveAffected(cve, vendor, product, targetVersion)) continue;
 
     // Extract English description (fall back to first available)
-    const descEntry =
-      cve.descriptions.find((d) => d.lang === "en") ?? cve.descriptions[0];
+    const descEntry = cve.descriptions.find((d) => d.lang === "en") ?? cve.descriptions[0];
     const description = descEntry?.value ?? "";
 
     // Extract CVSS score and severity
@@ -367,13 +360,15 @@ export interface ParsedBanner {
   version: string;
 }
 
-export function parseWebserverBanner(banner: string | null | undefined): ParsedBanner | ParsedBanner[] {
-  if (!banner || typeof banner !== 'string' || banner.trim() === '') {
+export function parseWebserverBanner(
+  banner: string | null | undefined,
+): ParsedBanner | ParsedBanner[] {
+  if (!banner || typeof banner !== "string" || banner.trim() === "") {
     return { vendor: "unknown", product: "unknown", version: "0.0.0" };
   }
 
   const trimmed = banner.trim();
-  const cleanedForParsing = trimmed.replace(/\([^)]*\)/g, '');
+  const cleanedForParsing = trimmed.replace(/\([^)]*\)/g, "");
 
   const regex = /([a-zA-Z0-9\-_]+)\/([^\s]+)/g;
   const matches: RegExpExecArray[] = [];
@@ -384,32 +379,38 @@ export function parseWebserverBanner(banner: string | null | undefined): ParsedB
   }
 
   if (matches.length > 1) {
-    return matches.map(m => {
-      // Forzamos que si m[1] o m[2] vienen vacíos, caigan en un string seguro
+    return matches.map((m) => {
       const rawProduct = (m[1] ?? "").trim().toLowerCase();
       const rawVersion = (m[2] ?? "").trim();
 
-      const versionMatch = rawVersion.match(/^([\d\.]+[\w\-]*)/);
+      const versionMatch = rawVersion.match(/^([\d.]+)/);
       const version: string = (versionMatch ? versionMatch[1] : rawVersion) || "0.0.0";
 
-      let vendor = rawProduct;
-      let product = rawProduct;
+      let vendor: string;
+      let product: string;
 
-      if (rawProduct.includes('apache') || rawProduct === 'httpd' || rawProduct.includes('apache-coyote')) {
+      if (
+        rawProduct.includes("apache") ||
+        rawProduct === "httpd" ||
+        rawProduct.includes("apache-coyote")
+      ) {
         vendor = "apache";
         product = "http_server";
-      } else if (rawProduct.includes('nginx')) {
+      } else if (rawProduct.includes("nginx")) {
         vendor = "nginx";
         product = "nginx";
-      } else if (rawProduct.includes('iis') || rawProduct.includes('microsoft')) {
+      } else if (rawProduct.includes("iis") || rawProduct.includes("microsoft")) {
         vendor = "microsoft";
         product = "iis";
-      } else if (rawProduct.includes('openssl')) {
+      } else if (rawProduct.includes("openssl")) {
         vendor = "openssl";
         product = "openssl";
-      } else if (rawProduct.includes('php')) {
+      } else if (rawProduct.includes("php")) {
         vendor = "php";
         product = "php";
+      } else {
+        vendor = rawProduct;
+        product = rawProduct;
       }
 
       return { vendor, product, version };
@@ -417,40 +418,45 @@ export function parseWebserverBanner(banner: string | null | undefined): ParsedB
   }
 
   // Comportamiento para banner simple (sin '/' o con un solo componente)
-  if (!trimmed.includes('/')) {
+  if (!trimmed.includes("/")) {
     const lower = trimmed.toLowerCase();
-    if (lower === 'desconocido') {
+    if (lower === "desconocido") {
       return { vendor: "desconocido", product: "desconocido", version: "0.0.0" };
     }
-    if (lower === 'cloudflare') {
+    if (lower === "cloudflare") {
       return { vendor: "cloudflare", product: "cloudflare", version: "0.0.0" };
     }
     return { vendor: lower, product: lower, version: "0.0.0" };
   }
 
   // Caso con un solo componente con '/'
-  const parts = trimmed.split('/');
+  const parts = trimmed.split("/");
   const rawProduct = (parts[0] ?? "").trim().toLowerCase();
-  const rawVersionPart = parts.slice(1).join('/').trim();
-  const versionMatch = rawVersionPart.match(/^([\d\.]+)/);
-  const version: string = (versionMatch ? versionMatch[1] : (rawVersionPart.split(' ')[0])) || "0.0.0";
+  const rawVersionPart = parts.slice(1).join("/").trim();
+  const versionMatch = rawVersionPart.match(/^([\d.]+)/);
+  const version: string =
+    (versionMatch ? versionMatch[1] : rawVersionPart.split(" ")[0]) || "0.0.0";
 
-  let vendor = "unknown";
-  let product = "unknown";
+  let vendor: string;
+  let product: string;
 
-  if (rawProduct.includes('apache') || rawProduct === 'httpd' || rawProduct.includes('apache-coyote')) {
+  if (
+    rawProduct.includes("apache") ||
+    rawProduct === "httpd" ||
+    rawProduct.includes("apache-coyote")
+  ) {
     vendor = "apache";
     product = "http_server";
-  } else if (rawProduct.includes('nginx')) {
+  } else if (rawProduct.includes("nginx")) {
     vendor = "nginx";
     product = "nginx";
-  } else if (rawProduct.includes('iis') || rawProduct.includes('microsoft')) {
+  } else if (rawProduct.includes("iis") || rawProduct.includes("microsoft")) {
     vendor = "microsoft";
     product = "iis";
-  } else if (rawProduct.includes('lighttpd')) {
+  } else if (rawProduct.includes("lighttpd")) {
     vendor = "lighttpd";
     product = "lighttpd";
-  } else if (rawProduct.includes('openresty')) {
+  } else if (rawProduct.includes("openresty")) {
     vendor = "openresty";
     product = "openresty";
   } else {
@@ -460,8 +466,6 @@ export function parseWebserverBanner(banner: string | null | undefined): ParsedB
 
   return { vendor, product, version };
 }
-
-
 
 export function shouldQueryCves(webserverBanner: string | null): boolean {
   if (!webserverBanner) return false;
@@ -478,19 +482,18 @@ export function shouldQueryCves(webserverBanner: string | null): boolean {
     return false;
   }
   const infrastructureBlacklist = [
-    "awselb",          // AWS Load Balancer
+    "awselb", // AWS Load Balancer
     "microsoft-httpapi", // Windows HTTP.sys kernel driver
-    "cloudfront",      // CloudFront CDN
-    "akamai",          // Akamai Edge
+    "cloudfront", // CloudFront CDN
+    "akamai", // Akamai Edge
   ];
 
-  if (infrastructureBlacklist.some(item => cleaned.includes(item))) {
+  if (infrastructureBlacklist.some((item) => cleaned.includes(item))) {
     return false; // Los ignoramos por completo
   }
 
   return true;
 }
-
 
 // Función auxiliar para reintentar con delay
 async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<Response> {
@@ -499,9 +502,11 @@ async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<R
 
     // Si nos tira 429 (Too Many Requests) o un error de servidor (5xx)
     if (res.status === 429 || res.status >= 500) {
-      console.warn(`[NVD API] Advertencia: Recibido status ${res.status}. Reintento ${i + 1} de ${retries} en ${delay}ms...`);
+      console.warn(
+        `[NVD API] Advertencia: Recibido status ${res.status}. Reintento ${i + 1} de ${retries} en ${delay}ms...`,
+      );
       if (i < retries - 1) {
-        await new Promise(resolve => setTimeout(resolve, delay));
+        await new Promise((resolve) => setTimeout(resolve, delay));
         // Duplicamos el delay para el próximo reintento (backoff exponencial casero)
         delay *= 2;
         continue;
@@ -510,21 +515,20 @@ async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<R
 
     return res;
   }
-  throw new Error("[NVD API ERROR] Se agotaron los reintentos por errores de servidor / rate limit.");
+  throw new Error(
+    "[NVD API ERROR] Se agotaron los reintentos por errores de servidor / rate limit.",
+  );
 }
 export default async function cveService(
   webserver: string,
-  scanRepository: PostgresScanRepository
+  scanRepository: PostgresScanRepository,
 ): Promise<VulnerabilityRecord[]> {
   const shouldQuery = shouldQueryCves(webserver);
 
   console.log("[CVE SERVICE] Se consultarán para:", webserver);
 
   if (!shouldQuery) {
-    console.log(
-      "[CVE SERVICE] No se consultarán CVEs para el banner:",
-      webserver
-    );
+    console.log("[CVE SERVICE] No se consultarán CVEs para el banner:", webserver);
     return [];
   }
 
@@ -548,17 +552,11 @@ export default async function cveService(
   const techs = Array.isArray(parsed) ? parsed : [parsed];
 
   const validTechs = techs.filter(
-    t =>
-      t.version !== "0.0.0" &&
-      t.version !== "unknown" &&
-      t.vendor !== "unknown"
+    (t) => t.version !== "0.0.0" && t.version !== "unknown" && t.vendor !== "unknown",
   );
 
   if (validTechs.length === 0) {
-    console.log(
-      "[CVE SERVICE] Se descartó el banner por falta de versión válida:",
-      webserver
-    );
+    console.log("[CVE SERVICE] Se descartó el banner por falta de versión válida:", webserver);
     return [];
   }
 
@@ -569,9 +567,7 @@ export default async function cveService(
     const getCveCache = await scanRepository.getCveByServer(webserver);
 
     if (getCveCache?.vulnerabilities) {
-      const parsedVulns = JSON.parse(
-        getCveCache.vulnerabilities
-      ) as VulnerabilityRecord[];
+      const parsedVulns = JSON.parse(getCveCache.vulnerabilities) as VulnerabilityRecord[];
 
       if (parsedVulns.length > 0) {
         console.log("[CVE SERVICE] Cache hit (DB) para:", webserver);
@@ -580,16 +576,10 @@ export default async function cveService(
         return parsedVulns;
       }
 
-      console.log(
-        "[CVE SERVICE] Cache DB vacía. Se volverá a consultar NVD:",
-        webserver
-      );
+      console.log("[CVE SERVICE] Cache DB vacía. Se volverá a consultar NVD:", webserver);
     }
   } catch (dbError) {
-    console.error(
-      "[CVE SERVICE DB ERROR] Falló al consultar la caché en DB:",
-      dbError
-    );
+    console.error("[CVE SERVICE DB ERROR] Falló al consultar la caché en DB:", dbError);
     // Si falla la DB, continuamos con el fetch externo.
   }
 
@@ -598,8 +588,7 @@ export default async function cveService(
     for (const tech of validTechs) {
       const keywordSearch = buildKeywordSearch(tech);
 
-      const url =
-        `${NVD_CVE_API}?keywordSearch=${encodeURIComponent(keywordSearch)}`;
+      const url = `${NVD_CVE_API}?keywordSearch=${encodeURIComponent(keywordSearch)}`;
 
       console.log("[CVE SERVICE] Consultando NVD:", {
         webserver,
@@ -614,27 +603,20 @@ export default async function cveService(
           "[CVE SERVICE ERROR] Error al consultar NVD:",
           keywordSearch,
           res.status,
-          res.statusText
+          res.statusText,
         );
 
-        throw new Error(
-          `NVD request failed: ${res.status} ${res.statusText}`
-        );
+        throw new Error(`NVD request failed: ${res.status} ${res.statusText}`);
       }
 
-      const response = await res.json() as NvdResponse;
+      const response = (await res.json()) as NvdResponse;
 
       console.log("[CVE SERVICE] Respuesta NVD:", {
         keywordSearch,
         returnedByNvd: response.vulnerabilities.length,
       });
 
-      const results = parseNvdResponse(
-        response,
-        tech.vendor,
-        tech.product,
-        tech.version
-      );
+      const results = parseNvdResponse(response, tech.vendor, tech.product, tech.version);
 
       console.log("[CVE SERVICE] Resultados filtrados:", {
         keywordSearch,
@@ -646,9 +628,7 @@ export default async function cveService(
 
     // Deduplicación por CVE ID.
     const uniqueVulnerabilities = Array.from(
-      new Map(
-        allVulnerabilities.map(v => [v.cve_id, v])
-      ).values()
+      new Map(allVulnerabilities.map((v) => [v.cve_id, v])).values(),
     );
 
     console.log("[CVE SERVICE] Resultado final:", {
@@ -658,30 +638,25 @@ export default async function cveService(
 
     // Persistimos y cacheamos únicamente resultados no vacíos.
     if (uniqueVulnerabilities.length > 0) {
-      await scanRepository.writeCveCacheByServer(
-        webserver,
-        uniqueVulnerabilities
-      );
+      await scanRepository.writeCveCacheByServer(webserver, uniqueVulnerabilities);
 
       cveCache.set(webserver, uniqueVulnerabilities);
     }
 
     return uniqueVulnerabilities;
   } catch (error) {
-    console.error(
-      "[CVE SERVICE ERROR] Error al obtener CVEs para:",
-      webserver,
-      error
-    );
+    console.error("[CVE SERVICE ERROR] Error al obtener CVEs para:", webserver, error);
 
     throw error;
   }
 }
 
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-
-export async function cveServiceIterator(arrayOfWebservers: FinalizationTarget[], scanRepository: PostgresScanRepository): Promise<Map<string, VulnerabilityRecord[]>> {
+export async function cveServiceIterator(
+  arrayOfWebservers: FinalizationTarget[],
+  scanRepository: PostgresScanRepository,
+): Promise<Map<string, VulnerabilityRecord[]>> {
   const vulnerabilityMap = new Map<string, VulnerabilityRecord[]>();
 
   for (const item of arrayOfWebservers) {

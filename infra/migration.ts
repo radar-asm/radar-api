@@ -1,7 +1,7 @@
 import type { PostgresDatabase } from "./postgres";
-import { closedSchemaTables } from './schema';
+import { closedSchemaTables } from "./schema";
 export class DatabaseMigrator {
-  constructor(private db: PostgresDatabase) { }
+  constructor(private db: PostgresDatabase) {}
 
   public async runAll(): Promise<void> {
     console.log("[DB] Aplicando esquema PostgreSQL...");

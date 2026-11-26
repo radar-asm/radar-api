@@ -1,5 +1,4 @@
-
-import z from 'zod';
+import z from "zod";
 import type { AuthContext, GrantedRole, RequireOrgRoleResult, TenantType } from "../src/types";
 
 const BodySchema = z.object({
@@ -7,16 +6,24 @@ const BodySchema = z.object({
 });
 
 type OrgRepository = {
-  getMemberRole(userId: number, orgId: number): Promise<{ grantedRole: GrantedRole; orgDomain: string; organizationId: number } | null>;
+  getMemberRole(
+    userId: number,
+    orgId: number,
+  ): Promise<{ grantedRole: GrantedRole; orgDomain: string; organizationId: number } | null>;
 };
 
-export function requireTenantType(allowedTypes: TenantType[]) {
+export function requireTenantType(
+  allowedTypes: TenantType[],
+): (
+  req: Request,
+  context: AuthContext | undefined,
+) => { errorResponse?: Response; newContext?: AuthContext } {
   return (req: Request, context: AuthContext | undefined) => {
     if (!context || !context.userId) {
       return {
         errorResponse: Response.json(
           { error: "No autenticado", message: "Contexto de usuario inexistente" },
-          { status: 401 }
+          { status: 401 },
         ),
       };
     }
@@ -25,7 +32,7 @@ export function requireTenantType(allowedTypes: TenantType[]) {
       return {
         errorResponse: Response.json(
           { error: "No tenés permisos globales para realizar esta acción." },
-          { status: 403 }
+          { status: 403 },
         ),
       };
     }
@@ -33,7 +40,6 @@ export function requireTenantType(allowedTypes: TenantType[]) {
     return { newContext: context };
   };
 }
-
 
 export const requireCompanyInternal = requireTenantType(["company_internal"]);
 
@@ -49,20 +55,16 @@ export function requireOrgRole(
   allowedRoles: GrantedRole[],
   orgRepo?: OrgRepository,
 ): (req: Request, context: AuthContext | undefined) => Promise<RequireOrgRoleResult> {
-  return async (
-    req: Request,
-    context: AuthContext | undefined,
-  ): Promise<RequireOrgRoleResult> => {
-
+  return async (req: Request, context: AuthContext | undefined): Promise<RequireOrgRoleResult> => {
     // 1. Validar autenticación previa
     if (!context || !context.userId) {
       return {
         errorResponse: Response.json(
           {
             error: "No autenticado",
-            message: "Contexto de usuario inexistente"
+            message: "Contexto de usuario inexistente",
           },
-          { status: 401 }
+          { status: 401 },
         ),
       };
     }
@@ -73,7 +75,10 @@ export function requireOrgRole(
       const url = new URL(req.url);
       const headerOrgId = req.headers.get("x-org-id");
       rawOrgId = headerOrgId !== null && headerOrgId !== "" ? headerOrgId : undefined;
-      const rawJson = await req.clone().json().catch(() => ({}));
+      const rawJson = await req
+        .clone()
+        .json()
+        .catch(() => ({}));
 
       // Zod parsea el 'unknown' de forma segura
       const result = BodySchema.safeParse(rawJson);
@@ -101,19 +106,19 @@ export function requireOrgRole(
       };
     }
 
-    console.log("[CHECKING CONTEXT USER ID AND USER ID:]",context,numericOrgId,rawOrgId)
+    console.log("[CHECKING CONTEXT USER ID AND USER ID:]", context, numericOrgId, rawOrgId);
     // 3. Consultar DB
     const repository = orgRepo ?? (await import("../src/composition/container")).orgRepository;
     const membership = await repository.getMemberRole(context.userId, numericOrgId);
 
-    console.log("[ORG PERMISSION VALIDATION:]",membership,allowedRoles)
+    console.log("[ORG PERMISSION VALIDATION:]", membership, allowedRoles);
 
     // 4. Validar pertenencia y bloqueos
     if (!membership || membership.grantedRole === "banned") {
       return {
         errorResponse: Response.json(
           { error: "No tenés acceso a esta organización." },
-          { status: 403 }
+          { status: 403 },
         ),
       };
     }
@@ -123,7 +128,7 @@ export function requireOrgRole(
       return {
         errorResponse: Response.json(
           { error: "No poseés los privilegios necesarios en esta organización." },
-          { status: 403 }
+          { status: 403 },
         ),
       };
     }

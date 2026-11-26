@@ -1,9 +1,8 @@
-import type { AuthContext, TenantType } from "../types";
-import { type UserService } from "./service";
-import { jwtVerify } from "jose";
-import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { isEmail } from "validator";
 import { AppError, Errors, createErrorResponse } from "../../helpers/errorHelper";
+import { JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
+import type { AuthContext, TenantType } from "../types";
+import { type UserService } from "./service";
 
 export class UserController {
   constructor(private userService: UserService) {}
@@ -142,38 +141,38 @@ export class UserController {
     }
   }
 
-  verifyEmail = async (req: Request): Promise<Response> => {
-    try {
-      const url = new URL(req.url);
-      const token = url.searchParams.get("token");
-      console.log("[EMAIL VERIFICATION:]", { token });
+  // verifyEmail = async (req: Request): Promise<Response> => {
+  //   try {
+  //     const url = new URL(req.url);
+  //     const token = url.searchParams.get("token");
+  //     console.log("[EMAIL VERIFICATION:]", { token });
 
-      if (!token) {
-        return createErrorResponse("MISSING_TOKEN", "Verification token is required.", 400);
-      }
+  //     if (!token) {
+  //       return createErrorResponse("MISSING_TOKEN", "Verification token is required.", 400);
+  //     }
 
-      const { payload } = await jwtVerify(token, JWT_SECRET);
-      const tenantId = payload.tenantId as number;
-      const email = (payload.email as string).trim().toLowerCase();
-      const purpose = payload.purpose as string;
+  //     const { payload } = await jwtVerify(token, JWT_SECRET);
+  //     const tenantId = payload.tenantId as number;
+  //     const email = (payload.email as string).trim().toLowerCase();
+  //     const purpose = payload.purpose as string;
 
-      console.log("[VALIDATION PAYLOAD:]", tenantId, email, purpose);
+  //     console.log("[VALIDATION PAYLOAD:]", tenantId, email, purpose);
 
-      const resultState = await this.userService.verifyEmail(purpose, tenantId, email);
+  //     const resultState = await this.userService.verifyEmail(purpose, tenantId, email);
 
-      if (resultState === "already_verified") {
-        return Response.json({ message: "Account is already verified." }, { status: 200 });
-      }
+  //     if (resultState === "already_verified") {
+  //       return Response.json({ message: "Account is already verified." }, { status: 200 });
+  //     }
 
-      return Response.json({ message: "Account verified successfully." }, { status: 200 });
-    } catch (error: unknown) {
-      console.error("[UserController.verifyEmail] Error:", error);
-      if (error instanceof AppError) {
-        return createErrorResponse(error);
-      }
-      return createErrorResponse(Errors.InternalError());
-    }
-  };
+  //     return Response.json({ message: "Account verified successfully." }, { status: 200 });
+  //   } catch (error: unknown) {
+  //     console.error("[UserController.verifyEmail] Error:", error);
+  //     if (error instanceof AppError) {
+  //       return createErrorResponse(error);
+  //     }
+  //     return createErrorResponse(Errors.InternalError());
+  //   }
+  // };
 
   async getTenantOrganizations(req: Request, context: AuthContext): Promise<Response> {
     try {

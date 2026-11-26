@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { PostgresScanRepository } from "../../src/scanner/repository";
-import { DeltaEngineService } from "../../src/delta/deltaService";
-import { ScanService } from "../../src/scanner/service";
-import { ScanReportPdfService } from "../../src/scanner/domain/services/scanReportPdfService";
 import type { PostgresDatabase } from "../../infra/postgres";
+import { DeltaEngineService } from "../../src/delta/deltaService";
+import type { ScanReportPdfService } from "../../src/scanner/domain/services/scanReportPdfService";
+import { PostgresScanRepository } from "../../src/scanner/repository";
+import { ScanService } from "../../src/scanner/service";
 
 describe("scan access and auditor organization history", (): void => {
   test("lists at most five latest completed scans, one per organization and user tenant", async (): Promise<void> => {
@@ -22,10 +22,10 @@ describe("scan access and auditor organization history", (): void => {
       prepare: (
         query: string,
       ): { all: (...parameters: unknown[]) => Promise<typeof expected> } => ({
-        all: async (...parameters: unknown[]): Promise<typeof expected> => {
+        all: (...parameters: unknown[]): Promise<typeof expected> => {
           capturedQuery = query;
           capturedParameters = parameters;
-          return expected;
+          return Promise.resolve(expected);
         },
       }),
     } as unknown as PostgresDatabase;
@@ -49,10 +49,10 @@ describe("scan access and auditor organization history", (): void => {
       prepare: (
         query: string,
       ): { get: (...parameters: unknown[]) => Promise<{ scanTenantId: number }> } => ({
-        get: async (...parameters: unknown[]): Promise<{ scanTenantId: number }> => {
+        get: (...parameters: unknown[]): Promise<{ scanTenantId: number }> => {
           capturedQuery = query;
           capturedParameters = parameters;
-          return { scanTenantId: 9 };
+          return Promise.resolve({ scanTenantId: 9 });
         },
       }),
     } as unknown as PostgresDatabase;
@@ -73,10 +73,10 @@ describe("scan access and auditor organization history", (): void => {
     const expected: [] = [];
     const database = {
       prepare: (query: string): { all: (...parameters: unknown[]) => Promise<[]> } => ({
-        all: async (...parameters: unknown[]): Promise<[]> => {
+        all: (...parameters: unknown[]): Promise<[]> => {
           capturedQuery = query;
           capturedParameters = parameters;
-          return expected;
+          return Promise.resolve(expected);
         },
       }),
     } as unknown as PostgresDatabase;
@@ -95,12 +95,12 @@ describe("scan access and auditor organization history", (): void => {
   test("does not query delta changes when the actor cannot access the scan", async (): Promise<void> => {
     let changesWereRead = false;
     const scanRepository = {
-      getAccessibleScanTenantId: async (): Promise<null> => null,
+      getAccessibleScanTenantId: (): Promise<null> => Promise.resolve(null),
     } as unknown as PostgresScanRepository;
     const deltaRepository = {
-      getFilteredChanges: async (): Promise<[]> => {
+      getFilteredChanges: (): Promise<[]> => {
         changesWereRead = true;
-        return [];
+        return Promise.resolve([]);
       },
     } as never;
     const service = new DeltaEngineService(scanRepository, deltaRepository);
@@ -123,10 +123,10 @@ describe("scan access and auditor organization history", (): void => {
       },
     ];
     const scanRepository = {
-      getAccessibleScanTenantId: async (): Promise<number> => 9,
+      getAccessibleScanTenantId: (): Promise<number> => Promise.resolve(9),
     } as unknown as PostgresScanRepository;
     const deltaRepository = {
-      getFilteredChanges: async (): Promise<typeof expected> => expected,
+      getFilteredChanges: (): Promise<typeof expected> => Promise.resolve(expected),
     } as never;
     const service = new DeltaEngineService(scanRepository, deltaRepository);
 
@@ -145,15 +145,15 @@ describe("scan access and auditor organization history", (): void => {
       },
     } as never;
     const scanRepository = {
-      getAccessibleScanTenantId: async (
+      getAccessibleScanTenantId: (
         _scanId: number,
         actorTenantId: number,
         userId: number,
-      ): Promise<number | null> => (actorTenantId === 7 && userId === 42 ? 7 : null),
-      getScanReportData: async (): Promise<typeof report> => report,
+      ): Promise<number | null> => Promise.resolve(actorTenantId === 7 && userId === 42 ? 7 : null),
+      getScanReportData: (): Promise<typeof report> => Promise.resolve(report),
     } as unknown as PostgresScanRepository;
     const pdfService = {
-      generate: async (): Promise<Uint8Array> => new Uint8Array([37, 80, 68, 70]),
+      generate: (): Promise<Uint8Array> => Promise.resolve(new Uint8Array([37, 80, 68, 70])),
     } as unknown as ScanReportPdfService;
     const service = new ScanService(
       scanRepository,
@@ -181,15 +181,15 @@ describe("scan access and auditor organization history", (): void => {
       },
     } as never;
     const scanRepository = {
-      getAccessibleScanTenantId: async (
+      getAccessibleScanTenantId: (
         _scanId: number,
         actorTenantId: number,
         userId: number,
-      ): Promise<number | null> => (actorTenantId === 7 && userId === 42 ? 7 : null),
-      getScanReportData: async (): Promise<typeof report> => report,
+      ): Promise<number | null> => Promise.resolve(actorTenantId === 7 && userId === 42 ? 7 : null),
+      getScanReportData: (): Promise<typeof report> => Promise.resolve(report),
     } as unknown as PostgresScanRepository;
     const pdfService = {
-      generate: async (): Promise<Uint8Array> => new Uint8Array([37, 80, 68, 70]),
+      generate: (): Promise<Uint8Array> => Promise.resolve(new Uint8Array([37, 80, 68, 70])),
     } as unknown as ScanReportPdfService;
     const service = new ScanService(
       scanRepository,
@@ -217,8 +217,8 @@ describe("scan access and auditor organization history", (): void => {
       },
     } as never;
     const scanRepository = {
-      getAccessibleScanTenantId: async (): Promise<number | null> => 7,
-      getScanReportData: async (
+      getAccessibleScanTenantId: (): Promise<number | null> => Promise.resolve(7),
+      getScanReportData: (
         _scanId: number,
         scanTenant: number,
         _userId: number,
@@ -226,11 +226,11 @@ describe("scan access and auditor organization history", (): void => {
       ): Promise<typeof report> => {
         reportTenantId = scanTenant;
         actorTenantId = actorTenant;
-        return report;
+        return Promise.resolve(report);
       },
     } as unknown as PostgresScanRepository;
     const pdfService = {
-      generate: async (): Promise<Uint8Array> => new Uint8Array([37, 80, 68, 70]),
+      generate: (): Promise<Uint8Array> => Promise.resolve(new Uint8Array([37, 80, 68, 70])),
     } as unknown as ScanReportPdfService;
     const service = new ScanService(
       scanRepository,

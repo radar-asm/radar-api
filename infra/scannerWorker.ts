@@ -1,4 +1,6 @@
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
+import { Errors } from "../helpers/errorHelper";
+import type { AuthContext } from "../src/types";
 
 export default async function cloudWorker({
   body,
@@ -7,12 +9,15 @@ export default async function cloudWorker({
   targetOrgId,
   scanId,
 }: {
-  body: any;
+  body: { target?: string; isOsintMode?: boolean };
   isOsint: boolean;
-  context: any;
+  context: AuthContext;
   targetOrgId: number;
   scanId: number;
 }): Promise<void> {
+  if (!body.target) {
+    throw Errors.InvalidDomain();
+  }
   //// ECS AMAZON CONFIGURACION
   const publicApiUrl = process.env.PUBLIC_API_URL;
   const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;

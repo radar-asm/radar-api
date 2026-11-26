@@ -328,7 +328,7 @@ export interface RadarReport {
   scanId: number | bigint;
   createdAt: string;
   totalHosts: number;
-  summary: ScanSummary;
+  summary: ScanSummary | null;
   previousAssetsCount?: number;
   hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
   filters: {

@@ -121,7 +121,7 @@ export class ScanController {
         ...(body.isOsintMode === undefined ? {} : { isOsintMode: body.isOsintMode }),
       };
 
-      const scanId = await this.scanService.startScan(
+      const startedScan = await this.scanService.startScan(
         context.tenantId,
         body.target,
         isOsint,
@@ -131,7 +131,11 @@ export class ScanController {
         context.userId,
       );
 
-      return Response.json({ status: "processing", target: body.target, scanId });
+      return Response.json({
+        status: "processing",
+        target: body.target,
+        ...startedScan,
+      });
     } catch (error) {
       return this.handleControllerError("startScan", error);
     }
@@ -181,6 +185,22 @@ export class ScanController {
       return Response.json({ success: true, data });
     } catch (error) {
       return this.handleControllerError("getMyOrganizations", error);
+    }
+  };
+
+  getCurrentActiveScan = async (_req: Request, context: AuthContext): Promise<Response> => {
+    if (!context?.tenantId || !context.userId) {
+      return createErrorResponse(ERROR.UNAUTHORIZED, "Unauthorized", 401);
+    }
+
+    try {
+      const data = await this.scanService.getCurrentActiveScan(
+        context.tenantId,
+        context.userId,
+      );
+      return Response.json({ success: true, data });
+    } catch (error) {
+      return this.handleControllerError("getCurrentActiveScan", error);
     }
   };
 

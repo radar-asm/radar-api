@@ -221,7 +221,8 @@ export class PostgresUserRepository {
                   )::text
                   FROM tenant_organizations to_rel
                   JOIN organizations o ON to_rel.organization_id = o.id
-                  WHERE to_rel.tenant_id = u.tenant_id AND to_rel.user_id = u.id
+                  WHERE to_rel.user_id = u.id
+                    AND (t.tenant_type = 'mssp_auditor' OR to_rel.tenant_id = u.tenant_id)
               ),
               '[]'
           ) AS "associatedDomains"

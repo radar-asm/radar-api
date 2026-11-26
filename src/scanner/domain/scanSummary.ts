@@ -3,10 +3,10 @@ import type { ScanSummary } from "../../types";
 export interface ScanSummaryTarget {
   priority: number;
   webserver: string | null;
-  hsts: boolean | null;
-  csp: boolean | null;
-  xfo: boolean | null;
-  nosniff: boolean | null;
+  hsts: boolean | number | null;
+  csp: boolean | number | null;
+  xfo: boolean | number | null;
+  nosniff: boolean | number | null;
   openPortsCount: number;
 }
 
@@ -18,7 +18,7 @@ export function buildScanSummary(targets: readonly ScanSummaryTarget[]): ScanSum
       target.csp,
       target.xfo,
       target.nosniff,
-    ].filter((header) => header === false).length;
+    ].filter((header) => header === false || header === 0).length;
 
     return total + missingSecurityHeaders + target.openPortsCount;
   }, 0);

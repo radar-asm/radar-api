@@ -12,13 +12,21 @@ function isPlanTier(value: unknown): value is PlanTier {
 }
 
 function parseTenantRow(row: QueryRow): TenantRow {
+  const createdAt =
+    row.created_at instanceof Date
+      ? row.created_at
+      : typeof row.created_at === "string" || typeof row.created_at === "number"
+        ? new Date(row.created_at)
+        : null;
+
   if (
     typeof row.id !== "number" ||
     typeof row.name !== "string" ||
     !isPlanTier(row.plan_tier) ||
     (row.stripe_customer_id !== null && typeof row.stripe_customer_id !== "string") ||
     !isTenantType(row.tenant_type) ||
-    !(row.created_at instanceof Date)
+    !createdAt ||
+    Number.isNaN(createdAt.getTime())
   ) {
     throw new Error("[REPOSITORY ERROR] Fila inválida en TenantRow");
   }
@@ -29,7 +37,7 @@ function parseTenantRow(row: QueryRow): TenantRow {
     plan_tier: row.plan_tier,
     stripe_customer_id: row.stripe_customer_id,
     tenant_type: row.tenant_type,
-    created_at: row.created_at,
+    created_at: createdAt,
   };
 }
 // 1. Interfaz para el resultado crudo de la SQL Query

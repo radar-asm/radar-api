@@ -1,12 +1,14 @@
-import { PostgresScanRepository } from "../scanner/repository";
+import type { PostgresScanRepository } from "../scanner/repository";
 import type { DeltaFilters } from "./deltaContract";
-import type {
-  DeltaChange,
-  DeltaTargetSnapshot,
-  GlobalAnalyticsDTO,
-  PostgresDeltaRepository,
-} from "./deltaRepositorio";
+import type { DeltaChange, DeltaTargetSnapshot, PostgresDeltaRepository } from "./deltaRepositorio";
 
+const toComparableValue = (raw: unknown): string => {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
+    return String(raw).trim();
+  }
+  return JSON.stringify(raw).trim();
+};
 export class DeltaEngineService {
   constructor(
     private scanRepository: PostgresScanRepository,
@@ -74,10 +76,8 @@ export class DeltaEngineService {
       }
 
       for (const field of criticalFields) {
-        const oldRaw = previousTarget[field];
-        const newRaw = currentTarget[field];
-        const oldValue = oldRaw !== null && oldRaw !== undefined ? String(oldRaw).trim() : "";
-        const newValue = newRaw !== null && newRaw !== undefined ? String(newRaw).trim() : "";
+        const oldValue = toComparableValue(previousTarget[field]);
+        const newValue = toComparableValue(currentTarget[field]);
 
         if ((oldValue !== "" || newValue !== "") && oldValue !== newValue) {
           changes.push({ host, changeType: 3, field, oldValue, newValue });
@@ -130,17 +130,13 @@ export class DeltaEngineService {
   ): Promise<
     Array<{
       id: number;
-      createdAt: string;
+      createdAt: Date;
       added: number;
       removed: number;
       mutated: number;
     }>
   > {
     const res = await this.scanRepository.getRecentScansHistory(tenantId, userId, targetRoot);
-    return res;
-  }
-  async getDeltaGlobalAnalytics(): Promise<GlobalAnalyticsDTO> {
-    const res = await this.deltaRepository.getDeltaGlobalAnalytics();
     return res;
   }
 }

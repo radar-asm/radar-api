@@ -3,7 +3,6 @@
 // import {SQLiteOrganizationRepository} from "../../src/organizations/repository"
 // import { GrantedRole } from '../../src/types';
 
-
 // describe("SQLiteOrganizationRepository - Security & Logical Edge Cases Audit", () => {
 //   let db: Database;
 //   let repo: SQLiteOrganizationRepository;
@@ -63,7 +62,7 @@
 //     test("`findByDomain` debe tratar payloads de SQLi como cadenas literales sin romper la consulta", async () => {
 //       // Inyección intentando hacer bypass de WHERE con UNION o tautología
 //       const sqliPayload = "mercadolibre.com' OR '1'='1";
-      
+
 //       db.run(
 //         "INSERT INTO organizations (name, root_domain) VALUES ('Target Fake', 'mercadolibre.com')"
 //       );

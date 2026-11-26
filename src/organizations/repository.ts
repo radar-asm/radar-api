@@ -1,5 +1,126 @@
-import type { PostgresDatabase } from "../../infra/postgres";
-import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
+import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
+import type {
+  GrantedRole,
+  InvitationRole,
+  InvitationRow,
+  InvitationStatus,
+  MemberDTO,
+  OrganizationMemberRole,
+  OrganizationRow,
+  UserOrganizationMembership,
+} from "../types";
+
+function parseUserOrganizationByDomain(row: QueryRow): UserOrganizationMembership {
+  if (
+    typeof row.organization_id !== "number" ||
+    typeof row.root_domain !== "string" ||
+    typeof row.verified !== "number" ||
+    typeof row.granted_role !== "string"
+  ) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en findUserOrganizationByDomain");
+  }
+
+  return {
+    organization_id: row.organization_id,
+    root_domain: row.root_domain,
+    verified: row.verified,
+    granted_role: row.granted_role,
+  };
+}
+const INVITATION_ROLES: readonly InvitationRole[] = [
+  "viewer",
+  "internal_owner",
+  "external_auditor",
+];
+
+const INVITATION_STATUSES: readonly InvitationStatus[] = ["PENDING", "ACCEPTED", "EXPIRED"];
+const GRANTED_ROLE: readonly GrantedRole[] = [
+  "banned",
+  "external_auditor",
+  "internal_owner",
+  "viewer",
+];
+function isGrantedRole(value: unknown): value is GrantedRole {
+  return typeof value == "string" && (GRANTED_ROLE as readonly string[]).includes(value);
+}
+
+function isInvitationRole(value: unknown): value is InvitationRole {
+  return typeof value === "string" && (INVITATION_ROLES as readonly string[]).includes(value);
+}
+
+function isInvitationStatus(value: unknown): value is InvitationStatus {
+  return typeof value === "string" && (INVITATION_STATUSES as readonly string[]).includes(value);
+}
+
+function parseInvitationRow(row: QueryRow): InvitationRow {
+  if (
+    typeof row.id !== "number" ||
+    typeof row.tenant_id !== "number" ||
+    typeof row.organization_id !== "number" ||
+    typeof row.email !== "string" ||
+    typeof row.token !== "string" ||
+    !isInvitationRole(row.role) ||
+    (row.invited_by !== null && typeof row.invited_by !== "number") ||
+    !isInvitationStatus(row.status) ||
+    typeof row.accepted !== "number" ||
+    (row.accepted_by !== null && typeof row.accepted_by !== "number") ||
+    (row.expires_at !== null && typeof row.expires_at !== "string") ||
+    typeof row.created_at !== "string"
+  ) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en InvitationRow");
+  }
+
+  return {
+    id: row.id,
+    tenant_id: row.tenant_id,
+    organization_id: row.organization_id,
+    email: row.email,
+    token: row.token,
+    role: row.role,
+    invited_by: row.invited_by,
+    status: row.status,
+    accepted: row.accepted,
+    accepted_by: row.accepted_by,
+    expires_at: row.expires_at,
+    created_at: row.created_at,
+  };
+}
+
+function parseOrganizationRow(row: QueryRow): OrganizationRow {
+  if (
+    typeof row.id !== "number" ||
+    typeof row.name !== "string" ||
+    typeof row.rootDomain !== "string" ||
+    (row.verification_token !== null && typeof row.verification_token !== "string") ||
+    typeof row.verified !== "number"
+  ) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en OrganizationRow");
+  }
+
+  return {
+    id: row.id,
+    name: row.name,
+    rootDomain: row.rootDomain,
+    verification_token: row.verification_token,
+    verified: row.verified,
+  };
+}
+
+function parseOrganizationMemberRole(row: QueryRow): OrganizationMemberRole {
+  if (
+    !isGrantedRole(row.grantedRole) ||
+    typeof row.orgDomain !== "string" ||
+    typeof row.organizationId !== "number"
+  ) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en getMemberRole");
+  }
+
+  return {
+    grantedRole: row.grantedRole,
+    orgDomain: row.orgDomain,
+    organizationId: row.organizationId,
+  };
+}
 
 export class PostgresOrganizationRepository {
   constructor(private db: PostgresDatabase) {}
@@ -7,13 +128,15 @@ export class PostgresOrganizationRepository {
   async findByDomain(domain: string): Promise<OrganizationRow | null> {
     const sql = `
       SELECT id, name, root_domain AS "rootDomain", verification_token, verified
-      FROM organizations 
+      FROM organizations
       WHERE root_domain = $1
     `;
 
-    const result = (await this.db.query(sql).get(domain)) as OrganizationRow | undefined;
+    const result = await this.db.query(sql).get(domain);
 
-    return result ?? null;
+    if (!result) return null;
+
+    return parseOrganizationRow(result);
   }
 
   async create(name: string, domain: string, token: string): Promise<number> {
@@ -30,7 +153,7 @@ export class PostgresOrganizationRepository {
       const uniqueToken = existing.verification_token || `radar-challenge-${crypto.randomUUID()}`;
 
       const updateSql = `
-      UPDATE organizations 
+      UPDATE organizations
       SET verification_token = $1
       WHERE root_domain = $2
     `;
@@ -60,20 +183,12 @@ export class PostgresOrganizationRepository {
     domain: string,
     userId: number,
     tenantId: number,
-  ): Promise<
-    | {
-        organization_id: number;
-        root_domain: string;
-        verified: number;
-        granted_role: string;
-      }
-    | undefined
-  > {
+  ): Promise<UserOrganizationMembership | undefined> {
     const sql = `
-      SELECT 
-        o.id AS organization_id, 
-        o.root_domain, 
-        o.verified, 
+      SELECT
+        o.id AS organization_id,
+        o.root_domain,
+        o.verified,
         to_rel.granted_role
       FROM organizations o
       INNER JOIN tenant_organizations to_rel ON o.id = to_rel.organization_id
@@ -83,16 +198,10 @@ export class PostgresOrganizationRepository {
       LIMIT 1;
     `;
 
-    const row = (await this.db.prepare(sql).get(domain, userId, tenantId)) as
-      | {
-          organization_id: number;
-          root_domain: string;
-          verified: number;
-          granted_role: string;
-        }
-      | undefined;
+    const row = await this.db.prepare(sql).get(domain, userId, tenantId);
+    if (!row) return undefined;
 
-    return row ?? undefined;
+    return parseUserOrganizationByDomain(row);
   }
 
   // 1. Vincular un Tenant como dueño/miembro de una Organización
@@ -109,8 +218,8 @@ export class PostgresOrganizationRepository {
       tenant_id, organization_id, user_id, granted_role, invited_by
     )
     VALUES ($1, $2, $3, $4, $5)
-    ON CONFLICT(tenant_id, user_id, organization_id) 
-    DO UPDATE SET 
+    ON CONFLICT(tenant_id, user_id, organization_id)
+    DO UPDATE SET
       granted_role = excluded.granted_role,
       invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
   `;
@@ -127,7 +236,7 @@ export class PostgresOrganizationRepository {
   // sin usar ----
   async isTenantOwner(tenantId: number, organizationId: number): Promise<boolean> {
     const sql = `
-      SELECT 1 FROM tenant_organizations 
+      SELECT 1 FROM tenant_organizations
       WHERE tenant_id = $1 AND organization_id = $2
     `;
     const result = await this.db.query(sql).get(tenantId, organizationId);
@@ -141,7 +250,7 @@ export class PostgresOrganizationRepository {
     role: GrantedRole,
   ): Promise<boolean> {
     const sql = `
-    UPDATE tenant_organizations 
+    UPDATE tenant_organizations
     SET granted_role = $1
     WHERE tenant_id = $2 AND organization_id = $3 AND user_id = $4
   `;
@@ -158,10 +267,10 @@ export class PostgresOrganizationRepository {
   ): Promise<boolean> {
     const sql = `
     INSERT INTO tenant_organizations (
-      tenant_id, 
-      organization_id, 
-      user_id, 
-      granted_role, 
+      tenant_id,
+      organization_id,
+      user_id,
+      granted_role,
       invited_by
     )
     VALUES ($1, $2, $3, $4, $5)
@@ -175,11 +284,7 @@ export class PostgresOrganizationRepository {
   async getMemberRole(
     userId: number,
     organizationId: number,
-  ): Promise<{
-    grantedRole: GrantedRole;
-    orgDomain: string;
-    organizationId: number;
-  } | null> {
+  ): Promise<OrganizationMemberRole | null> {
     const sql = `
       SELECT
         to_rel.granted_role AS "grantedRole",
@@ -191,15 +296,14 @@ export class PostgresOrganizationRepository {
       LIMIT 1;
     `;
 
-    const row = (await this.db.prepare(sql).get(userId, organizationId)) as
-      | { grantedRole: GrantedRole; orgDomain: string; organizationId: number }
-      | undefined;
+    const row = await this.db.prepare(sql).get(userId, organizationId);
+    if (!row) return null;
 
-    return row ?? null;
+    return parseOrganizationMemberRole(row);
   }
   async getAllMembersByOrgId(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
     const sql = `
-      SELECT 
+      SELECT
         u.id AS "userId",
         u.email,
         to_rel.granted_role AS "grantedRole",
@@ -256,8 +360,9 @@ export class PostgresOrganizationRepository {
 
   async findInvitationByToken(token: string): Promise<InvitationRow | null> {
     const sql = `SELECT * FROM invitations WHERE token = $1 LIMIT 1`;
-    const row = (await this.db.prepare(sql).get(token)) as InvitationRow | undefined;
-    return row ?? null;
+    const row = await this.db.prepare(sql).get(token);
+    if (!row) return null;
+    return parseInvitationRow(row);
   }
 
   async findPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {
@@ -285,7 +390,7 @@ export class PostgresOrganizationRepository {
   }
   async createUnverifiedOrg(domain: string): Promise<number> {
     const insertSql = `
-      INSERT INTO organizations (name, root_domain, verified) 
+      INSERT INTO organizations (name, root_domain, verified)
       VALUES ($1, $2, 0)
       RETURNING id
     `;

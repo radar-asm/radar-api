@@ -1,41 +1,56 @@
 import eslint from "@eslint/js";
-import tseslint from "typescript-eslint";
 import eslintPluginPrettierRecommended from "eslint-plugin-prettier/recommended";
+import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  // 1. Le decimos a ESLint qué archivos tiene que auditar
   {
-    files: ["src/**/*.ts"],
+    ignores: [
+      "dist/**",
+      "node_modules/**",
+      "coverage/**",
+      ".husky/**",
+      "eslint.config.js",
+      "lint-staged.config.mjs",
+      "src/middlewares/sanitize.ts",
+    ],
   },
-  // 2. Cargamos las reglas recomendadas de ESLint nativo y de TypeScript
   eslint.configs.recommended,
-  ...tseslint.configs.recommended,
-  // 3. Cargamos la configuración de Prettier (desactiva conflictos y mapea errores)
+  ...tseslint.configs.recommendedTypeChecked.map((config) => ({
+    ...config,
+    files: ["**/*.ts"],
+  })),
   eslintPluginPrettierRecommended,
-  // 4. Tus reglas personalizadas para la trinchera del MVP
   {
+    files: ["**/*.ts"],
+    languageOptions: {
+      parserOptions: {
+        project: "./tsconfig.test.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
     rules: {
       "prettier/prettier": "error",
-      // Apagamos esto para que no te trabe el build si usás un 'any' estratégico con respuestas dinámicas de red
       "@typescript-eslint/no-explicit-any": "error",
-      // Permite dejar variables declaradas sin usar si empiezan con guion bajo (ej: _req, _next)
-      "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
-      // Te permite usar console.log, console.error y console.warn para el debugging en Docker
-      //"no-console": ["warn", { "allow": ["warn", "error", "log"] }],
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/consistent-type-imports": [
+        "error",
+        { prefer: "type-imports", fixStyle: "separate-type-imports" },
+      ],
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
       "@typescript-eslint/explicit-function-return-type": [
         "error",
         {
-          allowExpressions: false, // Ni siquiera permite omitirlo en inline callbacks
-          allowTypedFunctionExpressions: false,
-          allowHigherOrderFunctions: false,
-          allowDirectConstAssertionInArrowFunctions: false,
-        }
+          allowExpressions: true,
+          allowTypedFunctionExpressions: true,
+          allowHigherOrderFunctions: true,
+          allowDirectConstAssertionInArrowFunctions: true,
+        },
       ],
-      "@typescript-eslint/explicit-module-boundary-types": "error"
-    }
+      "@typescript-eslint/explicit-module-boundary-types": "error",
+    },
   },
-  // 5. Archivos e infraestructura que queremos ignorar del análisis
-  {
-    ignores: ["dist/**", "node_modules/**", "coverage/**"]
-  }
 );

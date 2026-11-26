@@ -1,24 +1,45 @@
-import { describe, test, expect, mock } from "bun:test";
-import {requireOrgRole}from "../../middlewares/orgrole"
+import { describe, expect, mock, test } from "bun:test";
+import { requireOrgRole } from "../../middlewares/orgrole";
 import type { AuthContext, GrantedRole } from "../../src/types";
 
 describe("Middleware: requireOrgRole", () => {
   const fakeOrgRepo = {
-    getMemberRole: mock(async (userId: number, orgId: number) => {
-      if (userId === 10 && orgId === 100) {
-        return { grantedRole: "internal_owner" as GrantedRole, orgDomain: "corp.com", organizationId: 100 };
-      }
-      if (userId === 10 && orgId === 200) {
-        return { grantedRole: "viewer" as GrantedRole, orgDomain: "corp.com", organizationId: 200 };
-      }
-      if (userId === 10 && orgId === 300) {
-        return { grantedRole: "banned" as GrantedRole, orgDomain: "corp.com", organizationId: 300 };
-      }
-      return null;
-    }),
+    getMemberRole: mock(
+      (
+        userId: number,
+        orgId: number,
+      ): Promise<{
+        grantedRole: GrantedRole;
+        orgDomain: string;
+        organizationId: number;
+      } | null> => {
+        if (userId === 10 && orgId === 100) {
+          return Promise.resolve({
+            grantedRole: "internal_owner",
+            orgDomain: "corp.com",
+            organizationId: 100,
+          });
+        }
+        if (userId === 10 && orgId === 200) {
+          return Promise.resolve({
+            grantedRole: "viewer",
+            orgDomain: "corp.com",
+            organizationId: 200,
+          });
+        }
+        if (userId === 10 && orgId === 300) {
+          return Promise.resolve({
+            grantedRole: "banned",
+            orgDomain: "corp.com",
+            organizationId: 300,
+          });
+        }
+        return Promise.resolve(null);
+      },
+    ),
   };
 
-  const checkOwnerRole = requireOrgRole(["internal_owner"], fakeOrgRepo as any);
+  const checkOwnerRole = requireOrgRole(["internal_owner"], fakeOrgRepo);
 
   test("Debe retornar HTTP 401 si no hay contexto de autenticación o userId", async () => {
     const req = new Request("https://api.radar.com/scan?orgId=100");
@@ -30,7 +51,7 @@ describe("Middleware: requireOrgRole", () => {
 
   test("Debe retornar HTTP 400 si orgId es inválido, menor o igual a 0 o NaN", async () => {
     const req = new Request("https://api.radar.com/scan?orgId=-10");
-    const context :AuthContext = { userId: 10, tenantId: 1 };
+    const context: AuthContext = { userId: 10, tenantId: 1 };
 
     const result = await checkOwnerRole(req, context);
 

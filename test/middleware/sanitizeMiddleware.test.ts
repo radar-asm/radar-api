@@ -1,10 +1,11 @@
-import { describe, test, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { sanitizeObject, sanitizeRequest } from "../../middlewares/sanitize"; // Ajustar ruta
 
 describe("Sanitizer Middleware (XSS & Body Protection)", () => {
   describe("sanitizeObject", () => {
     test("Debe eliminar etiquetas HTML, scripts e inyecciones de javascript:", () => {
-      const input = "<script>alert('xss')</script>Hello <b onmouseover=evil()>World</b> javascript:alert(1)";
+      const input =
+        "<script>alert('xss')</script>Hello <b onmouseover=evil()>World</b> javascript:alert(1)";
       const result = sanitizeObject(input);
       expect(result).toBe("Hello World alert(1)");
     });
@@ -33,7 +34,14 @@ describe("Sanitizer Middleware (XSS & Body Protection)", () => {
         },
       };
 
-      const result = sanitizeObject(nested) as any;
+      const result = sanitizeObject(nested) as {
+        tags: string[];
+        data: {
+          url: string;
+          count: number;
+          active: boolean;
+        };
+      };
 
       expect(result.tags).toEqual(["uno", "dos"]);
       expect(result.data.url).toBe("doSomething()");

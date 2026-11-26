@@ -1,10 +1,12 @@
-
-import { describe, test, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { SENSORS } from "../../src/const";
-import { createPort, createTarget } from './calculatePriority.test';
-import { buildRiskContext } from '../../src/scanner/domain/heuristics/buildRiskContext';
-import { calculatePriority, calculateRiskTotal } from '../../src/scanner/domain/heuristics/calculatePriority';
-import { AnalyzedTarget } from '../../src/types';
+import { buildRiskContext } from "../../src/scanner/domain/heuristics/buildRiskContext";
+import {
+  calculatePriority,
+  calculateRiskTotal,
+} from "../../src/scanner/domain/heuristics/calculatePriority";
+import type { AnalyzedTarget } from "../../src/types";
+import { createPort, createTarget } from "./calculatePriority.test";
 
 const organizations = [
   {
@@ -40,29 +42,19 @@ const organizations = [
 
       // API con exposición web y acceso remoto.
       createTarget("api.tech.example", {
-        open_ports: [
-          createPort(443, "https"),
-          createPort(22, "ssh"),
-        ],
+        open_ports: [createPort(443, "https"), createPort(22, "ssh")],
       }),
 
       // Infraestructura de datos con tecnologías identificables.
       createTarget("redis.tech.example", {
         http_stack: [],
-        open_ports: [
-          createPort(6379, "redis", "Redis 7.0"),
-        ],
+        open_ports: [createPort(6379, "redis", "Redis 7.0")],
       }),
 
       // CI/CD y administración de infraestructura.
       createTarget("jenkins.tech.example", {
-        http_stack: [
-          { name: "Jenkins", version: "2.440.0" },
-        ],
-        open_ports: [
-          createPort(8080, "http-proxy"),
-          createPort(22, "ssh"),
-        ],
+        http_stack: [{ name: "Jenkins", version: "2.440.0" }],
+        open_ports: [createPort(8080, "http-proxy"), createPort(22, "ssh")],
       }),
     ],
   },
@@ -71,18 +63,12 @@ const organizations = [
     assets: [
       // Base de datos + almacenamiento.
       createTarget("storage.mixed.example", {
-        open_ports: [
-          createPort(5432, "postgresql"),
-          createPort(9200, "elasticsearch"),
-        ],
+        open_ports: [createPort(5432, "postgresql"), createPort(9200, "elasticsearch")],
       }),
 
       // Servicio administrativo + acceso remoto.
       createTarget("admin.mixed.example", {
-        open_ports: [
-          createPort(22, "ssh"),
-          createPort(3389, "ms-wbt-server"),
-        ],
+        open_ports: [createPort(22, "ssh"), createPort(3389, "ms-wbt-server")],
       }),
 
       // Infraestructura DevOps + base de datos.
@@ -174,9 +160,7 @@ const organizations = [
           attempts: [],
         },
         http_stack: [],
-        open_ports: [
-          createPort(53, "domain"),
-        ],
+        open_ports: [createPort(53, "domain")],
         evidence: {
           dns: true,
           asn: true,
@@ -207,9 +191,7 @@ const organizations = [
           attempts: [],
         },
         http_stack: [],
-        open_ports: [
-          createPort(123, "ntp"),
-        ],
+        open_ports: [createPort(123, "ntp")],
         evidence: {
           dns: true,
           asn: true,
@@ -240,9 +222,7 @@ const organizations = [
           attempts: [],
         },
         http_stack: [],
-        open_ports: [
-          createPort(161, "snmp"),
-        ],
+        open_ports: [createPort(161, "snmp")],
         evidence: {
           dns: true,
           asn: true,
@@ -301,10 +281,7 @@ const organizations = [
           cookies: true,
           attempts: [],
         },
-        open_ports: [
-          createPort(443, "https"),
-          createPort(6379, "redis"),
-        ],
+        open_ports: [createPort(443, "https"), createPort(6379, "redis")],
       }),
 
       // Web segura, identidad DB, pero DB sin puerto expuesto.
@@ -325,9 +302,7 @@ const organizations = [
           cookies: true,
           attempts: [],
         },
-        open_ports: [
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(443, "https")],
       }),
     ],
   },
@@ -336,25 +311,17 @@ const organizations = [
     assets: [
       // API + auth + SSH.
       createTarget("api.auth.example", {
-        open_ports: [
-          createPort(443, "https"),
-          createPort(22, "ssh"),
-        ],
+        open_ports: [createPort(443, "https"), createPort(22, "ssh")],
       }),
 
       // Producción + staging + DB.
       createTarget("prod.staging.db.example", {
-        open_ports: [
-          createPort(5432, "postgresql"),
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(5432, "postgresql"), createPort(443, "https")],
       }),
 
       // Identidad de administración, sin servicio administrativo expuesto.
       createTarget("admin.portal.example", {
-        open_ports: [
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(443, "https")],
       }),
 
       // Identidad de DB y tecnología detectada en HTTP stack,
@@ -364,9 +331,7 @@ const organizations = [
           { name: "nginx", version: "1.24.0" },
           { name: "PostgreSQL", version: "16.0" },
         ],
-        open_ports: [
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(443, "https")],
       }),
 
       // DevOps + SSH + HTTP seguro.
@@ -389,17 +354,13 @@ const organizations = [
           { name: "nginx", version: "1.24.0" },
           { name: "PostgreSQL", version: "16.0" },
         ],
-        open_ports: [
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(443, "https")],
       }),
 
       // PostgreSQL expuesto, sin fingerprint HTTP.
       createTarget("tech-02.example", {
         http_stack: [],
-        open_ports: [
-          createPort(5432, "postgresql"),
-        ],
+        open_ports: [createPort(5432, "postgresql")],
       }),
 
       // Redis fingerprinted, sin puerto Redis.
@@ -408,20 +369,13 @@ const organizations = [
           { name: "nginx", version: "1.24.0" },
           { name: "Redis", version: "7.0" },
         ],
-        open_ports: [
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(443, "https")],
       }),
 
       // Redis expuesto y tecnología HTTP independiente.
       createTarget("tech-04.example", {
-        http_stack: [
-          { name: "nginx", version: "1.24.0" },
-        ],
-        open_ports: [
-          createPort(443, "https"),
-          createPort(6379, "redis"),
-        ],
+        http_stack: [{ name: "nginx", version: "1.24.0" }],
+        open_ports: [createPort(443, "https"), createPort(6379, "redis")],
       }),
     ],
   },
@@ -435,9 +389,7 @@ const organizations = [
           { name: "nginx", version: "1.24.0" },
           { name: "MySQL", version: "8.0" },
         ],
-        open_ports: [
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(443, "https")],
       }),
 
       // Hostname genérico, tecnología DB fingerprinted, DB expuesta.
@@ -446,40 +398,27 @@ const organizations = [
           { name: "nginx", version: "1.24.0" },
           { name: "MySQL", version: "8.0" },
         ],
-        open_ports: [
-          createPort(443, "https"),
-          createPort(3306, "mysql"),
-        ],
+        open_ports: [createPort(443, "https"), createPort(3306, "mysql")],
       }),
 
       // Admin en hostname, SSH expuesto.
       createTarget("admin-01.example", {
-        open_ports: [
-          createPort(443, "https"),
-          createPort(22, "ssh"),
-        ],
+        open_ports: [createPort(443, "https"), createPort(22, "ssh")],
       }),
 
       // Hostname genérico, SSH expuesto.
       createTarget("node-02.example", {
-        open_ports: [
-          createPort(443, "https"),
-          createPort(22, "ssh"),
-        ],
+        open_ports: [createPort(443, "https"), createPort(22, "ssh")],
       }),
 
       // Hostname de producción, DB expuesta.
       createTarget("prod-db.example", {
-        open_ports: [
-          createPort(5432, "postgresql"),
-        ],
+        open_ports: [createPort(5432, "postgresql")],
       }),
 
       // Hostname genérico, misma DB expuesta.
       createTarget("node-03.example", {
-        open_ports: [
-          createPort(5432, "postgresql"),
-        ],
+        open_ports: [createPort(5432, "postgresql")],
       }),
     ],
   },
@@ -488,12 +427,8 @@ const organizations = [
     assets: [
       // Hostname admin, pero solo servidor web.
       createTarget("admin-web.conflict.example", {
-        open_ports: [
-          createPort(443, "https"),
-        ],
-        http_stack: [
-          { name: "nginx", version: "1.24.0" },
-        ],
+        open_ports: [createPort(443, "https")],
+        http_stack: [{ name: "nginx", version: "1.24.0" }],
       }),
 
       // Hostname DB, pero solo servidor web y tecnología Redis fingerprinted.
@@ -502,9 +437,7 @@ const organizations = [
           { name: "nginx", version: "1.24.0" },
           { name: "Redis", version: "7.0" },
         ],
-        open_ports: [
-          createPort(443, "https"),
-        ],
+        open_ports: [createPort(443, "https")],
       }),
 
       // Hostname genérico, pero servicio administrativo y DB expuestos.
@@ -522,9 +455,7 @@ const organizations = [
         title: "",
         status_code: 0,
         http_stack: [],
-        open_ports: [
-          createPort(22, "ssh"),
-        ],
+        open_ports: [createPort(22, "ssh")],
         evidence: {
           dns: true,
           asn: true,
@@ -557,7 +488,7 @@ const organizations = [
   name: string;
   assets: AnalyzedTarget[];
 }[];
-const priorityName = (priority: number) => {
+const priorityName = (priority: number): "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | "UNKNOWN" => {
   switch (priority) {
     case SENSORS.PRIORITY.LOW:
       return "LOW";
@@ -587,21 +518,20 @@ describe("Organization contextual baseline", () => {
           host: asset.host,
 
           breakdown: {
-            network: context.exposure.categories.data.length > 0
-              ? 40
-              : context.exposure.categories.remote.length > 0
-                ? 22
-                : context.exposure.categories.devops.length > 0
-                  ? 15
-                  : context.exposure.categories.internal.length > 0
-                    ? 8
-                    : context.exposure.ports.length > 0
-                      ? 10
-                      : 0,
+            network:
+              context.exposure.categories.data.length > 0
+                ? 40
+                : context.exposure.categories.remote.length > 0
+                  ? 22
+                  : context.exposure.categories.devops.length > 0
+                    ? 15
+                    : context.exposure.categories.internal.length > 0
+                      ? 8
+                      : context.exposure.ports.length > 0
+                        ? 10
+                        : 0,
 
-            impact: context.impact.matchedKeywords.map(
-              (item) => item.keyword,
-            ),
+            impact: context.impact.matchedKeywords.map((item) => item.keyword),
 
             ports: context.exposure.ports,
 
@@ -621,25 +551,15 @@ describe("Organization contextual baseline", () => {
       const distribution = {
         totalAssets: results.length,
 
-        LOW: results.filter(
-          (r) => r.priority === SENSORS.PRIORITY.LOW,
-        ).length,
+        LOW: results.filter((r) => r.priority === SENSORS.PRIORITY.LOW).length,
 
-        MEDIUM: results.filter(
-          (r) => r.priority === SENSORS.PRIORITY.MEDIUM,
-        ).length,
+        MEDIUM: results.filter((r) => r.priority === SENSORS.PRIORITY.MEDIUM).length,
 
-        HIGH: results.filter(
-          (r) => r.priority === SENSORS.PRIORITY.HIGH,
-        ).length,
+        HIGH: results.filter((r) => r.priority === SENSORS.PRIORITY.HIGH).length,
 
-        CRITICAL: results.filter(
-          (r) => r.priority === SENSORS.PRIORITY.CRITICAL,
-        ).length,
+        CRITICAL: results.filter((r) => r.priority === SENSORS.PRIORITY.CRITICAL).length,
 
-        averageTemperature:
-          results.reduce((sum, r) => sum + r.temperature, 0) /
-          results.length,
+        averageTemperature: results.reduce((sum, r) => sum + r.temperature, 0) / results.length,
       };
 
       console.log("Organization distribution:", distribution);
@@ -648,4 +568,3 @@ describe("Organization contextual baseline", () => {
     });
   }
 });
-

@@ -1,24 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { PostgresOrganizationRepository } from "../../src/organizations/repository";
 import type { PostgresDatabase } from "../../infra/postgres";
+import { PostgresOrganizationRepository } from "../../src/organizations/repository";
 
 describe("pending invitation uniqueness", (): void => {
   test("locks and rejects a duplicate pending invitation without inserting another row", async (): Promise<void> => {
     const queries: string[] = [];
     const database = {
-      transaction: async <T>(callback: () => Promise<T>): Promise<T> => callback(),
+      transaction: <T>(callback: () => Promise<T>): Promise<T> => callback(),
       prepare: (
         query: string,
       ): {
         get: (...parameters: unknown[]) => Promise<{ id: number } | undefined>;
       } => ({
-        get: async (...parameters: unknown[]): Promise<{ id: number } | undefined> => {
+        get: (...parameters: unknown[]): Promise<{ id: number } | undefined> => {
           queries.push(query);
           if (query.includes("SELECT id FROM invitations")) {
             expect(parameters).toEqual([1, 10, "user@example.com"]);
-            return { id: 8 };
+            return Promise.resolve({ id: 8 });
           }
-          return undefined;
+          return Promise.resolve(undefined);
         },
       }),
     } as unknown as PostgresDatabase;

@@ -19,11 +19,10 @@ function sanitizeObject(obj: unknown): unknown {
   if (obj === null || obj === undefined) return obj;
   if (typeof obj === "string") return sanitizeString(obj);
   if (typeof obj === "number" || typeof obj === "boolean") return obj;
-  if (Array.isArray(obj)) return obj.map((v): unknown => sanitizeObject(v));
+  if (Array.isArray(obj)) return obj.map((v: unknown): unknown => sanitizeObject(v));
   if (typeof obj === "object") {
-    const out: any = {};
+    const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(obj)) {
-      // skip prototype pollution attempts
       if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
       out[k] = sanitizeObject(v);
     }

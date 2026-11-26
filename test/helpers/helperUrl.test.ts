@@ -1,18 +1,22 @@
-import { describe, test, expect } from "bun:test";
-import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain"; // Ajustá la ruta según tu proyecto
-import { isValidUrl } from "../../helpers/isValidUrl";                 // Ajustá la ruta según tu proyecto
+import { describe, expect, test } from "bun:test";
+import { isValidUrl } from "../../helpers/isValidUrl";
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 
 describe("URL & Domain Utilities Audit", () => {
   describe("normalizeOrgDomain()", () => {
     test("Debe retornar string vacío si el input es falsy o vacío", () => {
       expect(normalizeOrgDomain("")).toBe("");
-      expect(normalizeOrgDomain(null as any)).toBe("");
-      expect(normalizeOrgDomain(undefined as any)).toBe("");
+      expect(normalizeOrgDomain(null as unknown as string)).toBe("");
+      expect(normalizeOrgDomain(undefined as unknown as string)).toBe("");
     });
 
     test("Debe extraer el root domain limpiando protocolo, www, puerto y path", () => {
-      expect(normalizeOrgDomain("http://www.sub.domain.com.ar:8080/path?query=1")).toBe("domain.com.ar");
-      expect(normalizeOrgDomain("https://admin.staging.mercadolibre.com/dashboard")).toBe("mercadolibre.com");
+      expect(normalizeOrgDomain("http://www.sub.domain.com.ar:8080/path?query=1")).toBe(
+        "domain.com.ar",
+      );
+      expect(normalizeOrgDomain("https://admin.staging.mercadolibre.com/dashboard")).toBe(
+        "mercadolibre.com",
+      );
       expect(normalizeOrgDomain("https://www.radar.net/scans")).toBe("radar.net");
     });
 
@@ -43,7 +47,7 @@ describe("URL & Domain Utilities Audit", () => {
     test("Debe rebotar entradas vacías o compuestas solo de espacios", () => {
       expect(isValidUrl("")).toBe(false);
       expect(isValidUrl("   ")).toBe(false);
-      expect(isValidUrl(null as any)).toBe(false);
+      expect(isValidUrl(null as unknown as string)).toBe(false);
     });
 
     test("Debe rebotar IPs (v4/v6) según la lógica de negocio", () => {

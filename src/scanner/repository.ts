@@ -1,13 +1,20 @@
-import type { PostgresDatabase } from "../../infra/postgres";
+import type { VulnerabilityRecord } from "../../helpers/cveService";
+import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
+import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
+import type { CDN_PROVIDERS } from "../const";
 import type {
   ASNIntel,
+  AnalysisConfidence,
+  AnalysisPhase,
+  AnalysisState,
   AnalyzedTarget,
   BypassAttempt,
+  ChangeType,
   HostDetailInfans,
+  INFRA_TYPE,
   OpenPort,
   WhoisIntel,
 } from "../types";
-import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
 
 function buildScanTargetPredicate(
@@ -80,6 +87,31 @@ function buildScanTargetPredicate(
   return { where: conditions.join(" AND "), parameters };
 }
 
+export interface CachedCveEntry {
+  vulnerabilities: string;
+  updated_at: Date;
+}
+
+function parseCachedCveEntry(row: QueryRow): CachedCveEntry {
+  if (typeof row.vulnerabilities !== "string" || !(row.updated_at instanceof Date)) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en banner_cve_cache");
+  }
+
+  return {
+    vulnerabilities: row.vulnerabilities,
+    updated_at: row.updated_at,
+  };
+}
+
+function parseWebserverRow(row: QueryRow): string {
+  if (typeof row.webserver !== "string") {
+    throw new Error(
+      "[REPOSITORY ERROR] Fila inválida en getUniqueWebservers: webserver no es string",
+    );
+  }
+
+  return row.webserver;
+}
 type TargetBaseRow = {
   id: number;
   scanTenantId: number;
@@ -89,17 +121,17 @@ type TargetBaseRow = {
   whoisRaw: string | null;
   statusCode: number;
   webserver: string;
-  appStatus: number;
+  appStatus: 0 | 1;
   priority: number;
-  cdn: number;
+  cdn: CDN_PROVIDERS;
   rootDomain: string | null;
   hsts: number | null;
   csp: number | null;
   xfo: number | null;
   nosniff: number | null;
-  analysisPhase: number;
-  analysisState: string;
-  analysisConfidence: string;
+  analysisPhase: AnalysisPhase;
+  analysisState: AnalysisState;
+  analysisConfidence: AnalysisConfidence;
   evidenceJson: string | null;
 };
 
@@ -122,20 +154,21 @@ export type FinalizationTarget = {
   statusCode: number;
   title: string | null;
   webserver: string | null;
-  cdn: number;
-  infraType: number;
+  cdn: CDN_PROVIDERS;
+  infraType: INFRA_TYPE;
   priority: number;
-  appStatus: number;
+  appStatus: 0 | 1;
   hsts: number | null;
   csp: number | null;
   xfo: number | null;
   nosniff: number | null;
-  analysisPhase: number;
-  analysisState: string;
-  analysisConfidence: string;
+  analysisPhase: AnalysisPhase;
+  analysisState: AnalysisState;
+  analysisConfidence: AnalysisConfidence;
   evidenceJson: string | null;
   openPortsJson: string;
   httpStackJson: string;
+  vulnerabilities?: VulnerabilityRecord[];
   infraCloud: boolean | null;
   infraProxy: boolean | null;
 };
@@ -164,10 +197,10 @@ export type ScanReportData = {
     title: string | null;
     webserver: string | null;
     priority: number;
-    cdn: number;
+    cdn: CDN_PROVIDERS;
     scanStatus: string;
-    analysisPhase: number;
-    analysisState: string;
+    analysisPhase: AnalysisPhase;
+    analysisState: AnalysisState;
     analysisConfidence: string;
     evidenceJson: string | null;
     hsts: number | null;
@@ -180,18 +213,19 @@ export type ScanReportData = {
     whoisExpiresAt: string | null;
     nameServers: string | null;
     asn: string | null;
+    vulnerabilities: VulnerabilityRecord[];
     asnOwner: string | null;
     country: string | null;
     region: string | null;
-    isCloud: number | null;
-    isProxy: number | null;
+    isCloud: 0 | 1 | null;
+    isProxy: 0 | 1 | null;
     portsJson: string;
     stackJson: string;
     attemptsJson: string;
   }>;
   changes: Array<{
     host: string;
-    changeType: 1 | 2 | 3 | null;
+    changeType: ChangeType | null;
     fieldChanged: string | null;
     oldValue: string | null;
     newValue: string | null;
@@ -207,7 +241,7 @@ export class PostgresScanRepository {
     scanId: number | bigint,
     target: AnalyzedTarget,
     priority: number,
-    appStatus: number,
+    appStatus: 0 | 1,
     isServerTrustful: boolean,
   ): Promise<number | false> {
     const numericScanId = Number(scanId);
@@ -215,7 +249,7 @@ export class PostgresScanRepository {
     const analysisPhase = target.analysis_phase ?? 2;
     const analysisState = target.analysis_state ?? "partial";
     const analysisConfidence =
-      analysisPhase >= 3 ? "medium" : (target.analysis_confidence ?? "low");
+      target.analysis_confidence ?? (analysisPhase >= 3 ? "medium" : "low");
     const evidenceJson = target.evidence ? JSON.stringify(target.evidence) : null;
     const whoisRaw = target.whois_raw || target.whois?.raw || null;
     const hasWhois = Boolean(
@@ -227,42 +261,70 @@ export class PostgresScanRepository {
       target.whois?.emails,
     );
     const rootDomain = hasWhois ? normalizeOrgDomain(host) : null;
-    let existing = await this.db
-      .prepare(
-        `
-      SELECT id, analysis_phase AS "analysisPhase"
-      FROM targets WHERE scan_id = $1 AND host = $2
-    `,
-      )
-      .get<{ id: number; analysisPhase: number }>(numericScanId, host);
 
-    if (!existing) {
-      existing = await this.db
+    return this.db.transaction(async (): Promise<number | false> => {
+      // Serializa los webhooks del mismo host incluso cuando el target todavía no existe.
+      // El lock es transaccional y se libera automáticamente al confirmar o revertir.
+      await this.db
+        .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .get(`${numericScanId}:${host}`);
+
+      let wasCreated = false;
+      let existing = await this.db
         .prepare(
           `
-        INSERT INTO targets (
-          scan_id, host, ip, priority, scan_status,
-          analysis_phase, analysis_state, analysis_confidence, evidence_json
-        ) VALUES ($1, $2, $3, $4, 'PROCESSING', $5, $6, $7, $8)
-        RETURNING id, analysis_phase AS "analysisPhase"
+        SELECT id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
+        FROM targets
+        WHERE scan_id = $1 AND host = $2
+        FOR UPDATE
       `,
         )
-        .get<{ id: number; analysisPhase: number }>(
+        .get<{ id: number; analysisPhase: AnalysisPhase; analysisState: AnalysisState }>(
           numericScanId,
           host,
-          target.ip || "0.0.0.0",
-          priority,
-          analysisPhase,
-          analysisState,
-          analysisConfidence,
-          evidenceJson,
         );
-    }
-    if (!existing) throw new Error(`Could not create target ${host} for scan ${numericScanId}`);
-    if (analysisPhase < (existing.analysisPhase ?? 0)) return false;
 
-    const targetId = existing.id;
-    await this.db.transaction(async (): Promise<void> => {
+      if (!existing) {
+        existing = await this.db
+          .prepare(
+            `
+          INSERT INTO targets (
+            scan_id, host, ip, priority, scan_status,
+            analysis_phase, analysis_state, analysis_confidence, evidence_json
+          ) VALUES ($1, $2, $3, $4, 'PROCESSING', $5, $6, $7, $8)
+          RETURNING id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
+        `,
+          )
+          .get<{ id: number; analysisPhase: AnalysisPhase; analysisState: AnalysisState }>(
+            numericScanId,
+            host,
+            target.ip || "0.0.0.0",
+            priority,
+            analysisPhase,
+            analysisState,
+            analysisConfidence,
+            evidenceJson,
+          );
+        wasCreated = true;
+      }
+
+      if (!existing) {
+        throw new Error(`Could not create target ${host} for scan ${numericScanId}`);
+      }
+
+      // La fase nunca retrocede. Dentro de una misma fase, "complete" es terminal:
+      // un webhook parcial/duplicado que llegue tarde no puede degradar el resultado.
+      // El primer webhook también debe persistir sus campos aunque ya llegue completo.
+      if (
+        !wasCreated &&
+        (analysisPhase < (existing.analysisPhase ?? 0) ||
+          (analysisPhase === existing.analysisPhase && existing.analysisState === "complete"))
+      ) {
+        return false;
+      }
+
+      const targetId = existing.id;
+
       if (hasWhois && rootDomain) {
         const whois = target.whois;
         await this.db
@@ -301,41 +363,43 @@ export class PostgresScanRepository {
           `
         UPDATE targets
         SET ip = COALESCE($1, ip), url = COALESCE($2, url),
-            root_domain = COALESCE($3, root_domain), status_code = $4,
+            root_domain = COALESCE($3, root_domain), status_code = COALESCE($4, status_code),
             title = COALESCE($5, title), whois_raw = COALESCE($6, whois_raw),
             webserver = COALESCE($7, webserver), cdn = COALESCE($8, cdn),
-            action = $9, priority = $10, app_status = $11,
-            is_server_trustful = $12, hsts = $13, csp = $14, xfo = $15, nosniff = $16,
+            action = COALESCE($9, action), priority = COALESCE($10, priority),
+            app_status = COALESCE($11, app_status),
+            is_server_trustful = COALESCE($12, is_server_trustful),
+            hsts = COALESCE($13, hsts), csp = COALESCE($14, csp),
+            xfo = COALESCE($15, xfo), nosniff = COALESCE($16, nosniff),
             analysis_phase = $17, analysis_state = $18, analysis_confidence = $19,
-            evidence_json = COALESCE($20, evidence_json),
-            scan_status = CASE WHEN $21 >= 3 THEN 'DONE' ELSE 'PROCESSING' END
-        WHERE id = $22 AND $23 >= COALESCE(analysis_phase, 0)
+            evidence_json = COALESCE($20, evidence_json)
+        WHERE id = $21
       `,
         )
         .run(
-          target.ip || "0.0.0.0",
+          target.ip && target.ip !== "0.0.0.0" ? target.ip : null,
           target.url || null,
           rootDomain || null,
-          target.status_code ?? null,
+          target.status_code && target.status_code >= 100 && target.status_code <= 599
+            ? target.status_code
+            : null,
           target.title || null,
           whoisRaw,
-          target.webserver || null,
-          target.cdn ? 1 : 0,
-          target.action ?? 0,
+          target.webserver && target.webserver !== "Desconocido" ? target.webserver : null,
+          target.cdn === null || target.cdn === undefined ? null : target.cdn ? 1 : 0,
+          target.action ?? null,
           priority,
           appStatus,
           isServerTrustful ? 1 : 0,
-          hstsVal !== null ? (hstsVal ? 1 : 0) : null,
-          cspVal !== null ? (cspVal ? 1 : 0) : null,
-          xfoVal !== null ? (xfoVal ? 1 : 0) : null,
-          nosniffVal !== null ? (nosniffVal ? 1 : 0) : null,
+          hstsVal == null ? null : hstsVal ? 1 : 0,
+          cspVal == null ? null : cspVal ? 1 : 0,
+          xfoVal == null ? null : xfoVal ? 1 : 0,
+          nosniffVal == null ? null : nosniffVal ? 1 : 0,
           analysisPhase,
           analysisState,
           analysisConfidence,
           evidenceJson,
-          analysisPhase,
           targetId,
-          analysisPhase,
         );
 
       if (target.asn || target.country) {
@@ -389,8 +453,25 @@ export class PostgresScanRepository {
             .run(targetId, technology.name, technology.version || null);
         }
       }
+
+      if (target.vulnerabilities && target.vulnerabilities.length > 0) {
+        // Limpiamos las vulnerabilidades anteriores de este target para evitar duplicados en re-análisis
+        await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(targetId);
+
+        for (const vuln of target.vulnerabilities) {
+          await this.db
+            .prepare(
+              `
+            INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
+            VALUES ($1, $2, $3, $4, $5)
+          `,
+            )
+            .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
+        }
+      }
+
+      return targetId;
     });
-    return targetId;
   }
 
   async saveHttpAttempts(
@@ -490,7 +571,17 @@ export class PostgresScanRepository {
         COALESCE((SELECT json_agg(json_build_object('ordinal', a.ordinal, 'kind', a.kind, 'method', a.method,
           'requestHeader', a.request_header, 'statusCode', a.status_code, 'sizeBytes', a.size_bytes,
           'sizeComplete', a.size_complete, 'error', a.error, 'attemptedAt', a.attempted_at))::text
-          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS "attemptsJson"
+          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS "attemptsJson",
+        COALESCE((
+          SELECT json_agg(json_build_object(
+             'cve_id', v.cve_id,
+             'severity', v.severity,
+             'score', v.score,
+             'description', v.description
+              ))::text
+           FROM vulnerabilities v
+           WHERE v.target_id = t.id
+        ), '[]') AS "vulnerabilitiesJson"
       FROM targets t LEFT JOIN whois_data w ON w.root_domain = t.root_domain
       LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
       WHERE t.scan_id = $1 ORDER BY t.priority DESC, t.host ASC
@@ -585,7 +676,7 @@ export class PostgresScanRepository {
       organizationName: string | null;
       targetRoot: string;
       scanId: number;
-      createdAt: string;
+      createdAt: Date;
     }>
   > {
     return this.db
@@ -613,7 +704,7 @@ export class PostgresScanRepository {
         organizationName: string | null;
         targetRoot: string;
         scanId: number;
-        createdAt: string;
+        createdAt: Date;
       }>(tenantId, userId);
   }
 
@@ -640,10 +731,11 @@ export class PostgresScanRepository {
       csp: boolean | null;
       xfo: boolean | null;
       nosniff: boolean | null;
-      analysisPhase: number;
-      analysisState: string;
-      analysisConfidence: string;
+      analysisPhase: AnalysisPhase;
+      analysisState: AnalysisState;
+      analysisConfidence: AnalysisConfidence;
       evidenceJson: string | null;
+      vulnerabilitiesJson: string;
       open_ports_raw: string;
       http_stack_raw: string;
       attempts_raw: string;
@@ -669,7 +761,17 @@ export class PostgresScanRepository {
         COALESCE((SELECT json_agg(json_build_object('ordinal', a.ordinal, 'kind', a.kind, 'method', a.method,
           'requestHeader', a.request_header, 'statusCode', a.status_code, 'sizeBytes', a.size_bytes,
           'sizeComplete', a.size_complete, 'error', a.error, 'attemptedAt', a.attempted_at))::text
-          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS attempts_raw
+          FROM http_attempts a WHERE a.target_id = t.id), '[]') AS attempts_raw,
+        COALESCE((
+          SELECT json_agg(json_build_object(
+             'cve_id', v.cve_id,
+             'severity', v.severity,
+             'score', v.score,
+             'description', v.description
+              ))::text
+           FROM vulnerabilities v
+           WHERE v.target_id = t.id
+        ), '[]') AS "vulnerabilitiesJson"
       FROM targets t LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
       JOIN scans s ON s.id = t.scan_id WHERE ${predicate.where}
       ORDER BY t.priority DESC, t.host ASC
@@ -862,16 +964,7 @@ export class PostgresScanRepository {
       .all<FinalizationTarget>(scanId);
   }
 
-  async finalizeScan(
-    scanId: number,
-    updates: Array<{
-      id: number;
-      infraType: number;
-      priority: number;
-      analysisPhase: number;
-      analysisState: string;
-    }>,
-  ): Promise<void> {
+  async finalizeScan(scanId: number, updates: FinalizationTarget[]): Promise<void> {
     await this.db.transaction(async (): Promise<void> => {
       for (const update of updates) {
         await this.db
@@ -890,6 +983,28 @@ export class PostgresScanRepository {
             update.id,
             scanId,
           );
+        // 2. Limpiamos vulnerabilidades viejas de este target para evitar duplicados
+        await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(update.id);
+
+        // 3. Insertamos las nuevas vulnerabilidades si el target tiene alguna
+        if (update.vulnerabilities && update.vulnerabilities.length > 0) {
+          for (const vuln of update.vulnerabilities) {
+            await this.db
+              .prepare(
+                `
+              INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
+              VALUES ($1, $2, $3, $4, $5)
+            `,
+              )
+              .run(
+                update.id,
+                vuln.cve_id,
+                vuln.severity,
+                vuln.score ?? null,
+                vuln.description || "",
+              );
+          }
+        }
       }
       await this.db.prepare("UPDATE scans SET status = 'completed' WHERE id = $1").run(scanId);
     });
@@ -936,7 +1051,7 @@ export class PostgresScanRepository {
   ): Promise<
     Array<{
       id: number;
-      createdAt: string;
+      createdAt: Date;
       added: number;
       removed: number;
       mutated: number;
@@ -1047,9 +1162,9 @@ export class PostgresScanRepository {
         country: string;
         asname: string;
         region: string;
-        hosting: number | null;
-        isCloud: number | null;
-        isProxy: number | null;
+        hosting: 0 | 1 | null;
+        isCloud: 0 | 1 | null;
+        isProxy: 0 | 1 | null;
         reverse: string;
         lastUpdated: string;
       }>(ip, tenantId);
@@ -1222,5 +1337,53 @@ export class PostgresScanRepository {
       )
       .get(scanId, tenantId, organizationId);
     return Boolean(row);
+  }
+  async getCveByServer(webserver: string): Promise<CachedCveEntry | undefined> {
+    const cachedEntry = await this.db
+      .prepare(
+        `
+      SELECT vulnerabilities, updated_at
+      FROM banner_cve_cache
+      WHERE webserver = $1
+        AND updated_at >= NOW() - INTERVAL '24 hours'
+    `,
+      )
+      .get(webserver);
+
+    if (!cachedEntry) return undefined;
+
+    return parseCachedCveEntry(cachedEntry);
+  }
+  async writeCveCacheByServer(
+    webserver: string,
+    uniqueVulnerabilities: VulnerabilityRecord[],
+  ): Promise<{ changes: number }> {
+    const writeCve = await this.db
+      .prepare(
+        `
+      INSERT INTO banner_cve_cache (webserver, vulnerabilities, updated_at)
+      VALUES ($1, $2, CURRENT_TIMESTAMP)
+      ON CONFLICT(webserver) DO UPDATE SET
+        vulnerabilities = excluded.vulnerabilities,
+        updated_at = CURRENT_TIMESTAMP
+    `,
+      )
+      .run(webserver, JSON.stringify(uniqueVulnerabilities));
+    return writeCve;
+  }
+  async getUniqueWebservers(): Promise<string[]> {
+    const rows = await this.db
+      .prepare(
+        `
+    SELECT DISTINCT webserver
+    FROM targets
+    WHERE webserver IS NOT NULL
+      AND webserver != ''
+      AND webserver NOT LIKE '%desconocido%'
+  `,
+      )
+      .all();
+
+    return rows.map((r): string => parseWebserverRow(r));
   }
 }

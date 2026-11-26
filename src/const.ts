@@ -170,15 +170,15 @@ export const SENSORS = {
   },
 } as const;
 
-export const CDN_PROVIDERS = {
-  NONE: 0,
-  CLOUDFLARE: 1,
-  AKAMAI: 2,
-  CLOUDFRONT: 3,
-  FASTLY: 4,
-  INCAPSULA: 5,
-  GOOGLE_CDN: 6,
-  GITHUB_CDN: 7,
-  AWS_S3: 8,
-  UNKNOWN_CDN: 99,
-} as const;
+export enum CDN_PROVIDERS {
+  NONE = 0,
+  CLOUDFLARE = 1,
+  AKAMAI = 2,
+  CLOUDFRONT = 3,
+  FASTLY = 4,
+  INCAPSULA = 5,
+  GOOGLE_CDN = 6,
+  GITHUB_CDN = 7,
+  AWS_S3 = 8,
+  UNKNOWN_CDN = 99,
+}

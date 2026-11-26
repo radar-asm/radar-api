@@ -291,10 +291,10 @@
 //   const repo = new SQLiteTenantRepository(db);
 
 //   const tenantId = await repo.createTenant({ name: "Tenant I", tenantType: "company_internal" });
-  
+
 //   const now = new Date();
 //   const currentMonth = now.toISOString();
-  
+
 //   // Mes pasado
 //   const prevDate = new Date();
 //   prevDate.setUTCMonth(prevDate.getUTCMonth() - 1);
@@ -308,7 +308,7 @@
 //   const insert = db.prepare(
 //     "INSERT INTO scans (tenant_id, organization_id, target_root, created_at) VALUES (?, ?, ?, ?)"
 //   );
-  
+
 //   insert.run(tenantId, null, "current1.com", currentMonth);
 //   insert.run(tenantId, null, "current2.com", currentMonth);
 //   insert.run(tenantId, null, "lastyear.com", lastYear);

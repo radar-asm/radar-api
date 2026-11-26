@@ -2,6 +2,15 @@
 // 1. ÁTOMOS Y PRIMITIVAS BASE (Single Source of Truth)
 // ==========================================
 
+import type { VulnerabilityRecord } from "../helpers/cveService";
+import type { CDN_PROVIDERS } from "./const";
+
+export enum ChangeType {
+  ADDED = 1,
+  REMOVED = 2,
+  MUTATION = 3,
+}
+export type INFRA_TYPE = 0 | 1 | 2;
 export type AnalysisPhase = 2 | 3;
 export type AnalysisState = "partial" | "complete" | "failed";
 export type AnalysisConfidence = "low" | "medium" | "high";
@@ -10,7 +19,13 @@ export interface Technology {
   name: string;
   version: string | null;
 }
-
+export type ScanHostAttempt = {
+  method: string;
+  header: string | null;
+  status: number;
+  size: number;
+  timestamp: Date;
+};
 export interface BypassAttempt {
   method: string;
   header: string | null;
@@ -18,9 +33,20 @@ export interface BypassAttempt {
   size: number;
   size_complete?: boolean;
   error?: string;
-  timestamp: string;
+  timestamp: Date;
 }
 
+export interface BypassAttempRow {
+  ordinal: number | null;
+  kind: string | null;
+  method: string | null;
+  requestHeader: string | null;
+  statusCode: number | null;
+  sizeBytes: number | null;
+  sizeComplete: boolean | null;
+  error: string | null;
+  attemptedAt: string | null;
+}
 export interface OpenPort {
   port: number;
   service: string | null;
@@ -56,33 +82,24 @@ export interface AnalysisEvidence {
   whatweb: boolean;
 }
 
-export interface ResolvedDomain {
+interface ResolvedDomain {
   host: string;
   ip: string;
 }
 
-export interface WebMetadata {
+interface WebMetadata {
   url: string;
   status_code: number;
   title: string | null;
   webserver: string | null;
-  cdn: number | null;
-}
-
-export interface SearchSploitResult {
-  Title: string;
-  Path: string;
-}
-
-export interface SearchSploitOutput {
-  Results: SearchSploitResult[];
+  cdn: CDN_PROVIDERS | null;
 }
 
 // ==========================================
 // 2. BLOQUES DE INTELIGENCIA E INFRAESTRUCTURA
 // ==========================================
 
-export interface Inteligence {
+interface Inteligence {
   country: string | null;
   query: string | null;
   hosting: boolean | null;
@@ -124,11 +141,11 @@ export interface HttpIntel {
 // 3. MODELO CENTRAL DE OBJETIVOS (AnalyzedTarget y derivados)
 // ==========================================
 
-export interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain {}
+interface DnsPhase extends WebMetadata, ASNIntel, ResolvedDomain {}
 
-export interface Classifier extends DnsPhase {
+interface Classifier extends DnsPhase {
   priority: number;
-  infra_type: number;
+  infra_type: INFRA_TYPE;
   action: number;
 }
 
@@ -148,8 +165,9 @@ export interface AnalyzedTarget extends Classifier {
   http_intel: HttpIntel;
   http_stack: Technology[];
   open_ports: OpenPort[];
-  vulnerabilities: SearchSploitResult[];
+  vulnerabilities: VulnerabilityRecord[];
   infra_status: number | null;
+  // is the app alive?
   app_status: 0 | 1;
 
   whois: WhoisIntel;
@@ -160,39 +178,12 @@ export interface AnalyzedTarget extends Classifier {
 export type FrontendAnalyzedTarget = AnalyzedTarget;
 
 // SavedAnalyzedTarget hereda y extiende manteniendo el contrato estricto con la persistencia
-export interface SavedAnalyzedTarget
-  extends SecurityHeaders, Omit<AnalyzedTarget, "scanId" | "id"> {
-  id: number;
-  scanId: number;
-  target: string;
-  ip: string;
-  http_stack_raw: string;
-  open_ports_raw: string;
-  createdAt: string;
-  totalHosts: number;
-  previousAssetsCount?: number;
-  filters: {
-    httpStatus: number[];
-    Ports: number[];
-    ASN: string[];
-    webTechStack: string[];
-  };
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-    hasNext: boolean;
-    hasPrevious: boolean;
-  };
-  hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
-}
 
 // ==========================================
 // 4. EVENTOS Y WEBHOOKS (Acoplados al AnalyzedTarget)
 // ==========================================
 
-export interface EventPhaseEnd {
+interface EventPhaseEnd {
   scanId: number | bigint;
   status: "completed";
   total_stages_executed: number;
@@ -206,25 +197,15 @@ export interface EventSubdomainAnalisys extends AnalyzedTarget {
   total_stages_executed?: number;
 }
 
-export interface EventPublisher {
-  publish(event: string, status: string, payload: EventPhaseEnd | EventSubdomainAnalisys): void;
-}
-
 export interface RadarWebhookRequest {
   event: string;
-  status: "process" | "processing" | "success" | "completed";
+  status: "process" | "processing" | "success" | "completed" | "failed" | "partial";
   payload: EventSubdomainAnalisys | EventPhaseEnd;
 }
 
 // ==========================================
 // 5. DOMINIO DE TENANTS, USUARIOS Y AUTH
 // ==========================================
-
-export enum ChangeType {
-  ADDED = 1,
-  REMOVED = 2,
-  MUTATION = 3,
-}
 
 export type TenantType = "company_internal" | "mssp_auditor";
 export type GrantedRole = "internal_owner" | "external_auditor" | "viewer" | "banned";
@@ -238,7 +219,7 @@ export interface TenantRow {
   plan_tier: PlanTier;
   stripe_customer_id: string | null;
   tenant_type: TenantType;
-  created_at: string;
+  created_at: Date;
 }
 
 export interface UserRow {
@@ -276,20 +257,32 @@ export interface OrganizationRow {
   verification_token: string | null;
   verified: number;
 }
-
+export interface OrganizationMemberRole {
+  grantedRole: GrantedRole;
+  orgDomain: string;
+  organizationId: number;
+}
+export type InvitationRole = "viewer" | "internal_owner" | "external_auditor";
+export type InvitationStatus = "PENDING" | "ACCEPTED" | "EXPIRED";
 export interface InvitationRow {
   id: number;
   tenant_id: number;
   organization_id: number;
   email: string;
   token: string;
-  role: "viewer" | "internal_owner" | "external_auditor" | string;
+  role: InvitationRole;
   invited_by: number | null;
-  status: "PENDING" | "ACCEPTED" | "EXPIRED" | string;
+  status: InvitationStatus;
   accepted: number;
   accepted_by: number | null;
   expires_at: string | null;
   created_at: string;
+}
+export interface UserOrganizationMembership {
+  organization_id: number;
+  root_domain: string;
+  verified: number;
+  granted_role: string;
 }
 
 export type AuthContext = {
@@ -345,30 +338,6 @@ export interface RadarReport {
   };
 }
 
-export interface LandingStatsDTO {
-  globalMetrics: {
-    totalScansExecuted: number;
-    totalDomainsAnalyzed: number;
-    totalIpsMapped: number;
-  };
-  securityPosture: {
-    missingSecurityHeadersPercentage: number;
-    exposedDatabasesPercentage: number;
-    unencryptedServicesPercentage: number;
-    proxyOrCloudHostedPercentage: number;
-  };
-  geoDistribution: Array<{
-    country: string;
-    totalIps: number;
-    proxyCount: number;
-  }>;
-  topExposedPorts: Array<{
-    port: number;
-    service: string;
-    count: number;
-  }>;
-}
-
 export interface ValidateOwnershipParams {
   domain: string;
   tenantId: number;
@@ -401,24 +370,6 @@ export interface RadarEventPayload {
   [key: string]: unknown;
 }
 
-export interface HostDetailTarget extends SecurityHeaders {
-  id: number;
-  host: string;
-  ip: string;
-  title: string;
-  statusCode: number;
-  webserver: string;
-  appStatus: number;
-  priority: number;
-  cdn: number;
-  analysis_phase: AnalysisPhase;
-  analysis_state: AnalysisState;
-  analysis_confidence: AnalysisConfidence;
-  evidence?: AnalysisEvidence;
-  whois_raw: string | null;
-  rootDomain: string;
-}
-
 export interface HostDetailInfans {
   asn: string;
   asnOwner: string;
@@ -432,33 +383,4 @@ export interface HostDetailInfans {
   reverse: string;
   lastUpdated: string;
   scope?: "ip";
-}
-
-export interface HostDetailChange {
-  changeType: number;
-  fieldChanged: string | null;
-  oldValue: string | null;
-  newValue: string | null;
-  createdAt: string;
-}
-
-export interface SharedInfraRelation {
-  host: string;
-  relation: "same_ip";
-  dataSource: "ip_proximity";
-}
-
-/**
- * Contrato centralizado para el detalle completo de un host.
- */
-export interface HostDetailResponse {
-  target: HostDetailTarget;
-  ports: OpenPort[];
-  httpStack: Technology[]; // Reutilizado de tu base central
-  infra: HostDetailInfans | null;
-  whois: WhoisIntel | null;
-  whois_raw: string | null;
-  recentChanges: HostDetailChange[];
-  sharedInfra: SharedInfraRelation[];
-  proximityNotice: string;
 }

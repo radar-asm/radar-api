@@ -4,13 +4,23 @@ import { isServerInfoTrustful } from "../src/scanner/domain/heuristics/isServerI
 import type { AnalyzedTarget, EventSubdomainAnalisys, RadarWebhookRequest } from "../src/types";
 import { webhooknormalizer } from "./webhooknormalizer";
 
-export function sendToApiProccessedData(body: RadarWebhookRequest) {
+interface EnrichedResponse extends RadarWebhookRequest {
+  payload: EventSubdomainAnalisys;
+}
+export function sendToApiProccessedData(body: RadarWebhookRequest): {
+  enrichedResponse: EnrichedResponse;
+  priorityCalculated: number;
+  statusCalculated: 0 | 1;
+  isTrustful: boolean;
+  payload: EventSubdomainAnalisys;
+  scoringTarget: AnalyzedTarget;
+} {
   const payload = body.payload as EventSubdomainAnalisys;
   console.warn("[PAYLOAD Id:]", payload.id);
 
-  const scoringTarget: AnalyzedTarget = webhooknormalizer(payload)
+  const scoringTarget: AnalyzedTarget = webhooknormalizer(payload);
   const priorityCalculated = calculatePriority(scoringTarget);
-  const statusCalculated = calculateStatus(scoringTarget);
+  const statusCalculated: 0 | 1 = calculateStatus(scoringTarget);
 
   const { serverInfo, techSummary } = getServerInfo(
     scoringTarget,
@@ -31,5 +41,12 @@ export function sendToApiProccessedData(body: RadarWebhookRequest) {
       analysis: { serverInfo, techSummary, isServerTrustful: isTrustful },
     },
   };
-  return { enrichedResponse, priorityCalculated, statusCalculated, isTrustful, payload, scoringTarget }
+  return {
+    enrichedResponse,
+    priorityCalculated,
+    statusCalculated,
+    isTrustful,
+    payload,
+    scoringTarget,
+  };
 }

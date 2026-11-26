@@ -1,5 +1,5 @@
-import { describe, test, expect } from "bun:test";
-import {extractRootDomain} from "../../helpers/extractDomain"
+import { describe, expect, test } from "bun:test";
+import { extractRootDomain } from "../../helpers/extractDomain";
 
 describe("extractRootDomain() Security & Edge Cases Audit", () => {
   describe("Casos de Éxito: Emails Corporativos y Subdominios Complejos", () => {
@@ -26,8 +26,8 @@ describe("extractRootDomain() Security & Edge Cases Audit", () => {
   describe("Casos de Fallo Intentando Romper el Helper (Must Throw 'Bad Email format')", () => {
     test("Debe lanzar error con cadenas vacías, nulas o tipos inválidos", () => {
       expect(() => extractRootDomain("")).toThrow("Bad Email format");
-      expect(() => extractRootDomain(null as any)).toThrow("Bad Email format");
-      expect(() => extractRootDomain(undefined as any)).toThrow("Bad Email format");
+      expect(() => extractRootDomain(null)).toThrow("Bad Email format");
+      expect(() => extractRootDomain(undefined)).toThrow("Bad Email format");
     });
 
     test("Debe rebotar emails sin '@' o con múltiples '@'", () => {

@@ -30,7 +30,7 @@ export interface ScoreExposureData {
 export function scoreExposure(item: AnalyzedTarget): ScoreExposureData {
   let score = 0;
 
-  const ports = [...new Set(item.open_ports?.map((p) => p.port) ?? [])];
+  const ports = [...new Set(item.open_ports?.map((p): number => p.port) ?? [])];
 
   const categories: ScoreExposureData["categories"] = {
     data: [],

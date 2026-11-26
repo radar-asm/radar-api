@@ -1,12 +1,12 @@
-import type { PostgresDatabase } from "../../infra/postgres";
-import { type PostgresUserRepository } from "./repository";
-import { type PostgresOrganizationRepository } from "../organizations/repository";
-import type { GrantedRole, TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
-import { type PostgresTenantRepository } from "../tenants/repository";
 import { SignJWT } from "jose";
-import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import type { EmailService } from "../../helpers/emailService";
 import { Errors } from "../../helpers/errorHelper";
+import type { PostgresDatabase } from "../../infra/postgres";
+import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
+import { type PostgresOrganizationRepository } from "../organizations/repository";
+import { type PostgresTenantRepository } from "../tenants/repository";
+import type { GrantedRole, TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
+import { type PostgresUserRepository } from "./repository";
 
 export class UserService {
   constructor(
@@ -88,10 +88,6 @@ export class UserService {
     return user;
   }
 
-  async activateUser(userId: number): Promise<void> {
-    await this.userRepo.activateUser(userId);
-  }
-
   async getTenantOrganizations(
     tenantId: number,
     userId: number,
@@ -131,6 +127,7 @@ export class UserService {
     const jwt = await new SignJWT({
       userId: user.id,
       tenantId: user.tenant_id,
+      email: user.email,
       role: user.role,
       tenant_type: tenant?.tenant_type,
       planTier: tenant?.plan_tier || "premium",
@@ -143,29 +140,36 @@ export class UserService {
       .sign(JWT_SECRET);
     return { user, tenant, jwt };
   }
-  async verifyEmail(purpose: string, tenantId: number, email: string): Promise<string> {
-    if (purpose !== "email_verification") {
-      throw Errors.BadRequest("The provided token is not valid for email verification.");
-    }
-    if (typeof tenantId !== "number" || tenantId <= 0 || typeof email !== "string") {
-      throw Errors.BadRequest("Token payload structure is invalid.");
-    }
+  // necesito encontrar un buen enviador de emails para integrar correctamente esto
+  // y necesito rehacer el activateUser metodo en el repositorio
 
-    const user = await this.findUserByEmail(email);
-    console.log("[USER FOUND BY EMAIL:]", { user });
+  // async activateUser(userId: number): Promise<void> {
+  //   await this.userRepo.activateUser(userId);
+  // }
 
-    if (!user || user.tenant_id !== tenantId) {
-      console.log("[USER NOT FOUND ERROR:]", user?.id, tenantId);
-      throw Errors.BadRequest("User associated with this token was not found.");
-    }
+  // async verifyEmail(purpose: string, tenantId: number, email: string): Promise<string> {
+  //   if (purpose !== "email_verification") {
+  //     throw Errors.BadRequest("The provided token is not valid for email verification.");
+  //   }
+  //   if (typeof tenantId !== "number" || tenantId <= 0 || typeof email !== "string") {
+  //     throw Errors.BadRequest("Token payload structure is invalid.");
+  //   }
 
-    if (user.status === "active") {
-      return "already_verified";
-    }
+  //   const user = await this.findUserByEmail(email);
+  //   console.log("[USER FOUND BY EMAIL:]", { user });
 
-    await this.activateUser(user.id);
-    console.log("[VALIDATING USER: Activated]");
+  //   if (!user || user.tenant_id !== tenantId) {
+  //     console.log("[USER NOT FOUND ERROR:]", user?.id, tenantId);
+  //     throw Errors.BadRequest("User associated with this token was not found.");
+  //   }
 
-    return "verified";
-  }
+  //   if (user.status === "active") {
+  //     return "already_verified";
+  //   }
+
+  //   await this.activateUser(user.id);
+  //   console.log("[VALIDATING USER: Activated]");
+
+  //   return "verified";
+  // }
 }

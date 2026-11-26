@@ -687,9 +687,10 @@ export class PostgresScanRepository {
     userId: number,
   ): Promise<{
     scanId: number;
+    organizationId: number | null;
     status: "running" | "completed" | "failed";
     targetRoot: string;
-    createdAt: Date;
+    createdAt: Date | string;
     failureReason: string | null;
   } | null> {
     const scan = await this.db

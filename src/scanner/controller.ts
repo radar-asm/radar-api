@@ -197,10 +197,7 @@ export class ScanController {
     }
 
     try {
-      const data = await this.scanService.getCurrentActiveScan(
-        context.tenantId,
-        context.userId,
-      );
+      const data = await this.scanService.getCurrentActiveScan(context.tenantId, context.userId);
       return Response.json({ success: true, data });
     } catch (error) {
       return this.handleControllerError("getCurrentActiveScan", error);

@@ -166,7 +166,10 @@ export class ScanService {
     private apiEvents: EventEmitter,
   ) {}
 
-  async getCurrentActiveScan(tenantId: number, userId: number) {
+  async getCurrentActiveScan(
+    tenantId: number,
+    userId: number,
+  ): Promise<{ id: number | bigint; created_at: string } | null> {
     const activeScan = await this.scanRepository.getCurrentActiveScanForUser(tenantId, userId);
     if (!activeScan) return null;
 
@@ -178,13 +181,21 @@ export class ScanService {
       EMPTY_SCAN_HOST_FILTERS,
     );
 
+    const createdAt =
+      activeScan.created_at instanceof Date
+        ? activeScan.created_at
+        : new Date(String(activeScan.created_at));
+
+    if (Number.isNaN(createdAt.getTime())) {
+      throw new Error(`Invalid created_at value on active scan ${activeScan.id}`);
+    }
+
     return {
       ...activeScan,
-      created_at: activeScan.created_at.toISOString(),
+      created_at: createdAt.toISOString(),
       ...report,
     };
   }
-
   async getAccessibleScanTenantId(
     scanId: number,
     actorTenantId: number,

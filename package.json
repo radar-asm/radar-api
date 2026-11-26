@@ -33,7 +33,7 @@
     "format:check": "prettier --check \"**/*.{ts,json,md}\"",
     "test": "bun test",
     "verify": "bun run typecheck && bun run lint && bun run format:check && bun run duplication && bun run deadcode && bun test",
-    "prepare": "husky"
+    "prepare": "if [ \"$NODE_ENV\" != \"production\" ] && [ -d .git ]; then husky; fi"
   },
   "peerDependencies": {
     "typescript": "^5"

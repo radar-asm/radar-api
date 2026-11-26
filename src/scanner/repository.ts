@@ -702,7 +702,7 @@ export class PostgresScanRepository {
              status = 'running'
              OR (
                status IN ('completed', 'failed')
-               AND created_at >= CURRENT_TIMESTAMP - INTERVAL '5 minutes'
+               AND terminal_event_emitted_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
              )
            )
          ORDER BY created_at DESC, id DESC
@@ -867,6 +867,7 @@ export class PostgresScanRepository {
       .prepare(
         `UPDATE scans
          SET status = 'failed', failure_reason = $2,
+             terminal_event_emitted_at = CURRENT_TIMESTAMP,
              finalization_claimed_at = NULL, finalization_retry_at = NULL
          WHERE id = $1 AND status = 'running'`,
       )
@@ -887,6 +888,10 @@ export class PostgresScanRepository {
                ELSE status
              END,
              failure_reason = $3,
+             terminal_event_emitted_at = CASE
+               WHEN status = 'running' AND finalization_attempts >= $2 THEN CURRENT_TIMESTAMP
+               ELSE terminal_event_emitted_at
+             END,
              finalization_claimed_at = NULL,
              finalization_retry_at = CASE
                WHEN status = 'running' AND finalization_attempts >= $2 THEN NULL

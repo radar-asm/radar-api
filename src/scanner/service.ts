@@ -371,7 +371,10 @@ export class ScanService {
           scanId: latestScan.scanId,
           status: "running",
           targetRoot: latestScan.targetRoot,
-          createdAt: latestScan.createdAt.toISOString(),
+          createdAt:
+            latestScan.createdAt instanceof Date
+              ? latestScan.createdAt.toISOString()
+              : String(latestScan.createdAt),
         },
         tenantId,
         userId,
@@ -415,7 +418,10 @@ export class ScanService {
 
     return {
       ...activeScan,
-      created_at: activeScan.created_at.toISOString(),
+      created_at:
+        activeScan.created_at instanceof Date
+          ? activeScan.created_at.toISOString()
+          : String(activeScan.created_at),
       ...report,
     };
   }

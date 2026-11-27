@@ -1,4 +1,4 @@
-import type { AnalysisConfidence, GrantedRole } from "../types";
+import type { AnalysisConfidence } from "../types";
 
 export type CveSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
 
@@ -71,9 +71,3 @@ export type CveInventoryQuery = {
   technology: string | null;
 };
 
-export type CveInventoryAccess = {
-  organizationId: number;
-  tenantId: number;
-  userId: number;
-  role: GrantedRole;
-};

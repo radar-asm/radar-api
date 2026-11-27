@@ -2,6 +2,7 @@ import { isValidUrl } from "../../helpers/isValidUrl";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { AuthContext, GrantedRole, OrganizationRow, OrgAuthContext } from "../types";
 import { z } from "zod";
+import { CveInventoryResponseSchema, type CveInventoryQuery, type CveSeverity } from "./cveInventory.types";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
 import { AppError, createErrorResponse, ERROR, Errors } from "../../helpers/errorHelper";
@@ -11,6 +12,60 @@ export class OrganizationController {
     private service: OrganizationService,
     private userService: UserService,
   ) {}
+
+  async getCveInventory(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    if (!context) return createErrorResponse(Errors.Unauthenticated());
+
+    const url = new URL(req.url);
+    const querySchema = z.object({
+      page: z.coerce.number().int().positive().default(1),
+      pageSize: z.coerce.number().int().positive().max(100).default(20),
+      search: z.string().trim().max(120).optional(),
+      severity: z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]).optional(),
+      technology: z.string().trim().max(120).optional(),
+    }).strict();
+
+    const parsedQuery = querySchema.safeParse({
+      page: url.searchParams.get("page") ?? undefined,
+      pageSize: url.searchParams.get("pageSize") ?? undefined,
+      search: url.searchParams.get("search") ?? undefined,
+      severity: url.searchParams.get("severity") ?? undefined,
+      technology: url.searchParams.get("technology") ?? undefined,
+    });
+
+    if (!parsedQuery.success) {
+      return Response.json(
+        { success: false, error: "Invalid inventory query", details: parsedQuery.error.flatten() },
+        { status: 400 },
+      );
+    }
+
+    const inventoryQuery: CveInventoryQuery = {
+      organizationId: context.orgId,
+      tenantId: context.tenantId,
+      page: parsedQuery.data.page,
+      pageSize: parsedQuery.data.pageSize,
+      search: parsedQuery.data.search || null,
+      severity: (parsedQuery.data.severity as CveSeverity | undefined) ?? null,
+      technology: parsedQuery.data.technology || null,
+    };
+
+    try {
+      const inventory = await this.service.getCveInventory(inventoryQuery);
+      const validatedInventory = CveInventoryResponseSchema.safeParse(inventory);
+      if (!validatedInventory.success) {
+        console.error(
+          "[OrganizationController.getCveInventory] Invalid service response:",
+          validatedInventory.error.issues,
+        );
+        return createErrorResponse(Errors.InternalError());
+      }
+      return Response.json(validatedInventory.data, { status: 200 });
+    } catch (error: unknown) {
+      console.error("[OrganizationController.getCveInventory] Error:", error);
+      return createErrorResponse(Errors.InternalError());
+    }
+  }
 
   async findOrg(req: Request): Promise<Response> {
     try {

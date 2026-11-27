@@ -498,7 +498,10 @@ export function shouldQueryCves(webserverBanner: string | null): boolean {
 // Función auxiliar para reintentar con delay
 async function fetchWithRetry(url: string, retries = 3, delay = 6000): Promise<Response> {
   for (let i = 0; i < retries; i++) {
-    const res = await fetch(url, { cache: "no-cache" });
+    const res = await fetch(url, {
+      cache: "no-cache",
+      signal: AbortSignal.timeout(15_000),
+    });
 
     // Si nos tira 429 (Too Many Requests) o un error de servidor (5xx)
     if (res.status === 429 || res.status >= 500) {

@@ -37,7 +37,13 @@ import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilt
 import { buildScanSummary } from "./domain/scanSummary";
 import type { HttpAttemptsService } from "./domain/services/httpAttemptsService";
 import type { ScanReportPdfService } from "./domain/services/scanReportPdfService";
-import type { FinalizationTarget, PostgresScanRepository, ScanReportData } from "./repository";
+import { classifyScanWebhookEvent } from "./domain/webhookLifecycle";
+import type {
+  FinalizationTarget,
+  PostgresScanRepository,
+  ScanFinalizationJob,
+  ScanReportData,
+} from "./repository";
 
 const VALID_SEVERITIES = new Set(["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]);
 
@@ -159,6 +165,10 @@ function parseEvidence(raw: string | null | undefined): AnalysisEvidence {
   }
 }
 export class ScanService {
+  private recoveryTimer: NodeJS.Timeout | null = null;
+  private recoveryCycleRunning = false;
+  private recoveryStartupGraceUntil = 0;
+
   constructor(
     private scanRepository: PostgresScanRepository,
     private httpAttemptsService: HttpAttemptsService,
@@ -168,12 +178,240 @@ export class ScanService {
     private apiEvents: EventEmitter,
   ) {}
 
+  startScanRecovery(): void {
+    if (this.recoveryTimer) return;
+
+    const intervalMs = this.readPositiveIntegerEnv("SCAN_RECOVERY_INTERVAL_MS", 15_000);
+    const startupGraceMs = this.readPositiveIntegerEnv("SCAN_RECOVERY_STARTUP_GRACE_MS", 60_000);
+    this.recoveryStartupGraceUntil = Date.now() + startupGraceMs;
+    console.info(
+      `[SCAN RECOVERY] Activado. Intervalo: ${intervalMs}ms; gracia inicial: ${startupGraceMs}ms; timeout sin actividad: ${this.readPositiveIntegerEnv("SCAN_STALE_TIMEOUT_MINUTES", 45)} minutos.`,
+    );
+
+    void this.runScanRecoveryCycle();
+    this.recoveryTimer = setInterval((): void => {
+      void this.runScanRecoveryCycle();
+    }, intervalMs);
+    this.recoveryTimer.unref?.();
+  }
+
+  stopScanRecovery(): void {
+    if (this.recoveryTimer) {
+      clearInterval(this.recoveryTimer);
+      this.recoveryTimer = null;
+    }
+  }
+
+  private readPositiveIntegerEnv(name: string, fallback: number): number {
+    const value = Number(process.env[name]);
+    return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+  }
+
+  private async runScanRecoveryCycle(): Promise<void> {
+    if (this.recoveryCycleRunning) return;
+    this.recoveryCycleRunning = true;
+
+    try {
+      // Give surviving ECS workers time to reconnect and refresh their heartbeat
+      // after an API process restart before declaring their scans abandoned.
+      if (Date.now() >= this.recoveryStartupGraceUntil) {
+        const staleAfterMinutes = this.readPositiveIntegerEnv("SCAN_STALE_TIMEOUT_MINUTES", 45);
+        const staleScans = await this.scanRepository.findStaleRunningScans(staleAfterMinutes);
+        for (const staleScan of staleScans) {
+          const marked = await this.scanRepository.markScanFailed(
+            staleScan.scanId,
+            `worker_heartbeat_timeout_${staleAfterMinutes}m`,
+          );
+          if (marked) {
+            console.error(
+              `[SCAN RECOVERY] Scan ${staleScan.scanId} marcado failed: sin actividad del worker durante ${staleAfterMinutes} minutos.`,
+            );
+            this.emitScanFailed(
+              staleScan.scanId,
+              staleScan.tenantId,
+              staleScan.userId,
+              `worker_heartbeat_timeout_${staleAfterMinutes}m`,
+            );
+          }
+        }
+      }
+
+      // Claim atomically so multiple API instances cannot finalize the same scan.
+      const jobs: ScanFinalizationJob[] = [];
+      for (let index = 0; index < 2; index += 1) {
+        const job = await this.scanRepository.claimNextScanFinalization();
+        if (!job) break;
+        jobs.push(job);
+      }
+      await Promise.all(jobs.map((job): Promise<void> => this.processScanFinalization(job)));
+    } catch (error) {
+      console.error("[SCAN RECOVERY] Error ejecutando el ciclo de recuperación:", error);
+    } finally {
+      this.recoveryCycleRunning = false;
+    }
+  }
+
+  private emitScanFailed(
+    scanId: number,
+    tenantId: number,
+    userId: number | null,
+    reason: string,
+  ): void {
+    this.apiEvents.emit("radar_event", {
+      event: "scan:failed",
+      status: "failed",
+      payload: { scanId, status: "failed", reason },
+      tenantId,
+      ...(userId === null ? {} : { userId }),
+    });
+  }
+
+  private async processScanFinalization(job: ScanFinalizationJob): Promise<void> {
+    let leaseRenewalInProgress = false;
+    const leaseTimer = setInterval((): void => {
+      if (leaseRenewalInProgress) return;
+      leaseRenewalInProgress = true;
+      void this.scanRepository
+        .renewScanFinalizationLease(job.scanId)
+        .catch((error: unknown): void => {
+          console.error(
+            `[SCAN RECOVERY] No se pudo renovar el lease del scan ${job.scanId}:`,
+            error,
+          );
+        })
+        .finally((): void => {
+          leaseRenewalInProgress = false;
+        });
+    }, 30_000);
+    leaseTimer.unref?.();
+
+    try {
+      const currentStatus = await this.scanRepository.getScanStatus(job.scanId);
+      if (currentStatus === "running") {
+        console.info(`[SCAN RECOVERY] Procesando finalización durable del scan ${job.scanId}.`);
+        await this.enrichScanIPsInBulk(job.scanId);
+        await this.finalizeScan(job.scanId);
+      } else if (currentStatus !== "completed") {
+        return;
+      }
+
+      const deltaAttempted = await this.scanRepository.hasScanDeltaBeenAttempted(job.scanId);
+      if (!deltaAttempted) {
+        try {
+          await this.deltaService.computeDelta(job.scanId);
+        } catch (deltaError) {
+          console.error(
+            `[DELTA] Fallo al calcular el delta del scan ${job.scanId}; el scan permanece completed:`,
+            deltaError,
+          );
+        }
+        await this.scanRepository.markScanDeltaAttempted(job.scanId);
+      }
+
+      const summary = await this.getScanSummary(job.scanId);
+      if (!summary) {
+        throw new Error(`Scan ${job.scanId} completed without a readable summary`);
+      }
+
+      const storedPayload = job.payload ?? {};
+      const storedEventPayload = isRecord(storedPayload.payload) ? storedPayload.payload : {};
+      this.apiEvents.emit("radar_event", {
+        ...storedPayload,
+        event: "scan:finished",
+        status: "completed",
+        analysisState: "complete",
+        payload: {
+          ...storedEventPayload,
+          scanId: job.scanId,
+          status: "completed",
+        },
+        summary,
+        tenantId: job.tenantId,
+        ...(job.userId === null ? {} : { userId: job.userId }),
+      });
+
+      await this.scanRepository.markTerminalEventEmitted(job.scanId);
+      console.info(`[SCAN COMPLETED] Scan ${job.scanId} finalizado y notificado.`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error(
+        `[SCAN RECOVERY] Falló el intento ${job.attempts} de finalizar scan ${job.scanId}:`,
+        error,
+      );
+      const outcome = await this.scanRepository.markScanFinalizationAttemptFailed(
+        job.scanId,
+        this.readPositiveIntegerEnv("SCAN_FINALIZATION_MAX_ATTEMPTS", 3),
+        reason,
+      );
+      if (outcome === "failed") {
+        this.emitScanFailed(job.scanId, job.tenantId, job.userId, "finalization_failed");
+      }
+    } finally {
+      clearInterval(leaseTimer);
+    }
+  }
+
   private async getScanSummary(scanId: number): Promise<ScanSummary | null> {
     const scanStatus = await this.scanRepository.getScanStatus(scanId);
     if (scanStatus !== "completed") return null;
 
     const targets = await this.scanRepository.getScanSummaryTargets(scanId);
     return buildScanSummary(targets);
+  }
+
+  async replayLatestScanState(tenantId: number, userId: number): Promise<void> {
+    const latestScan = await this.scanRepository.getLatestStreamableScanForUser(tenantId, userId);
+    if (!latestScan) return;
+
+    if (latestScan.status === "running") {
+      this.apiEvents.emit("radar_event", {
+        event: "scan:started",
+        status: "processing",
+        payload: {
+          scanId: latestScan.scanId,
+          organizationId: latestScan.organizationId,
+          targetRoot: latestScan.targetRoot,
+          status: "running",
+          createdAt:
+            latestScan.createdAt instanceof Date
+              ? latestScan.createdAt.toISOString()
+              : String(latestScan.createdAt),
+        },
+        tenantId,
+        userId,
+      });
+      return;
+    }
+
+    if (latestScan.status === "completed") {
+      const summary = await this.getScanSummary(latestScan.scanId);
+      this.apiEvents.emit("radar_event", {
+        event: "scan:finished",
+        status: "completed",
+        analysisState: "complete",
+        payload: {
+          scanId: latestScan.scanId,
+          organizationId: latestScan.organizationId,
+          targetRoot: latestScan.targetRoot,
+          status: "completed",
+          createdAt:
+            latestScan.createdAt instanceof Date
+              ? latestScan.createdAt.toISOString()
+              : String(latestScan.createdAt),
+        },
+        summary,
+        tenantId,
+        userId,
+      });
+      return;
+    }
+
+    this.emitScanFailed(
+      latestScan.scanId,
+      tenantId,
+      userId,
+      latestScan.failureReason ?? "scan_failed",
+    );
   }
 
   async getCurrentActiveScan(
@@ -202,7 +440,10 @@ export class ScanService {
 
     return {
       ...activeScan,
-      created_at: createdAt.toISOString(),
+      created_at:
+        activeScan.created_at instanceof Date
+          ? activeScan.created_at.toISOString()
+          : String(activeScan.created_at),
       ...report,
     };
   }
@@ -430,6 +671,7 @@ export class ScanService {
     const api = `http://ip-api.com/json/${ip}?fields=status,message,regionName,org,as,asname,reverse,proxy,hosting,country,query}`;
     const response = await fetch(api, {
       method: "GET",
+      signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
       throw new Error(`[Error en la API]: ${response.statusText}`);
@@ -940,6 +1182,9 @@ export class ScanService {
     body: RadarWebhookRequest;
     scanId: number | bigint;
   }): Promise<"completed" | "stale" | "processed"> {
+    if (!scanId) {
+      throw Errors.BadRequest();
+    }
     if (isNaN(numericTenantId)) {
       console.log({ numericTenantId });
       throw Errors.UnauthorizedRole();
@@ -947,6 +1192,7 @@ export class ScanService {
     if (isNaN(numericOrgId) || isNaN(numericScanId)) {
       throw Errors.InvalidIdFormat();
     }
+
     const validScanContext = await this.belongsToTenantAndOrganization(
       numericScanId,
       numericTenantId,
@@ -955,59 +1201,64 @@ export class ScanService {
     if (!validScanContext) {
       throw Errors.BadRequest("Bad Request: Scan context mismatch");
     }
-    console.log("conexto validado", validScanContext);
 
-    if (
-      body.event.includes("finished") ||
-      body.event.includes("completed") ||
-      body.status === "completed"
-    ) {
-      console.log("webhook completo o finalizado");
-      if (scanId) {
-        const ownerUserId = await this.getScanOwnerUserId(Number(scanId)).catch(() => null);
-        this.enrichScanIPsInBulk(Number(scanId))
-          .then(async (): Promise<void> => {
-            const summary = await this.finalizeScan(Number(scanId));
+    const eventKind = classifyScanWebhookEvent(body.event);
 
-            // Delta generation is ancillary to scan finalization. A delta failure
-            // must not suppress the terminal event or leave the frontend loading.
-            try {
-              await this.deltaService.computeDelta(Number(scanId));
-            } catch (deltaError) {
-              console.error(`[DELTA] Fallo al calcular el delta del scan ${scanId}:`, deltaError);
-            }
-
-            console.log("[SCAN COMPLETED]");
-            this.apiEvents.emit("radar_event", {
-              ...body,
-              status: "completed",
-              analysisState: "complete",
-              summary,
-              tenantId: numericTenantId,
-              userId: ownerUserId,
-            });
-          })
-          .catch(async (err): Promise<void> => {
-            console.error(`[CRITICAL] Fallo en background del Webhook (ScanId: ${scanId}):`, err);
-            await this.scanRepository.markScanFailed(Number(scanId)).catch((markError) => {
-              console.error(
-                `[CRITICAL] No se pudo marcar como fallido el scan ${scanId}:`,
-                markError,
-              );
-            });
-            this.apiEvents.emit("radar_event", {
-              event: "scan:failed",
-              status: "failed",
-              payload: { scanId: Number(scanId), status: "failed" },
-              tenantId: numericTenantId,
-              userId: ownerUserId,
-            });
-          });
+    if (eventKind === "completed") {
+      const accepted = await this.scanRepository.requestScanFinalization(
+        numericScanId,
+        body as unknown as Record<string, unknown>,
+      );
+      if (!accepted) {
+        console.warn(`[WEBHOOK] Terminal event ignored for non-running scan ${numericScanId}.`);
+        return "stale";
       }
+
+      console.info(
+        `[WEBHOOK] Finalization request persisted for scan ${numericScanId}; recovery worker will process it.`,
+      );
+      void this.runScanRecoveryCycle();
       return "completed";
     }
 
-    // CASO 2: Evento en progreso (streaming)
+    if (eventKind === "failed") {
+      const rawReason = isRecord(body.payload) ? body.payload.reason : undefined;
+      const reason: string =
+        typeof rawReason === "string" ? rawReason.slice(0, 1000) : "worker_reported_failure";
+      const marked = await this.scanRepository.markScanFailed(numericScanId, reason);
+      if (!marked) return "stale";
+
+      const ownerUserId = await this.getScanOwnerUserId(numericScanId).catch(() => null);
+      this.emitScanFailed(numericScanId, numericTenantId, ownerUserId, reason);
+      console.error(`[WORKER] Scan ${numericScanId} reportó fallo: ${reason}`);
+      return "processed";
+    }
+
+    // Heartbeats and phase notifications update the durable liveness marker.
+    // Only host events are interpreted as target payloads.
+    const isActive = await this.scanRepository.recordScanActivity(numericScanId);
+    if (!isActive) return "stale";
+
+    if (eventKind === "heartbeat") {
+      const ownerUserId = await this.getScanOwnerUserId(numericScanId);
+      this.apiEvents.emit("radar_event", {
+        event: "scan:heartbeat",
+        status: "processing",
+        payload: {
+          scanId: numericScanId,
+          status: "running",
+          timestamp: body.timestamp ?? new Date().toISOString(),
+        },
+        tenantId: numericTenantId,
+        ...(ownerUserId === null ? {} : { userId: ownerUserId }),
+      });
+      return "processed";
+    }
+
+    if (eventKind !== "host") {
+      return "processed";
+    }
+
     const {
       enrichedResponse,
       payload,
@@ -1017,10 +1268,7 @@ export class ScanService {
       scoringTarget,
     } = sendToApiProccessedData(body);
 
-    console.log("Enviado a processar la data");
-
     const ownerUserId = await this.getScanOwnerUserId(Number(payload.scanId));
-    console.log("[WEBHOOK: OwnerUserId]", ownerUserId);
 
     let foundVulnerabilities: VulnerabilityRecord[] = [];
     if (scoringTarget.webserver) {
@@ -1033,9 +1281,6 @@ export class ScanService {
       appStatus: statusCalculated,
       isServerTrustful: !!isTrustful,
     });
-    //  El estado stale (obsoleto / descartado por antigüedad o versión)
-    //  significa que el webhook que llegó con este resultado pertenece a una fase o escaneo más viejo
-    //  que el que la base de datos ya tiene registrado para ese mismo host.
 
     if (!savedResults) {
       return "stale";

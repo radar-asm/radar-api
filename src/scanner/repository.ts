@@ -234,6 +234,21 @@ export type ScanReportData = {
   totalChanges: number;
 };
 
+export type ScanFinalizationJob = {
+  scanId: number;
+  tenantId: number;
+  userId: number | null;
+  attempts: number;
+  status: "running" | "completed";
+  payload: Record<string, unknown> | null;
+};
+
+export type StaleRunningScan = {
+  scanId: number;
+  tenantId: number;
+  userId: number | null;
+};
+
 export class PostgresScanRepository {
   constructor(private db: PostgresDatabase) {}
 
@@ -667,6 +682,45 @@ export class PostgresScanRepository {
     return row?.scanTenantId ?? null;
   }
 
+  async getLatestStreamableScanForUser(
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    scanId: number;
+    organizationId: number | null;
+    status: "running" | "completed" | "failed";
+    targetRoot: string;
+    createdAt: Date | string;
+    failureReason: string | null;
+  } | null> {
+    const scan = await this.db
+      .prepare(
+        `SELECT id AS "scanId", organization_id AS "organizationId", status,
+           target_root AS "targetRoot", created_at AS "createdAt",
+           failure_reason AS "failureReason"
+         FROM scans
+         WHERE tenant_id = $1 AND user_id = $2
+           AND (
+             status = 'running'
+             OR (
+               status IN ('completed', 'failed')
+               AND terminal_event_emitted_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+             )
+           )
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1`,
+      )
+      .get<{
+        scanId: number;
+        organizationId: number | null;
+        status: "running" | "completed" | "failed";
+        targetRoot: string;
+        createdAt: Date | string;
+        failureReason: string | null;
+      }>(tenantId, userId);
+    return scan ?? null;
+  }
+
   async getCurrentActiveScanForUser(
     tenantId: number,
     userId: number,
@@ -702,10 +756,156 @@ export class PostgresScanRepository {
     return activeScan ?? null;
   }
 
-  async markScanFailed(scanId: number): Promise<void> {
-    await this.db
-      .prepare("UPDATE scans SET status = 'failed' WHERE id = $1 AND status = 'running'")
+  async recordScanActivity(scanId: number): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        "UPDATE scans SET last_activity_at = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'running'",
+      )
       .run(scanId);
+    return result.changes > 0;
+  }
+
+  async requestScanFinalization(
+    scanId: number,
+    payload: Record<string, unknown>,
+  ): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE scans
+         SET finalization_requested_at = COALESCE(finalization_requested_at, CURRENT_TIMESTAMP),
+             finalization_payload = COALESCE(finalization_payload, $2::jsonb),
+             last_activity_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND status = 'running'`,
+      )
+      .run(scanId, JSON.stringify(payload));
+    return result.changes > 0;
+  }
+
+  async claimNextScanFinalization(): Promise<ScanFinalizationJob | null> {
+    const job = await this.db
+      .prepare(
+        `WITH candidate AS (
+           SELECT id
+           FROM scans
+           WHERE status IN ('running', 'completed')
+             AND finalization_requested_at IS NOT NULL
+             AND (
+               status = 'running'
+               OR delta_attempted_at IS NULL
+               OR terminal_event_emitted_at IS NULL
+             )
+             AND (
+               finalization_claimed_at IS NULL
+               OR finalization_claimed_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes'
+             )
+             AND (finalization_retry_at IS NULL OR finalization_retry_at <= CURRENT_TIMESTAMP)
+           ORDER BY finalization_requested_at, id
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED
+         )
+         UPDATE scans AS scan
+         SET finalization_claimed_at = CURRENT_TIMESTAMP,
+             finalization_attempts = finalization_attempts + 1,
+             last_activity_at = CURRENT_TIMESTAMP
+         FROM candidate
+         WHERE scan.id = candidate.id
+         RETURNING scan.id AS "scanId", scan.tenant_id AS "tenantId",
+           scan.user_id AS "userId", scan.finalization_attempts AS attempts,
+           scan.status, scan.finalization_payload AS payload`,
+      )
+      .get<ScanFinalizationJob>();
+    return job ?? null;
+  }
+
+  async renewScanFinalizationLease(scanId: number): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE scans SET finalization_claimed_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND status IN ('running', 'completed')
+           AND finalization_requested_at IS NOT NULL`,
+      )
+      .run(scanId);
+  }
+
+  async markScanDeltaAttempted(scanId: number): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE scans SET delta_attempted_at = CURRENT_TIMESTAMP,
+             finalization_claimed_at = NULL, finalization_retry_at = NULL
+         WHERE id = $1 AND status = 'completed'`,
+      )
+      .run(scanId);
+  }
+
+  async markTerminalEventEmitted(scanId: number): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE scans SET terminal_event_emitted_at = CURRENT_TIMESTAMP,
+             finalization_claimed_at = NULL, finalization_retry_at = NULL
+         WHERE id = $1 AND status = 'completed'`,
+      )
+      .run(scanId);
+  }
+
+  async findStaleRunningScans(staleAfterMinutes: number, limit = 100): Promise<StaleRunningScan[]> {
+    return this.db
+      .prepare(
+        `SELECT id AS "scanId", tenant_id AS "tenantId", user_id AS "userId"
+         FROM scans
+         WHERE status = 'running'
+           AND finalization_requested_at IS NULL
+           AND COALESCE(last_activity_at, created_at) <
+             CURRENT_TIMESTAMP - ($1::int * INTERVAL '1 minute')
+         ORDER BY last_activity_at NULLS FIRST, created_at
+         LIMIT $2`,
+      )
+      .all<StaleRunningScan>(staleAfterMinutes, limit);
+  }
+
+  async markScanFailed(scanId: number, reason = "scan_failed"): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE scans
+         SET status = 'failed', failure_reason = $2,
+             terminal_event_emitted_at = CURRENT_TIMESTAMP,
+             finalization_claimed_at = NULL, finalization_retry_at = NULL
+         WHERE id = $1 AND status = 'running'`,
+      )
+      .run(scanId, reason.slice(0, 1000));
+    return result.changes > 0;
+  }
+
+  async markScanFinalizationAttemptFailed(
+    scanId: number,
+    maxAttempts: number,
+    reason: string,
+  ): Promise<"retrying" | "failed"> {
+    const row = await this.db
+      .prepare(
+        `UPDATE scans
+         SET status = CASE
+               WHEN status = 'running' AND finalization_attempts >= $2 THEN 'failed'
+               ELSE status
+             END,
+             failure_reason = $3,
+             terminal_event_emitted_at = CASE
+               WHEN status = 'running' AND finalization_attempts >= $2 THEN CURRENT_TIMESTAMP
+               ELSE terminal_event_emitted_at
+             END,
+             finalization_claimed_at = NULL,
+             finalization_retry_at = CASE
+               WHEN status = 'running' AND finalization_attempts >= $2 THEN NULL
+               ELSE CURRENT_TIMESTAMP + (LEAST(finalization_attempts, 15) * INTERVAL '1 minute')
+             END
+         WHERE id = $1 AND status IN ('running', 'completed')
+         RETURNING status`,
+      )
+      .get<{ status: "running" | "completed" | "failed" }>(
+        scanId,
+        maxAttempts,
+        reason.slice(0, 1000),
+      );
+    return row?.status === "failed" ? "failed" : "retrying";
   }
 
   async getLatestCompletedOrganizationsForUser(
@@ -982,6 +1182,13 @@ export class PostgresScanRepository {
     return rows.map((row): string => row.ip);
   }
 
+  async hasScanDeltaBeenAttempted(scanId: number): Promise<boolean> {
+    const row = await this.db
+      .prepare("SELECT delta_attempted_at FROM scans WHERE id = $1")
+      .get<{ delta_attempted_at: Date | null }>(scanId);
+    return row?.delta_attempted_at != null;
+  }
+
   async getScanStatus(scanId: number): Promise<string | null> {
     const row = await this.db
       .prepare("SELECT status FROM scans WHERE id = $1")
@@ -1083,7 +1290,14 @@ export class PostgresScanRepository {
           }
         }
       }
-      await this.db.prepare("UPDATE scans SET status = 'completed' WHERE id = $1").run(scanId);
+      await this.db
+        .prepare(
+          `UPDATE scans
+           SET status = 'completed', finalization_claimed_at = NULL,
+               finalization_retry_at = NULL
+           WHERE id = $1 AND status = 'running'`,
+        )
+        .run(scanId);
     });
   }
 

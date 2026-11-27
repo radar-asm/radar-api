@@ -39,7 +39,7 @@ export const deltaController = new DeltaController(deltaService);
 
 const httpAttemptsService = new HttpAttemptsService(scanRepository);
 const scanReportPdfService = new ScanReportPdfService();
-const scanService = new ScanService(
+export const scanService = new ScanService(
   scanRepository,
   httpAttemptsService,
   scanReportPdfService,

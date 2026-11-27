@@ -593,7 +593,7 @@ export class PostgresOrganizationRepository {
           SELECT json_agg(json_build_object(
             'targetId', lt.id, 'scanId', lt.scan_id, 'host', lt.host, 'ip', lt.ip,
             'statusCode', lt.status_code, 'webserver', lt.webserver,
-            'analysisConfidence', lt.analysis_confidence,
+            'analysisConfidence', COALESCE(lt.analysis_confidence, 'low'),
             'ports', COALESCE((
               SELECT json_agg(json_build_object('port', p.port, 'service', p.service, 'version', p.version) ORDER BY p.port)
               FROM ports p WHERE p.target_id = lt.id

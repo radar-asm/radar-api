@@ -1,3 +1,4 @@
+import { normalizeDate } from "../../helpers/normalizeDate";
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type { GrantedRole, PlanTier, TenantRow, TenantType } from "../types";
 
@@ -30,17 +31,6 @@ function isTenantType(value: unknown): value is TenantType {
 
 function isPlanTier(value: unknown): value is PlanTier {
   return typeof value === "string" && (PLAN_TIERS as readonly string[]).includes(value);
-}
-
-function normalizeDate(value: unknown): Date | null {
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value;
-  }
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-  }
-  return null;
 }
 
 function parseTenantRow(row: QueryRow): TenantRow {

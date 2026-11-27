@@ -1,4 +1,5 @@
 import type { VulnerabilityRecord } from "../../helpers/cveService";
+import { normalizeDate } from "../../helpers/normalizeDate";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type { CDN_PROVIDERS } from "../const";
@@ -93,13 +94,14 @@ export interface CachedCveEntry {
 }
 
 function parseCachedCveEntry(row: QueryRow): CachedCveEntry {
-  if (typeof row.vulnerabilities !== "string" || !(row.updated_at instanceof Date)) {
+  const updatedAt = normalizeDate(row.updated_at);
+  if (typeof row.vulnerabilities !== "string" || !updatedAt) {
     throw new Error("[REPOSITORY ERROR] Fila inválida en banner_cve_cache");
   }
 
   return {
     vulnerabilities: row.vulnerabilities,
-    updated_at: row.updated_at,
+    updated_at: updatedAt,
   };
 }
 

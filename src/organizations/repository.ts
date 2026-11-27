@@ -497,7 +497,10 @@ export class PostgresOrganizationRepository {
       return "$" + parameters.length;
     };
 
-    if (severity) filters.push("v.severity = " + addParameter(severity));
+    const severityParameter = severity ? addParameter(severity) : null;
+    const severityHavingSql = severityParameter
+      ? " HAVING (ARRAY_AGG(v.severity ORDER BY CASE v.severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END))[1] = " + severityParameter
+      : "";
     if (search) {
       const searchParameter = addParameter("%" + search.toLowerCase() + "%");
       filters.push("(LOWER(v.cve_id) LIKE " + searchParameter + " OR LOWER(COALESCE(v.description, '')) LIKE " + searchParameter + " OR LOWER(lt.host) LIKE " + searchParameter + " OR LOWER(COALESCE(lt.webserver, '')) LIKE " + searchParameter + ")");
@@ -515,9 +518,14 @@ export class PostgresOrganizationRepository {
         WHERE s.organization_id = $1 AND s.tenant_id = $2 AND s.status = 'completed'
         ORDER BY LOWER(BTRIM(t.host)), s.created_at DESC, s.id DESC, t.id DESC
       )
-      SELECT COUNT(DISTINCT v.cve_id)::int AS total
-      FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
-      WHERE TRUE ${filterSql}
+      SELECT COUNT(*)::int AS total
+      FROM (
+        SELECT v.cve_id
+        FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+        WHERE TRUE ${filterSql}
+        GROUP BY v.cve_id
+        ${severityHavingSql}
+      ) filtered_cves
     `).get<{ total: number }>(...parameters);
 
     const totalItems = countRow?.total ?? 0;
@@ -543,6 +551,7 @@ export class PostgresOrganizationRepository {
         FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
         WHERE TRUE ${filterSql}
         GROUP BY v.cve_id
+        ${severityHavingSql}
       )
       SELECT gc.*,
         (

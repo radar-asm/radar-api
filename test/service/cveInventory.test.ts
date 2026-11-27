@@ -59,6 +59,18 @@ describe("Organization CVE inventory", () => {
     }
   });
 
+  test("unauthenticated requests are rejected", async () => {
+    const middleware = requireOrgRole(
+      ["viewer", "internal_owner", "external_auditor"],
+      createMembershipRepository("viewer"),
+    );
+    const request = new Request(`https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`);
+    const result = await middleware(request, undefined);
+
+    expect(result.errorResponse?.status).toBe(401);
+    expect(result.newContext).toBeUndefined();
+  });
+
   test("banned, non-members and members from another tenant are denied", async () => {
     const request = new Request(`https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`);
     const deniedRoles: Array<GrantedRole | null> = ["banned", null];

@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { requireOrgRole } from "../../middlewares/orgrole";
 import { OrganizationController } from "../../src/organizations/controller";
+import {
+  CveInventoryResponseSchema,
+  type CveInventoryResponse,
+} from "../../src/organizations/cveInventory.types";
 import type { OrganizationService } from "../../src/organizations/service";
-import { CveInventoryResponseSchema, type CveInventoryResponse } from "../../src/organizations/cveInventory.types";
 import type { AuthContext, GrantedRole, OrgAuthContext } from "../../src/types";
 import type { UserService } from "../../src/users/service";
 
@@ -21,9 +24,12 @@ function makeAuthContext(): AuthContext {
   };
 }
 
-function createMembershipRepository(role: GrantedRole | null, memberTenantId = tenantId) {
+function createMembershipRepository(
+  role: GrantedRole | null,
+  memberTenantId = tenantId,
+): { getMemberRole } {
   return {
-    getMemberRole: async (
+    getMemberRole: (
       requestedUserId: number,
       requestedOrganizationId: number,
       requestedTenantId: number,
@@ -49,8 +55,13 @@ function createMembershipRepository(role: GrantedRole | null, memberTenantId = t
 describe("Organization CVE inventory", () => {
   test("only organization members with read access can pass authorization", async () => {
     for (const role of ["viewer", "internal_owner", "external_auditor"] as const) {
-      const middleware = requireOrgRole([ "viewer", "internal_owner", "external_auditor" ], createMembershipRepository(role));
-      const request = new Request(`https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`);
+      const middleware = requireOrgRole(
+        ["viewer", "internal_owner", "external_auditor"],
+        createMembershipRepository(role),
+      );
+      const request = new Request(
+        `https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`,
+      );
       const result = await middleware(request, makeAuthContext());
 
       expect(result.errorResponse).toBeUndefined();
@@ -64,7 +75,9 @@ describe("Organization CVE inventory", () => {
       ["viewer", "internal_owner", "external_auditor"],
       createMembershipRepository("viewer"),
     );
-    const request = new Request(`https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`);
+    const request = new Request(
+      `https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`,
+    );
     const result = await middleware(request, undefined);
 
     expect(result.errorResponse?.status).toBe(401);
@@ -72,7 +85,9 @@ describe("Organization CVE inventory", () => {
   });
 
   test("banned, non-members and members from another tenant are denied", async () => {
-    const request = new Request(`https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`);
+    const request = new Request(
+      `https://api.radar.test/api/org/cve-inventory?orgId=${organizationId}`,
+    );
     const deniedRoles: Array<GrantedRole | null> = ["banned", null];
 
     for (const role of deniedRoles) {
@@ -102,9 +117,7 @@ describe("Organization CVE inventory", () => {
       summary: {
         totalUniqueCves: 1,
         bySeverity: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
-        topTechnologies: [
-          { technology: "Apache/2.4.6", cveCount: 1, affectedSubdomainsCount: 1 },
-        ],
+        topTechnologies: [{ technology: "Apache/2.4.6", cveCount: 1, affectedSubdomainsCount: 1 }],
       },
       data: [
         {
@@ -138,7 +151,7 @@ describe("Organization CVE inventory", () => {
     let receivedOrganizationQuery: unknown;
 
     const fakeService = {
-      getCveInventory: async (query: unknown): Promise<CveInventoryResponse> => {
+      getCveInventory: (query: unknown): CveInventoryResponse => {
         receivedOrganizationQuery = query;
         return expectedResponse;
       },
@@ -156,7 +169,7 @@ describe("Organization CVE inventory", () => {
     );
 
     const response = await controller.getCveInventory(request, context);
-    const responseBody = await response.json();
+    const rawBody: unknown = await response.json();
 
     expect(response.status).toBe(200);
     expect(receivedOrganizationQuery).toEqual({
@@ -168,10 +181,11 @@ describe("Organization CVE inventory", () => {
       severity: "CRITICAL",
       technology: null,
     });
-    expect(responseBody).toEqual(expectedResponse);
-    expect(CveInventoryResponseSchema.safeParse(responseBody).success).toBe(true);
-    expect(responseBody.data[0].affectedTargets[0].ports[0].port).toBe(443);
-    expect(responseBody.pagination.totalItems).toBe(1);
+    expect(rawBody).toEqual(expectedResponse);
+
+    const parsed = CveInventoryResponseSchema.parse(rawBody);
+    expect(parsed.data[0]?.affectedTargets[0]?.ports[0]?.port).toBe(443);
+    expect(parsed.pagination.totalItems).toBe(1);
   });
 
   test("rejects invalid pagination and severity filters", async () => {

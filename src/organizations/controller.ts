@@ -2,7 +2,7 @@ import { isValidUrl } from "../../helpers/isValidUrl";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { AuthContext, GrantedRole, OrganizationRow, OrgAuthContext } from "../types";
 import { z } from "zod";
-import { CveInventoryResponseSchema, type CveInventoryQuery, type CveSeverity } from "./cveInventory.types";
+import { CveInventoryResponseSchema, type CveInventoryQuery } from "./cveInventory.types";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
 import { AppError, createErrorResponse, ERROR, Errors } from "../../helpers/errorHelper";
@@ -17,13 +17,15 @@ export class OrganizationController {
     if (!context) return createErrorResponse(Errors.Unauthenticated());
 
     const url = new URL(req.url);
-    const querySchema = z.object({
-      page: z.coerce.number().int().positive().default(1),
-      pageSize: z.coerce.number().int().positive().max(100).default(20),
-      search: z.string().trim().max(120).optional(),
-      severity: z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]).optional(),
-      technology: z.string().trim().max(120).optional(),
-    }).strict();
+    const querySchema = z
+      .object({
+        page: z.coerce.number().int().positive().default(1),
+        pageSize: z.coerce.number().int().positive().max(100).default(20),
+        search: z.string().trim().max(120).optional(),
+        severity: z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]).optional(),
+        technology: z.string().trim().max(120).optional(),
+      })
+      .strict();
 
     const parsedQuery = querySchema.safeParse({
       page: url.searchParams.get("page") ?? undefined,
@@ -46,7 +48,7 @@ export class OrganizationController {
       page: parsedQuery.data.page,
       pageSize: parsedQuery.data.pageSize,
       search: parsedQuery.data.search || null,
-      severity: (parsedQuery.data.severity as CveSeverity | undefined) ?? null,
+      severity: parsedQuery.data.severity ?? null,
       technology: parsedQuery.data.technology || null,
     };
 

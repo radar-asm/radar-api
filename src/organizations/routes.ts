@@ -7,7 +7,11 @@ export function createOrganizationRouter(): Router {
   const router = new Router();
 
   const ownerRoleMiddleware = requireOrgRole(["internal_owner"]);
-  const inventoryReadRoleMiddleware = requireOrgRole(["viewer", "internal_owner", "external_auditor"]);
+  const inventoryReadRoleMiddleware = requireOrgRole([
+    "viewer",
+    "internal_owner",
+    "external_auditor",
+  ]);
   const companyInternalOnly = requireTenantType(["company_internal"]);
   const msspAuditorOnly = requireTenantType(["mssp_auditor"]);
   const rateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });

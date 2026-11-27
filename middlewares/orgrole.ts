@@ -110,7 +110,11 @@ export function requireOrgRole(
     console.log("[CHECKING CONTEXT USER ID AND USER ID:]", context, numericOrgId, rawOrgId);
     // 3. Consultar DB
     const repository = orgRepo ?? (await import("../src/composition/container")).orgRepository;
-    const membership = await repository.getMemberRole(context.userId, numericOrgId, context.tenantId);
+    const membership = await repository.getMemberRole(
+      context.userId,
+      numericOrgId,
+      context.tenantId,
+    );
 
     console.log("[ORG PERMISSION VALIDATION:]", membership, allowedRoles);
 

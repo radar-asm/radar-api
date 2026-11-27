@@ -40,11 +40,15 @@ export const CveInventorySummarySchema = z.object({
     LOW: z.number().int().nonnegative(),
     UNKNOWN: z.number().int().nonnegative(),
   }),
-  topTechnologies: z.array(z.object({
-    technology: z.string().min(1),
-    cveCount: z.number().int().nonnegative(),
-    affectedSubdomainsCount: z.number().int().nonnegative(),
-  })).max(8),
+  topTechnologies: z
+    .array(
+      z.object({
+        technology: z.string().min(1),
+        cveCount: z.number().int().nonnegative(),
+        affectedSubdomainsCount: z.number().int().nonnegative(),
+      }),
+    )
+    .max(8),
 });
 export const CveInventoryPaginationSchema = z.object({
   page: z.number().int().positive(),

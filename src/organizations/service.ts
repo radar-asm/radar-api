@@ -11,10 +11,7 @@ import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
 import type { EmailService } from "../../helpers/emailService";
-import type {
-  CveInventoryQuery,
-  CveInventoryResponse,
-} from "./cveInventory.types";
+import type { CveInventoryQuery, CveInventoryResponse } from "./cveInventory.types";
 
 export class OrganizationService {
   constructor(

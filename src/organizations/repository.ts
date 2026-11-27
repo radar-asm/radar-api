@@ -1,14 +1,5 @@
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type {
-  CveInventoryItem,
-  CveInventoryQuery,
-  CveInventorySummary,
-  InventoryAffectedTarget,
-  InventoryExposedPort,
-  InventorySecurityGap,
-  CveSeverity,
-} from "./cveInventory.types";
-import type {
   GrantedRole,
   InvitationRole,
   InvitationRow,
@@ -18,6 +9,13 @@ import type {
   OrganizationRow,
   UserOrganizationMembership,
 } from "../types";
+import type {
+  CveInventoryItem,
+  CveInventoryQuery,
+  CveInventorySummary,
+  CveSeverity,
+  InventoryAffectedTarget,
+} from "./cveInventory.types";
 
 function parseUserOrganizationByDomain(row: QueryRow): UserOrganizationMembership {
   if (
@@ -410,8 +408,13 @@ export class PostgresOrganizationRepository {
     return result.id;
   }
 
-  async getCveInventorySummary(organizationId: number, tenantId: number): Promise<CveInventorySummary> {
-    const summaryRow = await this.db.prepare(`
+  async getCveInventorySummary(
+    organizationId: number,
+    tenantId: number,
+  ): Promise<CveInventorySummary> {
+    const summaryRow = await this.db
+      .prepare(
+        `
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
         FROM targets t
@@ -438,11 +441,20 @@ export class PostgresOrganizationRepository {
         COUNT(*) FILTER (WHERE severity = 'LOW')::int AS low,
         COUNT(*) FILTER (WHERE severity = 'UNKNOWN')::int AS unknown
       FROM cve_severity
-    `).get<{
-      totalUniqueCves: number; critical: number; high: number; medium: number; low: number; unknown: number;
-    }>(organizationId, tenantId);
+    `,
+      )
+      .get<{
+        totalUniqueCves: number;
+        critical: number;
+        high: number;
+        medium: number;
+        low: number;
+        unknown: number;
+      }>(organizationId, tenantId);
 
-    const technologyRows = await this.db.prepare(`
+    const technologyRows = await this.db
+      .prepare(
+        `
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
         FROM targets t
@@ -471,15 +483,21 @@ export class PostgresOrganizationRepository {
       GROUP BY technology
       ORDER BY "affectedSubdomainsCount" DESC, "cveCount" DESC, technology ASC
       LIMIT 8
-    `).all<{
-      technology: string; cveCount: number; affectedSubdomainsCount: number;
-    }>(organizationId, tenantId);
+    `,
+      )
+      .all<{
+        technology: string;
+        cveCount: number;
+        affectedSubdomainsCount: number;
+      }>(organizationId, tenantId);
 
     return {
       totalUniqueCves: summaryRow?.totalUniqueCves ?? 0,
       bySeverity: {
-        CRITICAL: summaryRow?.critical ?? 0, HIGH: summaryRow?.high ?? 0,
-        MEDIUM: summaryRow?.medium ?? 0, LOW: summaryRow?.low ?? 0,
+        CRITICAL: summaryRow?.critical ?? 0,
+        HIGH: summaryRow?.high ?? 0,
+        MEDIUM: summaryRow?.medium ?? 0,
+        LOW: summaryRow?.low ?? 0,
         UNKNOWN: summaryRow?.unknown ?? 0,
       },
       topTechnologies: technologyRows,
@@ -499,19 +517,38 @@ export class PostgresOrganizationRepository {
 
     const severityParameter = severity ? addParameter(severity) : null;
     const severityHavingSql = severityParameter
-      ? " HAVING (ARRAY_AGG(v.severity ORDER BY CASE v.severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END))[1] = " + severityParameter
+      ? " HAVING (ARRAY_AGG(v.severity ORDER BY CASE v.severity WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END))[1] = " +
+        severityParameter
       : "";
     if (search) {
       const searchParameter = addParameter("%" + search.toLowerCase() + "%");
-      filters.push("(LOWER(v.cve_id) LIKE " + searchParameter + " OR LOWER(COALESCE(v.description, '')) LIKE " + searchParameter + " OR LOWER(lt.host) LIKE " + searchParameter + " OR LOWER(COALESCE(lt.webserver, '')) LIKE " + searchParameter + ")");
+      filters.push(
+        "(LOWER(v.cve_id) LIKE " +
+          searchParameter +
+          " OR LOWER(COALESCE(v.description, '')) LIKE " +
+          searchParameter +
+          " OR LOWER(lt.host) LIKE " +
+          searchParameter +
+          " OR LOWER(COALESCE(lt.webserver, '')) LIKE " +
+          searchParameter +
+          ")",
+      );
     }
     if (technology) {
       const technologyParameter = addParameter("%" + technology.toLowerCase() + "%");
-      filters.push("(LOWER(COALESCE(lt.webserver, '')) LIKE " + technologyParameter + " OR EXISTS (SELECT 1 FROM http_stack filter_stack WHERE filter_stack.target_id = lt.id AND LOWER(CONCAT_WS('/', filter_stack.name, filter_stack.version)) LIKE " + technologyParameter + "))");
+      filters.push(
+        "(LOWER(COALESCE(lt.webserver, '')) LIKE " +
+          technologyParameter +
+          " OR EXISTS (SELECT 1 FROM http_stack filter_stack WHERE filter_stack.target_id = lt.id AND LOWER(CONCAT_WS('/', filter_stack.name, filter_stack.version)) LIKE " +
+          technologyParameter +
+          "))",
+      );
     }
     const filterSql = filters.length > 0 ? " AND " + filters.join(" AND ") : "";
 
-    const countRow = await this.db.prepare(`
+    const countRow = await this.db
+      .prepare(
+        `
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
         FROM targets t INNER JOIN scans s ON s.id = t.scan_id
@@ -526,13 +563,17 @@ export class PostgresOrganizationRepository {
         GROUP BY v.cve_id
         ${severityHavingSql}
       ) filtered_cves
-    `).get<{ total: number }>(...parameters);
+    `,
+      )
+      .get<{ total: number }>(...parameters);
 
     const totalItems = countRow?.total ?? 0;
     const dataParameters = [...parameters, pageSize, (page - 1) * pageSize];
     const limitParameter = "$" + (dataParameters.length - 1);
     const offsetParameter = "$" + dataParameters.length;
-    const rows = await this.db.prepare(`
+    const rows = await this.db
+      .prepare(
+        `
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host)))
           t.id, t.scan_id, t.host, t.ip, t.status_code, t.webserver,
@@ -614,11 +655,20 @@ export class PostgresOrganizationRepository {
         WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END,
         gc.score DESC NULLS LAST, gc.cve_id ASC
       LIMIT ${limitParameter} OFFSET ${offsetParameter}
-    `).all<{
-      cve_id: string; severity: CveSeverity; score: number | null; description: string | null;
-      affectedSubdomainsCount: number; firstSeenAt: string | null; lastSeenAt: string | null;
-      sampleHosts: string[]; detectedTechnologies: string[]; affectedTargets: InventoryAffectedTarget[];
-    }>(...dataParameters);
+    `,
+      )
+      .all<{
+        cve_id: string;
+        severity: CveSeverity;
+        score: number | null;
+        description: string | null;
+        affectedSubdomainsCount: number;
+        firstSeenAt: string | null;
+        lastSeenAt: string | null;
+        sampleHosts: string[];
+        detectedTechnologies: string[];
+        affectedTargets: InventoryAffectedTarget[];
+      }>(...dataParameters);
 
     const items: CveInventoryItem[] = rows.map((row) => ({
       cveId: row.cve_id,
@@ -632,12 +682,11 @@ export class PostgresOrganizationRepository {
       lastSeenAt: row.lastSeenAt,
       affectedTargets: row.affectedTargets.map((target) => ({
         ...target,
-        ports: target.ports as InventoryExposedPort[],
-        securityGaps: target.securityGaps as InventorySecurityGap[],
+        ports: target.ports,
+        securityGaps: target.securityGaps,
       })),
     }));
 
     return { items, totalItems };
   }
-
 }

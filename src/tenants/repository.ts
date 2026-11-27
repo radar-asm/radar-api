@@ -1,37 +1,6 @@
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type { GrantedRole, PlanTier, TenantRow, TenantType } from "../types";
 
-const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
-const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
-function isTenantType(value: unknown): value is TenantType {
-  return typeof value === "string" && (TENANT_TYPES as readonly string[]).includes(value);
-}
-
-function isPlanTier(value: unknown): value is PlanTier {
-  return typeof value === "string" && (PLAN_TIERS as readonly string[]).includes(value);
-}
-
-function parseTenantRow(row: QueryRow): TenantRow {
-  if (
-    typeof row.id !== "number" ||
-    typeof row.name !== "string" ||
-    !isPlanTier(row.plan_tier) ||
-    (row.stripe_customer_id !== null && typeof row.stripe_customer_id !== "string") ||
-    !isTenantType(row.tenant_type) ||
-    !(row.created_at instanceof Date)
-  ) {
-    throw new Error("[REPOSITORY ERROR] Fila inválida en TenantRow");
-  }
-
-  return {
-    id: row.id,
-    name: row.name,
-    plan_tier: row.plan_tier,
-    stripe_customer_id: row.stripe_customer_id,
-    tenant_type: row.tenant_type,
-    created_at: row.created_at,
-  };
-}
 // 1. Interfaz para el resultado crudo de la SQL Query
 interface UserOrganizationRow {
   organization_id: number;
@@ -50,6 +19,51 @@ export interface UserOrganizationDTO {
   verified: number;
   granted_role: GrantedRole;
   last_scan_id: number | null;
+}
+
+const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
+const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
+
+function isTenantType(value: unknown): value is TenantType {
+  return typeof value === "string" && (TENANT_TYPES as readonly string[]).includes(value);
+}
+
+function isPlanTier(value: unknown): value is PlanTier {
+  return typeof value === "string" && (PLAN_TIERS as readonly string[]).includes(value);
+}
+
+function normalizeDate(value: unknown): Date | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  return null;
+}
+
+function parseTenantRow(row: QueryRow): TenantRow {
+  const normalizedCreatedAt = normalizeDate(row.created_at);
+  if (
+    typeof row.id !== "number" ||
+    typeof row.name !== "string" ||
+    !isPlanTier(row.plan_tier) ||
+    (row.stripe_customer_id !== null && typeof row.stripe_customer_id !== "string") ||
+    !isTenantType(row.tenant_type) ||
+    !normalizedCreatedAt
+  ) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en TenantRow");
+  }
+
+  return {
+    id: row.id,
+    name: row.name,
+    plan_tier: row.plan_tier,
+    stripe_customer_id: row.stripe_customer_id,
+    tenant_type: row.tenant_type,
+    created_at: normalizedCreatedAt,
+  };
 }
 
 export class PostgresTenantRepository {

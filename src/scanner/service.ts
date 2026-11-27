@@ -429,6 +429,15 @@ export class ScanService {
       EMPTY_SCAN_HOST_FILTERS,
     );
 
+    const createdAt =
+      activeScan.created_at instanceof Date
+        ? activeScan.created_at
+        : new Date(String(activeScan.created_at));
+
+    if (Number.isNaN(createdAt.getTime())) {
+      throw new Error(`Invalid created_at value on active scan ${activeScan.id}`);
+    }
+
     return {
       ...activeScan,
       created_at:
@@ -438,7 +447,6 @@ export class ScanService {
       ...report,
     };
   }
-
   async getAccessibleScanTenantId(
     scanId: number,
     actorTenantId: number,

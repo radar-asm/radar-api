@@ -132,7 +132,7 @@ export class UserService {
       email: user.email,
       role: user.role,
       tenant_type: tenant?.tenant_type,
-      planTier: tenant?.plan_tier || "premium",
+      planTier: tenant?.plan_tier,
       userStatus: user.status,
       purpose: "session",
     })

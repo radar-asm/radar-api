@@ -1,5 +1,14 @@
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type {
+  CveInventoryItem,
+  CveInventoryQuery,
+  CveInventorySummary,
+  InventoryAffectedTarget,
+  InventoryExposedPort,
+  InventorySecurityGap,
+  CveSeverity,
+} from "./cveInventory.types";
+import type {
   GrantedRole,
   InvitationRole,
   InvitationRow,
@@ -397,4 +406,202 @@ export class PostgresOrganizationRepository {
     const result = (await this.db.prepare(insertSql).get(domain, domain)) as { id: number };
     return result.id;
   }
+
+  async getCveInventorySummary(organizationId: number, tenantId: number): Promise<CveInventorySummary> {
+    const summaryRow = await this.db.prepare(\`
+      WITH latest_targets AS (
+        SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
+        FROM targets t
+        INNER JOIN scans s ON s.id = t.scan_id
+        WHERE s.organization_id = $1 AND s.tenant_id = $2 AND s.status = 'completed'
+        ORDER BY LOWER(BTRIM(t.host)), s.created_at DESC, s.id DESC, t.id DESC
+      ),
+      current_findings AS (
+        SELECT DISTINCT v.cve_id, v.severity, lt.id AS target_id, lt.host, lt.webserver
+        FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+      )
+      SELECT
+        COUNT(DISTINCT cve_id)::int AS "totalUniqueCves",
+        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'CRITICAL')::int AS critical,
+        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'HIGH')::int AS high,
+        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'MEDIUM')::int AS medium,
+        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'LOW')::int AS low,
+        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'UNKNOWN')::int AS unknown
+      FROM current_findings
+    \`).get<{
+      totalUniqueCves: number; critical: number; high: number; medium: number; low: number; unknown: number;
+    }>(organizationId, tenantId);
+
+    const technologyRows = await this.db.prepare(\`
+      WITH latest_targets AS (
+        SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
+        FROM targets t
+        INNER JOIN scans s ON s.id = t.scan_id
+        WHERE s.organization_id = $1 AND s.tenant_id = $2 AND s.status = 'completed'
+        ORDER BY LOWER(BTRIM(t.host)), s.created_at DESC, s.id DESC, t.id DESC
+      ),
+      current_findings AS (
+        SELECT DISTINCT v.cve_id, lt.id AS target_id, lt.host, lt.webserver
+        FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+      ),
+      target_technologies AS (
+        SELECT cf.cve_id, cf.host, technologies.technology
+        FROM current_findings cf
+        CROSS JOIN LATERAL (
+          SELECT NULLIF(BTRIM(cf.webserver), '') AS technology
+          UNION
+          SELECT NULLIF(BTRIM(CONCAT_WS('/', hs.name, hs.version)), '')
+          FROM http_stack hs WHERE hs.target_id = cf.target_id
+        ) technologies
+        WHERE technologies.technology IS NOT NULL
+      )
+      SELECT technology, COUNT(DISTINCT cve_id)::int AS "cveCount",
+        COUNT(DISTINCT host)::int AS "affectedSubdomainsCount"
+      FROM target_technologies
+      GROUP BY technology
+      ORDER BY "affectedSubdomainsCount" DESC, "cveCount" DESC, technology ASC
+      LIMIT 8
+    \`).all<{
+      technology: string; cveCount: number; affectedSubdomainsCount: number;
+    }>(organizationId, tenantId);
+
+    return {
+      totalUniqueCves: summaryRow?.totalUniqueCves ?? 0,
+      bySeverity: {
+        CRITICAL: summaryRow?.critical ?? 0, HIGH: summaryRow?.high ?? 0,
+        MEDIUM: summaryRow?.medium ?? 0, LOW: summaryRow?.low ?? 0,
+        UNKNOWN: summaryRow?.unknown ?? 0,
+      },
+      topTechnologies: technologyRows,
+    };
+  }
+
+  async getCveInventoryItems(
+    query: CveInventoryQuery,
+  ): Promise<{ items: CveInventoryItem[]; totalItems: number }> {
+    const { organizationId, tenantId, page, pageSize, search, severity, technology } = query;
+    const filters: string[] = [];
+    const parameters: unknown[] = [organizationId, tenantId];
+    const addParameter = (value: unknown): string => {
+      parameters.push(value);
+      return "$" + parameters.length;
+    };
+
+    if (severity) filters.push("v.severity = " + addParameter(severity));
+    if (search) {
+      const searchParameter = addParameter("%" + search.toLowerCase() + "%");
+      filters.push("(LOWER(v.cve_id) LIKE " + searchParameter + " OR LOWER(COALESCE(v.description, '')) LIKE " + searchParameter + ")");
+    }
+    if (technology) {
+      const technologyParameter = addParameter("%" + technology.toLowerCase() + "%");
+      filters.push("(LOWER(COALESCE(lt.webserver, '')) LIKE " + technologyParameter + " OR EXISTS (SELECT 1 FROM http_stack filter_stack WHERE filter_stack.target_id = lt.id AND LOWER(CONCAT_WS('/', filter_stack.name, filter_stack.version)) LIKE " + technologyParameter + "))");
+    }
+    const filterSql = filters.length > 0 ? " AND " + filters.join(" AND ") : "";
+
+    const countRow = await this.db.prepare(\`
+      WITH latest_targets AS (
+        SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
+        FROM targets t INNER JOIN scans s ON s.id = t.scan_id
+        WHERE s.organization_id = $1 AND s.tenant_id = $2 AND s.status = 'completed'
+        ORDER BY LOWER(BTRIM(t.host)), s.created_at DESC, s.id DESC, t.id DESC
+      )
+      SELECT COUNT(DISTINCT v.cve_id)::int AS total
+      FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+      WHERE TRUE \${filterSql}
+    \`).get<{ total: number }>(...parameters);
+
+    const totalItems = countRow?.total ?? 0;
+    const dataParameters = [...parameters, pageSize, (page - 1) * pageSize];
+    const limitParameter = "$" + (dataParameters.length - 1);
+    const offsetParameter = "$" + dataParameters.length;
+    const rows = await this.db.prepare(\`
+      WITH latest_targets AS (
+        SELECT DISTINCT ON (LOWER(BTRIM(t.host)))
+          t.id, t.scan_id, t.host, t.ip, t.status_code, t.webserver,
+          t.analysis_confidence, t.hsts, t.csp, t.xfo, t.nosniff, s.created_at AS scan_created_at
+        FROM targets t INNER JOIN scans s ON s.id = t.scan_id
+        WHERE s.organization_id = $1 AND s.tenant_id = $2 AND s.status = 'completed'
+        ORDER BY LOWER(BTRIM(t.host)), s.created_at DESC, s.id DESC, t.id DESC
+      ),
+      grouped_cves AS (
+        SELECT v.cve_id,
+          (ARRAY_AGG(v.severity ORDER BY CASE v.severity
+            WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3
+            WHEN 'LOW' THEN 4 ELSE 5 END))[1] AS severity,
+          MAX(v.score)::float AS score, MAX(v.description) AS description,
+          COUNT(DISTINCT lt.host)::int AS "affectedSubdomainsCount",
+          MIN(v.created_at)::text AS "firstSeenAt", MAX(v.created_at)::text AS "lastSeenAt"
+        FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+        WHERE TRUE \${filterSql}
+        GROUP BY v.cve_id
+      )
+      SELECT gc.*,
+        ARRAY(
+          SELECT DISTINCT lt.host FROM latest_targets lt
+          INNER JOIN vulnerabilities v ON v.target_id = lt.id
+          WHERE v.cve_id = gc.cve_id ORDER BY lt.host LIMIT 3
+        ) AS "sampleHosts",
+        ARRAY(
+          SELECT DISTINCT technology FROM (
+            SELECT NULLIF(BTRIM(lt.webserver), '') AS technology
+            FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+            WHERE v.cve_id = gc.cve_id
+            UNION
+            SELECT NULLIF(BTRIM(CONCAT_WS('/', hs.name, hs.version)), '') AS technology
+            FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+            INNER JOIN http_stack hs ON hs.target_id = lt.id
+            WHERE v.cve_id = gc.cve_id
+          ) technologies WHERE technology IS NOT NULL ORDER BY technology
+        ) AS "detectedTechnologies",
+        (
+          SELECT json_agg(json_build_object(
+            'targetId', lt.id, 'scanId', lt.scan_id, 'host', lt.host, 'ip', lt.ip,
+            'statusCode', lt.status_code, 'webserver', lt.webserver,
+            'analysisConfidence', lt.analysis_confidence,
+            'ports', COALESCE((
+              SELECT json_agg(json_build_object('port', p.port, 'service', p.service, 'version', p.version) ORDER BY p.port)
+              FROM ports p WHERE p.target_id = lt.id
+            ), '[]'::json),
+            'securityGaps', array_remove(ARRAY[
+              CASE WHEN lt.hsts = 0 THEN 'HSTS' END,
+              CASE WHEN lt.csp = 0 THEN 'CSP' END,
+              CASE WHEN lt.xfo = 0 THEN 'XFO' END,
+              CASE WHEN lt.nosniff = 0 THEN 'NOSNIFF' END
+            ], NULL),
+            'detectedAt', lt.scan_created_at::text
+          ) ORDER BY lt.host)
+          FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+          WHERE v.cve_id = gc.cve_id
+        ) AS "affectedTargets"
+      FROM grouped_cves gc
+      ORDER BY CASE gc.severity
+        WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END,
+        gc.score DESC NULLS LAST, gc.cve_id ASC
+      LIMIT \${limitParameter} OFFSET \${offsetParameter}
+    \`).all<{
+      cve_id: string; severity: CveSeverity; score: number | null; description: string | null;
+      affectedSubdomainsCount: number; firstSeenAt: string | null; lastSeenAt: string | null;
+      sampleHosts: string[]; detectedTechnologies: string[]; affectedTargets: InventoryAffectedTarget[];
+    }>(...dataParameters);
+
+    const items: CveInventoryItem[] = rows.map((row) => ({
+      cveId: row.cve_id,
+      severity: row.severity,
+      score: row.score,
+      description: row.description,
+      affectedSubdomainsCount: row.affectedSubdomainsCount,
+      sampleHosts: row.sampleHosts,
+      detectedTechnologies: row.detectedTechnologies,
+      firstSeenAt: row.firstSeenAt,
+      lastSeenAt: row.lastSeenAt,
+      affectedTargets: row.affectedTargets.map((target) => ({
+        ...target,
+        ports: target.ports as InventoryExposedPort[],
+        securityGaps: target.securityGaps as InventorySecurityGap[],
+      })),
+    }));
+
+    return { items, totalItems };
+  }
+
 }

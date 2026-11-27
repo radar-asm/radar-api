@@ -11,6 +11,10 @@ import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
 import type { EmailService } from "../../helpers/emailService";
+import type {
+  CveInventoryQuery,
+  CveInventoryResponse,
+} from "./cveInventory.types";
 
 export class OrganizationService {
   constructor(
@@ -56,6 +60,26 @@ export class OrganizationService {
       return false;
     }
   }
+  async getCveInventory(query: CveInventoryQuery): Promise<CveInventoryResponse> {
+    const [summary, paginatedItems] = await Promise.all([
+      this.repo.getCveInventorySummary(query.organizationId, query.tenantId),
+      this.repo.getCveInventoryItems(query),
+    ]);
+
+    return {
+      success: true,
+      organizationId: query.organizationId,
+      summary,
+      data: paginatedItems.items,
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        totalItems: paginatedItems.totalItems,
+        totalPages: Math.ceil(paginatedItems.totalItems / query.pageSize),
+      },
+    };
+  }
+
   async findOrCreateOrganization(domain: string): Promise<number> {
     const res = await this.repo.findOrCreate(domain);
     return res;

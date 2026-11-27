@@ -293,6 +293,7 @@ export class PostgresOrganizationRepository {
   async getMemberRole(
     userId: number,
     organizationId: number,
+    tenantId: number,
   ): Promise<OrganizationMemberRole | null> {
     const sql = `
       SELECT
@@ -301,11 +302,13 @@ export class PostgresOrganizationRepository {
         to_rel.organization_id AS "organizationId"
       FROM tenant_organizations to_rel
       JOIN organizations o ON o.id = to_rel.organization_id
-      WHERE to_rel.user_id = $1 AND to_rel.organization_id = $2
+      WHERE to_rel.user_id = $1
+        AND to_rel.organization_id = $2
+        AND to_rel.tenant_id = $3
       LIMIT 1;
     `;
 
-    const row = await this.db.prepare(sql).get(userId, organizationId);
+    const row = await this.db.prepare(sql).get(userId, organizationId, tenantId);
     if (!row) return null;
 
     return parseOrganizationMemberRole(row);

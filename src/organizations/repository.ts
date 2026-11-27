@@ -422,15 +422,22 @@ export class PostgresOrganizationRepository {
       current_findings AS (
         SELECT DISTINCT v.cve_id, v.severity, lt.id AS target_id, lt.host, lt.webserver
         FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
+      ),
+      cve_severity AS (
+        SELECT cve_id, (ARRAY_AGG(severity ORDER BY CASE severity
+          WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3
+          WHEN 'LOW' THEN 4 ELSE 5 END))[1] AS severity
+        FROM current_findings
+        GROUP BY cve_id
       )
       SELECT
-        COUNT(DISTINCT cve_id)::int AS "totalUniqueCves",
-        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'CRITICAL')::int AS critical,
-        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'HIGH')::int AS high,
-        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'MEDIUM')::int AS medium,
-        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'LOW')::int AS low,
-        COUNT(DISTINCT cve_id) FILTER (WHERE severity = 'UNKNOWN')::int AS unknown
-      FROM current_findings
+        COUNT(*)::int AS "totalUniqueCves",
+        COUNT(*) FILTER (WHERE severity = 'CRITICAL')::int AS critical,
+        COUNT(*) FILTER (WHERE severity = 'HIGH')::int AS high,
+        COUNT(*) FILTER (WHERE severity = 'MEDIUM')::int AS medium,
+        COUNT(*) FILTER (WHERE severity = 'LOW')::int AS low,
+        COUNT(*) FILTER (WHERE severity = 'UNKNOWN')::int AS unknown
+      FROM cve_severity
     \`).get<{
       totalUniqueCves: number; critical: number; high: number; medium: number; low: number; unknown: number;
     }>(organizationId, tenantId);
@@ -493,7 +500,7 @@ export class PostgresOrganizationRepository {
     if (severity) filters.push("v.severity = " + addParameter(severity));
     if (search) {
       const searchParameter = addParameter("%" + search.toLowerCase() + "%");
-      filters.push("(LOWER(v.cve_id) LIKE " + searchParameter + " OR LOWER(COALESCE(v.description, '')) LIKE " + searchParameter + ")");
+      filters.push("(LOWER(v.cve_id) LIKE " + searchParameter + " OR LOWER(COALESCE(v.description, '')) LIKE " + searchParameter + " OR LOWER(lt.host) LIKE " + searchParameter + " OR LOWER(COALESCE(lt.webserver, '')) LIKE " + searchParameter + ")");
     }
     if (technology) {
       const technologyParameter = addParameter("%" + technology.toLowerCase() + "%");
@@ -532,13 +539,30 @@ export class PostgresOrganizationRepository {
             WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3
             WHEN 'LOW' THEN 4 ELSE 5 END))[1] AS severity,
           MAX(v.score)::float AS score, MAX(v.description) AS description,
-          COUNT(DISTINCT lt.host)::int AS "affectedSubdomainsCount",
-          MIN(v.created_at)::text AS "firstSeenAt", MAX(v.created_at)::text AS "lastSeenAt"
+          COUNT(DISTINCT lt.host)::int AS "affectedSubdomainsCount"
         FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
         WHERE TRUE \${filterSql}
         GROUP BY v.cve_id
       )
       SELECT gc.*,
+        (
+          SELECT MIN(v_history.created_at)::text
+          FROM vulnerabilities v_history
+          INNER JOIN targets t_history ON t_history.id = v_history.target_id
+          INNER JOIN scans s_history ON s_history.id = t_history.scan_id
+          WHERE v_history.cve_id = gc.cve_id
+            AND s_history.organization_id = $1
+            AND s_history.tenant_id = $2
+        ) AS "firstSeenAt",
+        (
+          SELECT MAX(v_history.created_at)::text
+          FROM vulnerabilities v_history
+          INNER JOIN targets t_history ON t_history.id = v_history.target_id
+          INNER JOIN scans s_history ON s_history.id = t_history.scan_id
+          WHERE v_history.cve_id = gc.cve_id
+            AND s_history.organization_id = $1
+            AND s_history.tenant_id = $2
+        ) AS "lastSeenAt",
         ARRAY(
           SELECT DISTINCT lt.host FROM latest_targets lt
           INNER JOIN vulnerabilities v ON v.target_id = lt.id

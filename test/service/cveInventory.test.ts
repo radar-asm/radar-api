@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { requireOrgRole } from "../../middlewares/orgrole";
 import { OrganizationController } from "../../src/organizations/controller";
 import type { OrganizationService } from "../../src/organizations/service";
-import type { CveInventoryResponse } from "../../src/organizations/cveInventory.types";
+import { CveInventoryResponseSchema, type CveInventoryResponse } from "../../src/organizations/cveInventory.types";
 import type { AuthContext, GrantedRole, OrgAuthContext } from "../../src/types";
 import type { UserService } from "../../src/users/service";
 
@@ -169,6 +169,7 @@ describe("Organization CVE inventory", () => {
       technology: null,
     });
     expect(responseBody).toEqual(expectedResponse);
+    expect(CveInventoryResponseSchema.safeParse(responseBody).success).toBe(true);
     expect(responseBody.data[0].affectedTargets[0].ports[0].port).toBe(443);
     expect(responseBody.pagination.totalItems).toBe(1);
   });

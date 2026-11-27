@@ -411,7 +411,7 @@ export class PostgresOrganizationRepository {
   }
 
   async getCveInventorySummary(organizationId: number, tenantId: number): Promise<CveInventorySummary> {
-    const summaryRow = await this.db.prepare(\`
+    const summaryRow = await this.db.prepare(`
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
         FROM targets t
@@ -438,11 +438,11 @@ export class PostgresOrganizationRepository {
         COUNT(*) FILTER (WHERE severity = 'LOW')::int AS low,
         COUNT(*) FILTER (WHERE severity = 'UNKNOWN')::int AS unknown
       FROM cve_severity
-    \`).get<{
+    `).get<{
       totalUniqueCves: number; critical: number; high: number; medium: number; low: number; unknown: number;
     }>(organizationId, tenantId);
 
-    const technologyRows = await this.db.prepare(\`
+    const technologyRows = await this.db.prepare(`
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
         FROM targets t
@@ -471,7 +471,7 @@ export class PostgresOrganizationRepository {
       GROUP BY technology
       ORDER BY "affectedSubdomainsCount" DESC, "cveCount" DESC, technology ASC
       LIMIT 8
-    \`).all<{
+    `).all<{
       technology: string; cveCount: number; affectedSubdomainsCount: number;
     }>(organizationId, tenantId);
 
@@ -508,7 +508,7 @@ export class PostgresOrganizationRepository {
     }
     const filterSql = filters.length > 0 ? " AND " + filters.join(" AND ") : "";
 
-    const countRow = await this.db.prepare(\`
+    const countRow = await this.db.prepare(`
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host))) t.id, t.host, t.webserver
         FROM targets t INNER JOIN scans s ON s.id = t.scan_id
@@ -517,14 +517,14 @@ export class PostgresOrganizationRepository {
       )
       SELECT COUNT(DISTINCT v.cve_id)::int AS total
       FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
-      WHERE TRUE \${filterSql}
-    \`).get<{ total: number }>(...parameters);
+      WHERE TRUE ${filterSql}
+    `).get<{ total: number }>(...parameters);
 
     const totalItems = countRow?.total ?? 0;
     const dataParameters = [...parameters, pageSize, (page - 1) * pageSize];
     const limitParameter = "$" + (dataParameters.length - 1);
     const offsetParameter = "$" + dataParameters.length;
-    const rows = await this.db.prepare(\`
+    const rows = await this.db.prepare(`
       WITH latest_targets AS (
         SELECT DISTINCT ON (LOWER(BTRIM(t.host)))
           t.id, t.scan_id, t.host, t.ip, t.status_code, t.webserver,
@@ -541,7 +541,7 @@ export class PostgresOrganizationRepository {
           MAX(v.score)::float AS score, MAX(v.description) AS description,
           COUNT(DISTINCT lt.host)::int AS "affectedSubdomainsCount"
         FROM latest_targets lt INNER JOIN vulnerabilities v ON v.target_id = lt.id
-        WHERE TRUE \${filterSql}
+        WHERE TRUE ${filterSql}
         GROUP BY v.cve_id
       )
       SELECT gc.*,
@@ -604,8 +604,8 @@ export class PostgresOrganizationRepository {
       ORDER BY CASE gc.severity
         WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 WHEN 'LOW' THEN 4 ELSE 5 END,
         gc.score DESC NULLS LAST, gc.cve_id ASC
-      LIMIT \${limitParameter} OFFSET \${offsetParameter}
-    \`).all<{
+      LIMIT ${limitParameter} OFFSET ${offsetParameter}
+    `).all<{
       cve_id: string; severity: CveSeverity; score: number | null; description: string | null;
       affectedSubdomainsCount: number; firstSeenAt: string | null; lastSeenAt: string | null;
       sampleHosts: string[]; detectedTechnologies: string[]; affectedTargets: InventoryAffectedTarget[];

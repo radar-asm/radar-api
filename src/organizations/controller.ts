@@ -2,7 +2,7 @@ import { isValidUrl } from "../../helpers/isValidUrl";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { AuthContext, GrantedRole, OrganizationRow, OrgAuthContext } from "../types";
 import { z } from "zod";
-import type { CveInventoryQuery, CveSeverity } from "./cveInventory.types";
+import { CveInventoryResponseSchema, type CveInventoryQuery, type CveSeverity } from "./cveInventory.types";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
 import { AppError, createErrorResponse, ERROR, Errors } from "../../helpers/errorHelper";
@@ -52,7 +52,15 @@ export class OrganizationController {
 
     try {
       const inventory = await this.service.getCveInventory(inventoryQuery);
-      return Response.json(inventory, { status: 200 });
+      const validatedInventory = CveInventoryResponseSchema.safeParse(inventory);
+      if (!validatedInventory.success) {
+        console.error(
+          "[OrganizationController.getCveInventory] Invalid service response:",
+          validatedInventory.error.issues,
+        );
+        return createErrorResponse(Errors.InternalError());
+      }
+      return Response.json(validatedInventory.data, { status: 200 });
     } catch (error: unknown) {
       console.error("[OrganizationController.getCveInventory] Error:", error);
       return createErrorResponse(Errors.InternalError());

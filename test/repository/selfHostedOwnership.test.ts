@@ -86,6 +86,16 @@ describe("self-hosted tenant and organization ownership", () => {
       .get<{ count: number }>(organization.id);
     expect(owners?.count).toBe(1);
 
+    const verified = await db
+      .prepare("SELECT verified FROM organizations WHERE id = $1")
+      .get<{ verified: number }>(organization.id);
+    expect(verified?.verified).toBe(1);
+
+    const statuses = await db
+      .prepare("SELECT status FROM users WHERE id IN ($1, $2)")
+      .all<{ status: string }>(Number(userIds[0]), Number(userIds[1]));
+    expect(statuses.every((user) => user.status === "active")).toBe(true);
+
     const nonOwnerId = Number(userIds[claims[0] ? 1 : 0]);
     const promoted = await organizationRepo.updateMemberRole(
       tenant.id,

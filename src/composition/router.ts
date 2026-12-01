@@ -64,6 +64,7 @@ export class Router {
       requiresAuth,
       requiresPremium,
       allowReadOnly: options.allowReadOnly === true,
+      allowViewer: options.allowViewer === true,
     });
   }
 

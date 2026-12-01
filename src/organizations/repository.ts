@@ -218,19 +218,39 @@ export class PostgresOrganizationRepository {
     organizationId: number,
     userId: number,
     role: string = "internal_owner",
-    invitedByUserId?: number | null, // 👈 Parámetro opcional
+    invitedByUserId?: number | null,
   ): Promise<void> {
-    const sql = `
-    INSERT INTO tenant_organizations (
-      tenant_id, organization_id, user_id, granted_role, invited_by
-    )
-    VALUES ($1, $2, $3, $4, $5)
-    ON CONFLICT(tenant_id, user_id, organization_id)
-    DO UPDATE SET
-      granted_role = excluded.granted_role,
-      invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
-  `;
-    await this.db.prepare(sql).run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
+    await this.db.transaction(async (): Promise<void> => {
+      await this.db
+        .prepare("SELECT id FROM organizations WHERE id = $1 FOR UPDATE")
+        .get(organizationId);
+
+      if (role === "internal_owner") {
+        const existingOwner = await this.db
+          .prepare(
+            `SELECT user_id FROM tenant_organizations
+             WHERE organization_id = $1 AND granted_role = 'internal_owner'
+               AND NOT (tenant_id = $2 AND user_id = $3)
+             LIMIT 1`,
+          )
+          .get<{ user_id: number }>(organizationId, tenantId, userId);
+        if (existingOwner) return;
+      }
+
+      const sql = `
+        INSERT INTO tenant_organizations (
+          tenant_id, organization_id, user_id, granted_role, invited_by
+        )
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (tenant_id, organization_id, user_id)
+        DO UPDATE SET
+          granted_role = excluded.granted_role,
+          invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
+      `;
+      await this.db
+        .prepare(sql)
+        .run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
+    });
   }
 
   /**

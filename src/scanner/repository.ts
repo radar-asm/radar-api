@@ -563,6 +563,16 @@ export class PostgresScanRepository {
       FROM scans s JOIN tenants tn ON tn.id = s.tenant_id
       LEFT JOIN targets t ON t.scan_id = s.id
       WHERE s.id = $2 AND s.tenant_id = $3
+        AND (
+          s.user_id = $1
+          OR EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $4
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $1
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+          )
+        )
       GROUP BY s.id, tn.tenant_type
     `,
       )
@@ -644,7 +654,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $2
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $3
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       ORDER BY s.created_at DESC, s.id DESC LIMIT 1
@@ -652,6 +662,43 @@ export class PostgresScanRepository {
       )
       .get<{ scanId: number; targetRoot: string; createdAt: string; scanTenantId: number }>(
         target || null,
+        tenantId,
+        userId,
+      );
+    return row ?? null;
+  }
+
+  async findLastScanByOrganizationId(
+    organizationId: number,
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    scanId: number;
+    targetRoot: string;
+    createdAt: string;
+    scanTenantId: number;
+  } | null> {
+    const row = await this.db
+      .prepare(
+        `
+        SELECT s.id AS "scanId", s.target_root AS "targetRoot", s.created_at AS "createdAt",
+          s.tenant_id AS "scanTenantId"
+        FROM scans s
+        WHERE s.tenant_id = $2
+          AND s.organization_id = $1
+          AND EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $2
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $3
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+          )
+        ORDER BY s.created_at DESC, s.id DESC
+        LIMIT 1
+        `,
+      )
+      .get<{ scanId: number; targetRoot: string; createdAt: string; scanTenantId: number }>(
+        organizationId,
         tenantId,
         userId,
       );
@@ -675,7 +722,7 @@ export class PostgresScanRepository {
                WHERE membership.tenant_id = $2
                  AND membership.organization_id = s.organization_id
                  AND membership.user_id = $3
-                 AND membership.granted_role = 'internal_owner'
+                 AND membership.granted_role IN ('internal_owner', 'external_auditor')
              )
            )
          LIMIT 1`,
@@ -933,8 +980,13 @@ export class PostgresScanRepository {
              ) AS scan_rank
            FROM scans s
            LEFT JOIN organizations o ON o.id = s.organization_id
-           WHERE s.tenant_id = $1 AND s.user_id = $2
-             AND s.status = 'completed' AND s.organization_id IS NOT NULL
+           INNER JOIN tenant_organizations membership
+           ON membership.tenant_id = $1
+           AND membership.organization_id = s.organization_id
+           AND membership.user_id = $2
+           AND membership.granted_role IN ('internal_owner', 'external_auditor')
+         WHERE s.tenant_id = $1
+           AND s.status = 'completed' AND s.organization_id IS NOT NULL
          )
          SELECT "organizationId", "organizationName", "targetRoot", "scanId", "createdAt"
          FROM ranked_scans
@@ -1152,7 +1204,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $4
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $5
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       ORDER BY s.created_at DESC, s.id DESC LIMIT 1
@@ -1366,7 +1418,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $2
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $3
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       GROUP BY s.id, s.created_at ORDER BY s.created_at DESC LIMIT $4
@@ -1399,7 +1451,7 @@ export class PostgresScanRepository {
           WHERE membership.tenant_id = $2
             AND membership.organization_id = s.organization_id
             AND membership.user_id = $3
-            AND membership.granted_role = 'internal_owner'
+            AND membership.granted_role IN ('internal_owner', 'external_auditor')
         )
       ) LIMIT 1
     `,
@@ -1538,7 +1590,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $3
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $4
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       ORDER BY sc.created_at DESC LIMIT $5
@@ -1567,7 +1619,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $4
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $5
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       GROUP BY t.host LIMIT $6

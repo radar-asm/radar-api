@@ -29,7 +29,6 @@ export const userService = new UserService(
   tenantRepository,
   userRepository,
   orgRepository,
-  emailService,
 );
 const orgService = new OrganizationService(orgRepository, userService, emailService);
 export const userController = new UserController(userService);

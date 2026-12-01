@@ -60,6 +60,13 @@ function parseJsonArray<T>(raw: string, guard: (item: unknown) => item is T): T[
   } catch {
     return [];
   }
+  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
+    return this.scanRepository.hasProcessedWebhookEvent(eventId);
+  }
+
+  async recordProcessedWebhookEvent(eventId: string): Promise<void> {
+    await this.scanRepository.recordProcessedWebhookEvent(eventId);
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

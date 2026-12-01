@@ -399,24 +399,24 @@ export class PostgresOrganizationRepository {
       throw new Error("[REPOSITORY ERROR] Estado de usuario inválido en autorización");
     }
 
-    const memberships = rows
-      .filter(
-        (row): row is typeof row & {
-          grantedRole: string;
-          orgDomain: string;
-          organizationId: number;
-        } =>
-          row.grantedRole !== null &&
-          row.orgDomain !== null &&
-          row.organizationId !== null,
-      )
-      .map((row) =>
+    const memberships: OrganizationMemberRole[] = [];
+    for (const row of rows) {
+      if (
+        row.grantedRole === null ||
+        row.orgDomain === null ||
+        row.organizationId === null
+      ) {
+        continue;
+      }
+
+      memberships.push(
         parseOrganizationMemberRole({
           grantedRole: row.grantedRole,
           orgDomain: row.orgDomain,
           organizationId: row.organizationId,
         }),
       );
+    }
 
     return {
       userStatus: user.userStatus,

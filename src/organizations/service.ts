@@ -17,7 +17,7 @@ export class OrganizationService {
     private repo: PostgresOrganizationRepository,
     private userService: UserService,
     private emailService: EmailService,
-    private authorizationCache: AuthorizationCache,
+    private authorizationCache?: AuthorizationCache,
   ) {}
 
   async getCveInventory(query: CveInventoryQuery): Promise<CveInventoryResponse> {
@@ -73,7 +73,7 @@ export class OrganizationService {
     userId: number;
   }): Promise<boolean> {
     const claimed = await this.repo.claimOwnership(params.domain, params.tenantId, params.userId);
-    if (claimed) this.authorizationCache.invalidateUser(params.userId, params.tenantId);
+    if (claimed) this.authorizationCache?.invalidateUser(params.userId, params.tenantId);
     return claimed;
   }
 

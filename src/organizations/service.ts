@@ -10,12 +10,14 @@ import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
 import type { EmailService } from "../../helpers/emailService";
 import type { CveInventoryQuery, CveInventoryResponse } from "./cveInventory.types";
+import type { AuthorizationCache } from "../auth/authorizationCache";
 
 export class OrganizationService {
   constructor(
     private repo: PostgresOrganizationRepository,
     private userService: UserService,
     private emailService: EmailService,
+    private authorizationCache: AuthorizationCache,
   ) {}
 
   async getCveInventory(query: CveInventoryQuery): Promise<CveInventoryResponse> {
@@ -70,7 +72,9 @@ export class OrganizationService {
     tenantId: number;
     userId: number;
   }): Promise<boolean> {
-    return this.repo.claimOwnership(params.domain, params.tenantId, params.userId);
+    const claimed = await this.repo.claimOwnership(params.domain, params.tenantId, params.userId);
+    if (claimed) this.authorizationCache.invalidateUser(params.userId, params.tenantId);
+    return claimed;
   }
 
   /**
@@ -93,6 +97,7 @@ export class OrganizationService {
       userId,
       newRole,
     );
+    if (updatedUserRole) this.authorizationCache.invalidateUser(userId, tenantId);
     return updatedUserRole;
   }
   async createOrgToken(domain: string): Promise<number> {
@@ -128,6 +133,7 @@ export class OrganizationService {
       newRole,
       invitedByUserId,
     );
+    if (added) this.authorizationCache.invalidateUser(targetUser.id, tenantId);
     return added;
   }
   async getMembers(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
@@ -256,6 +262,7 @@ export class OrganizationService {
 
     // Mark invitation accepted
     const accepted = await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
+    if (accepted) this.authorizationCache.invalidateUser(acceptingUserId, invite.tenant_id);
     return accepted;
   }
 

@@ -8,11 +8,26 @@ export type ControllerHandler = (
   context?: AuthContext,
 ) => Promise<Response> | Response;
 
+export type RouteOptions = {
+  /**
+   * Marks an authenticated route as safe for read-only (guest/demo) sessions.
+   * Routes are denied to read-only sessions unless they opt in, so a new mutating
+   * route can never be reached by a guest by accident.
+   */
+  allowReadOnly?: boolean;
+};
+
 type RouteDefinition = {
   handler: ControllerHandler;
   requiresAuth?: boolean;
   requiresPremium?: boolean;
+  allowReadOnly?: boolean;
 };
+
+const readOnlyDeniedBody = JSON.stringify({
+  error: "READ_ONLY_SESSION",
+  message: "This is a read-only demo session. Create an account to perform this action.",
+});
 
 export class Router {
   // Mapa indexado por MÉTODO + PATH (ej: "POST:/api/scan")
@@ -23,8 +38,14 @@ export class Router {
     handler: ControllerHandler,
     requiresAuth = false,
     requiresPremium = false,
+    options: RouteOptions = {},
   ): void {
-    this.routes.set(`POST:${path}`, { handler, requiresAuth, requiresPremium });
+    this.routes.set(`POST:${path}`, {
+      handler,
+      requiresAuth,
+      requiresPremium,
+      allowReadOnly: options.allowReadOnly === true,
+    });
   }
 
   get(
@@ -32,8 +53,14 @@ export class Router {
     handler: ControllerHandler,
     requiresAuth = false,
     requiresPremium = false,
+    options: RouteOptions = {},
   ): void {
-    this.routes.set(`GET:${path}`, { handler, requiresAuth, requiresPremium });
+    this.routes.set(`GET:${path}`, {
+      handler,
+      requiresAuth,
+      requiresPremium,
+      allowReadOnly: options.allowReadOnly === true,
+    });
   }
 
   options(path: string, handler: ControllerHandler): void {
@@ -94,6 +121,12 @@ export class Router {
             headers,
           });
         }
+        if (auth.context.readOnly && !route.allowReadOnly) {
+          return new Response(readOnlyDeniedBody, {
+            status: 403,
+            headers: { ...headers, "Content-Type": "application/json" },
+          });
+        }
         if (route.requiresPremium && auth.context.planTier !== "premium") {
           return new Response(
             JSON.stringify({
@@ -122,3 +155,6 @@ export class Router {
     }
   }
 }
+
+/** Route option for authenticated routes that only read data and are safe for guest sessions. */
+export const READ_ONLY_SAFE: RouteOptions = Object.freeze({ allowReadOnly: true });

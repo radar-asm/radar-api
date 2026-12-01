@@ -18,6 +18,25 @@ function isUserStatusValidated(status: UserStatus): boolean {
   return status === "active";
 }
 
+/**
+ * Resolves whether a verified session token is read-only.
+ *
+ * Guest (demo) tokens must carry `sessionKind: "guest"` and `readOnly: true`; any other
+ * combination for a guest token is rejected so a malformed token can never widen access.
+ * Regular sessions omit both claims.
+ */
+function resolveReadOnlyClaim(sessionKind: unknown, readOnly: unknown): boolean {
+  if (sessionKind === undefined) {
+    if (readOnly !== undefined && typeof readOnly !== "boolean") {
+      throw new Error("Invalid readOnly claim");
+    }
+    return readOnly === true;
+  }
+  if (sessionKind !== "guest") throw new Error("Invalid sessionKind claim");
+  if (readOnly !== true) throw new Error("Guest sessions must be read-only");
+  return true;
+}
+
 export async function requireAuth(req: Request): Promise<{
   context?: {
     userId: number;
@@ -26,6 +45,7 @@ export async function requireAuth(req: Request): Promise<{
     tenant_type: TenantType;
     planTier: "free" | "premium";
     userStatus: UserStatus;
+    readOnly: boolean;
   };
   errorResponse?: Response;
 }> {
@@ -76,6 +96,7 @@ export async function requireAuth(req: Request): Promise<{
       console.log("[requireAuth: no es valido el userStatus]:", userStatus);
       throw new Error("Invalid userStatus claim");
     }
+    const readOnly = resolveReadOnlyClaim(payload.sessionKind, payload.readOnly);
     if (!isUserStatusValidated(userStatus)) {
       return {
         errorResponse: Response.json(
@@ -93,6 +114,7 @@ export async function requireAuth(req: Request): Promise<{
         planTier,
         userStatus,
         tenant_type,
+        readOnly,
       },
     };
   } catch (e) {

@@ -1,6 +1,6 @@
 import createRateLimiter from "../../middlewares/rateLimit";
 import { scanController } from "../composition/container";
-import { Router } from "../composition/router";
+import { READ_ONLY_SAFE, Router } from "../composition/router";
 
 export function createScannerRouter(): Router {
   const router = new Router();
@@ -15,6 +15,8 @@ export function createScannerRouter(): Router {
     "/api/events",
     (req, context): Response => scanController.streamEvents(req, context),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.post(
@@ -31,36 +33,48 @@ export function createScannerRouter(): Router {
     "/api/scan/current-active",
     async (req, context): Promise<Response> => scanController.getCurrentActiveScan(req, context!),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.get(
     "/api/scan/last", //dashboard
     async (req, context): Promise<Response> => scanController.getLastScan(req, context!),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.get(
     "/api/scans/my-organizations",
     async (req, context): Promise<Response> => scanController.getMyOrganizations(req, context!),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.get(
     "/api/scan/host",
     async (req, context): Promise<Response> => scanController.getHostDetailById(req, context!),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.get(
     "/api/scan/ips",
     async (req, context): Promise<Response> => scanController.getScanIpGroups(req, context!),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.get(
     "/api/scan/ip/hosts",
     async (req, context): Promise<Response> => scanController.getScanIpHosts(req, context!),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.get(
@@ -72,12 +86,16 @@ export function createScannerRouter(): Router {
       return scanController.getScanReport(req, context);
     },
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.get(
     "/api/scan", //delta log by scan id
     async (req, context): Promise<Response> => scanController.getScanById(req, context!),
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   router.post("/api/webhook", async (req): Promise<Response> => scanController.handleWebhook(req));

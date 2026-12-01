@@ -15,6 +15,8 @@ export type RouteOptions = {
    * route can never be reached by a guest by accident.
    */
   allowReadOnly?: boolean;
+  /** Allows a viewer-only account to attempt the initial organization ownership claim. */
+  allowViewer?: boolean;
 };
 
 type RouteDefinition = {
@@ -22,6 +24,7 @@ type RouteDefinition = {
   requiresAuth?: boolean;
   requiresPremium?: boolean;
   allowReadOnly?: boolean;
+  allowViewer?: boolean;
 };
 
 const readOnlyDeniedBody = JSON.stringify({
@@ -45,6 +48,7 @@ export class Router {
       requiresAuth,
       requiresPremium,
       allowReadOnly: options.allowReadOnly === true,
+      allowViewer: options.allowViewer === true,
     });
   }
 
@@ -126,6 +130,32 @@ export class Router {
             status: 403,
             headers: { ...headers, "Content-Type": "application/json" },
           });
+        }
+        const { authorizationCache } = await import("./container");
+        const authorization = await authorizationCache.get(
+          auth.context.userId,
+          auth.context.tenantId,
+        );
+
+        if (!authorization || authorization.userStatus !== "active") {
+          return new Response(
+            JSON.stringify({ error: "No autorizado", message: "La cuenta no está activa." }),
+            { status: 401, headers },
+          );
+        }
+
+        auth.context.userStatus = authorization.userStatus;
+        const hasApplicationAccess = authorization.memberships.some(
+          (membership) =>
+            membership.grantedRole === "internal_owner" ||
+            membership.grantedRole === "external_auditor",
+        );
+
+        if (!hasApplicationAccess && !route.allowViewer) {
+          return new Response(
+            JSON.stringify({ error: "No autorizado", message: "El usuario no tiene permisos de acceso." }),
+            { status: 401, headers },
+          );
         }
         if (route.requiresPremium && auth.context.planTier !== "premium") {
           return new Response(

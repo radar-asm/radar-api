@@ -349,15 +349,17 @@ export class PostgresOrganizationRepository {
     invitedByUserId: number,
   ): Promise<boolean> {
     const sql = `
-    INSERT INTO tenant_organizations (
-      tenant_id,
-      organization_id,
-      user_id,
-      granted_role,
-      invited_by
-    )
-    VALUES ($1, $2, $3, $4, $5)
-  `;
+      INSERT INTO tenant_organizations (
+        tenant_id,
+        organization_id,
+        user_id,
+        granted_role,
+        invited_by
+      )
+      SELECT $1, $2, users.id, $4, $5
+      FROM users
+      WHERE users.id = $3 AND users.tenant_id = $1
+    `;
     const result = await this.db
       .prepare(sql)
       .run(tenantId, organizationId, userId, role, invitedByUserId);

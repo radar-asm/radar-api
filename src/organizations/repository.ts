@@ -8,6 +8,7 @@ import type {
   OrganizationMemberRole,
   OrganizationRow,
   UserOrganizationMembership,
+  UserStatus,
 } from "../types";
 import type {
   CveInventoryItem,
@@ -361,6 +362,66 @@ export class PostgresOrganizationRepository {
       .prepare(sql)
       .run(tenantId, organizationId, userId, role, invitedByUserId);
     return result.changes > 0;
+  }
+
+  async getAuthorizationState(
+    userId: number,
+    tenantId: number,
+  ): Promise<{ userStatus: UserStatus; memberships: OrganizationMemberRole[] } | null> {
+    const rows = await this.db
+      .prepare(
+        `SELECT
+          u.status AS "userStatus",
+          to_rel.granted_role AS "grantedRole",
+          o.root_domain AS "orgDomain",
+          to_rel.organization_id AS "organizationId"
+        FROM users u
+        LEFT JOIN tenant_organizations to_rel
+          ON to_rel.user_id = u.id AND to_rel.tenant_id = u.tenant_id
+        LEFT JOIN organizations o ON o.id = to_rel.organization_id
+        WHERE u.id = $1 AND u.tenant_id = $2`,
+      )
+      .all<{
+        userStatus: string;
+        grantedRole: string | null;
+        orgDomain: string | null;
+        organizationId: number | null;
+      }>(userId, tenantId);
+
+    const user = rows[0];
+    if (!user) return null;
+
+    if (
+      user.userStatus !== "active" &&
+      user.userStatus !== "unverified" &&
+      user.userStatus !== "suspended"
+    ) {
+      throw new Error("[REPOSITORY ERROR] Estado de usuario inválido en autorización");
+    }
+
+    const memberships = rows
+      .filter(
+        (row): row is typeof row & {
+          grantedRole: string;
+          orgDomain: string;
+          organizationId: number;
+        } =>
+          row.grantedRole !== null &&
+          row.orgDomain !== null &&
+          row.organizationId !== null,
+      )
+      .map((row) =>
+        parseOrganizationMemberRole({
+          grantedRole: row.grantedRole,
+          orgDomain: row.orgDomain,
+          organizationId: row.organizationId,
+        }),
+      );
+
+    return {
+      userStatus: user.userStatus,
+      memberships,
+    };
   }
 
   async getMemberRole(

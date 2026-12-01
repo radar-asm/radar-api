@@ -77,6 +77,25 @@ describe("Router authorization", () => {
     expect(response.status).toBe(200);
   });
 
+  test("does not let a banned-only user use the viewer bootstrap exception", async () => {
+    const cache = new AuthorizationCache(async () => ({
+      userStatus: "active",
+      memberships: [
+        { organizationId: 9, orgDomain: "example.test", grantedRole: "banned" },
+      ],
+    }));
+    const router = new Router(cache);
+    router.post("/bootstrap", () => Response.json({ ok: true }), true, false, {
+      allowViewer: true,
+    });
+
+    const response = await router.resolve(
+      createRequest("/bootstrap", await createToken(), "POST"),
+    );
+
+    expect(response.status).toBe(401);
+  });
+
   test("uses the current database status instead of the JWT status claim", async () => {
     const cache = new AuthorizationCache(async () => ({
       userStatus: "suspended",

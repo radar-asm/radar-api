@@ -123,8 +123,8 @@ export class OrganizationService {
     if (!targetUser) {
       throw Errors.NotFound("user not found with that email");
     }
-    if (targetUser.tenant_type !== undefined && targetUser.tenant_type !== "mssp_auditor") {
-      throw Errors.BadRequest("Only mssp Auditors users can be added to organizations");
+    if (targetUser.tenant_id !== tenantId) {
+      throw Errors.BadRequest("Users must belong to this self-hosted installation");
     }
     const added = await this.repo.addMember(
       tenantId,

@@ -260,10 +260,12 @@ export class OrganizationService {
       invite.invited_by, // 👈 AQUÍ RECUPERAMOS EL ID DEL INVITADOR
     );
 
+    // Invalidate even if the invitation status update loses a concurrent race:
+    // linkTenant has already changed the authorization state.
+    this.authorizationCache?.invalidateUser(acceptingUserId, invite.tenant_id);
+
     // Mark invitation accepted
-    const accepted = await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
-    if (accepted) this.authorizationCache?.invalidateUser(acceptingUserId, invite.tenant_id);
-    return accepted;
+    return this.repo.markInvitationAccepted(invite.id, acceptingUserId);
   }
 
   async findUserOrganizationByDomain(

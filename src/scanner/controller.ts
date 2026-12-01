@@ -151,6 +151,15 @@ export class ScanController {
       }
       const urlObj = new URL(req.url);
       const target = urlObj.searchParams.get("target");
+      const rawOrganizationId = urlObj.searchParams.get("organizationId");
+      const organizationId =
+        rawOrganizationId === null ? undefined : Number(rawOrganizationId);
+      if (
+        organizationId !== undefined &&
+        (!Number.isSafeInteger(organizationId) || organizationId <= 0)
+      ) {
+        return createErrorResponse(ERROR.BAD_REQUEST, "Invalid organizationId", 400);
+      }
 
       const { page, limit } = parsePagination(urlObj);
       const parsedFilters = parseScanHostFilters(urlObj.searchParams);
@@ -165,6 +174,7 @@ export class ScanController {
         page,
         limit,
         parsedFilters.filters,
+        organizationId,
       );
       return Response.json(dashboardData);
     } catch (error) {
@@ -176,10 +186,6 @@ export class ScanController {
     if (!context?.tenantId || !context.userId) {
       return createErrorResponse(ERROR.UNAUTHORIZED, "Unauthorized", 401);
     }
-    if (context.tenant_type !== "mssp_auditor") {
-      return Response.json({ error: "Auditor account required" }, { status: 403 });
-    }
-
     try {
       const data = await this.scanService.getMyLatestCompletedOrganizations(
         context.tenantId,

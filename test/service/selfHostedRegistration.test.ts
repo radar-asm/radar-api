@@ -35,7 +35,6 @@ describe("UserService self-hosted registration", () => {
       tenantRepo as never,
       userRepo as never,
       organizationRepo as never,
-      {} as never,
     );
 
     const first = await service.registerUser({

@@ -531,8 +531,12 @@ export class ScanService {
     page: number,
     limit: number,
     filters: ScanHostFilters = EMPTY_SCAN_HOST_FILTERS,
+    organizationId?: number,
   ): Promise<RadarReport | null> {
-    const lastScan = await this.scanRepository.findLastScanByTarget(target, tenantId, userId);
+    const lastScan =
+      organizationId === undefined
+        ? await this.scanRepository.findLastScanByTarget(target, tenantId, userId)
+        : await this.scanRepository.findLastScanByOrganizationId(organizationId, tenantId, userId);
     if (!lastScan) return null;
 
     const rawTargets = await this.scanRepository.findTargetsMetadataByScanId(

@@ -3,7 +3,6 @@ import type {
   InvitationRow,
   MemberDTO,
   OrganizationRow,
-  ValidateOwnershipParams,
 } from "../types";
 import { type PostgresOrganizationRepository } from "./repository";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";

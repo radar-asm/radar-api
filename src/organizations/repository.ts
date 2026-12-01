@@ -233,6 +233,44 @@ export class PostgresOrganizationRepository {
     await this.db.prepare(sql).run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
   }
 
+  /**
+   * Claims organization ownership once. Locking the organization row serializes
+   * competing claims so only one membership can become internal_owner.
+   */
+  async claimOwnership(domain: string, tenantId: number, userId: number): Promise<boolean> {
+    return this.db.transaction(async (): Promise<boolean> => {
+      const organization = await this.db
+        .prepare("SELECT id FROM organizations WHERE root_domain = $1 FOR UPDATE")
+        .get<{ id: number }>(domain);
+      if (!organization) return false;
+
+      const currentOwner = await this.db
+        .prepare(
+          "SELECT tenant_id, user_id FROM tenant_organizations WHERE organization_id = $1 AND granted_role = 'internal_owner' LIMIT 1",
+        )
+        .get<{ tenant_id: number; user_id: number }>(organization.id);
+
+      if (currentOwner) {
+        return currentOwner.tenant_id === tenantId && currentOwner.user_id === userId;
+      }
+
+      await this.db
+        .prepare("UPDATE organizations SET verified = 1 WHERE id = $1")
+        .run(organization.id);
+
+      await this.db
+        .prepare(
+          `INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
+           VALUES ($1, $2, $3, 'internal_owner')
+           ON CONFLICT (tenant_id, organization_id, user_id)
+           DO UPDATE SET granted_role = 'internal_owner'`,
+        )
+        .run(tenantId, organization.id, userId);
+
+      return true;
+    });
+  }
+
   // 2. Marcar la organización como verificada
   async markAsVerified(organizationId: number): Promise<void> {
     const sql = `UPDATE organizations SET verified = 1 WHERE id = $1`;

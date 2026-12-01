@@ -1,4 +1,4 @@
-import type { EmailService } from "../../helpers/emailService";
+import { SignJWT } from "jose";
 import { Errors } from "../../helpers/errorHelper";
 import type { PostgresDatabase } from "../../infra/postgres";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
@@ -13,7 +13,6 @@ export class UserService {
     private tenantRepo: PostgresTenantRepository,
     private userRepo: PostgresUserRepository,
     private orgRepo: PostgresOrganizationRepository,
-    private emailService: EmailService,
   ) {}
 
   async registerUser({

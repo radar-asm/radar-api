@@ -33,6 +33,13 @@ export class DatabaseMigrator {
         ALTER TABLE infrastructure ADD COLUMN IF NOT EXISTS ip_api_enriched SMALLINT DEFAULT 0;
         ALTER TABLE infrastructure ADD COLUMN IF NOT EXISTS ip_api_enriched_at TIMESTAMP;
 
+        CREATE TABLE IF NOT EXISTS webhook_event_receipts (
+          event_id TEXT PRIMARY KEY,
+          received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_webhook_event_receipts_received_at
+          ON webhook_event_receipts (received_at);
+
         -- Tenant público de demo (sesiones de invitado de solo lectura). Como máximo uno.
         ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
         CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_single_demo ON tenants (is_demo) WHERE is_demo;

@@ -11,11 +11,7 @@ function isValidUserRole(value: unknown): value is UserRole {
 }
 
 function isValidUserStatus(value: unknown): value is UserStatus {
-  return value === "active" || value === "unverfied" || value === "suspended";
-}
-
-function isUserStatusValidated(status: UserStatus): boolean {
-  return status === "active";
+  return value === "active" || value === "unverified" || value === "suspended";
 }
 
 /**

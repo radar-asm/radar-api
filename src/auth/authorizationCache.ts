@@ -23,10 +23,12 @@ type CacheEntry = {
  */
 export class AuthorizationCache {
   private readonly entries = new Map<string, CacheEntry>();
+  private readonly pending = new Map<string, Promise<AuthorizationState | null>>();
 
   constructor(
     private readonly loadState: AuthorizationStateLoader,
     private readonly ttlMs = 30_000,
+    private readonly maxEntries = 5_000,
   ) {}
 
   private getKey(userId: number, tenantId: number): string {
@@ -42,12 +44,30 @@ export class AuthorizationCache {
     }
 
     this.entries.delete(key);
-    const state = await this.loadState(userId, tenantId);
-    this.entries.set(key, {
-      state,
-      expiresAt: Date.now() + this.ttlMs,
-    });
-    return state;
+
+    const pendingLoad = this.pending.get(key);
+    if (pendingLoad) return pendingLoad;
+
+    const load = this.loadState(userId, tenantId);
+    this.pending.set(key, load);
+
+    try {
+      const state = await load;
+      this.entries.set(key, {
+        state,
+        expiresAt: Date.now() + this.ttlMs,
+      });
+
+      while (this.entries.size > this.maxEntries) {
+        const oldestKey = this.entries.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.entries.delete(oldestKey);
+      }
+
+      return state;
+    } finally {
+      this.pending.delete(key);
+    }
   }
 
   async getMembership(
@@ -56,11 +76,15 @@ export class AuthorizationCache {
     organizationId: number,
   ): Promise<OrganizationMemberRole | null> {
     const state = await this.get(userId, tenantId);
-    return state?.memberships.find((membership) => membership.organizationId === organizationId) ?? null;
+    return (
+      state?.memberships.find((membership) => membership.organizationId === organizationId) ?? null
+    );
   }
 
   invalidateUser(userId: number, tenantId: number): void {
-    this.entries.delete(this.getKey(userId, tenantId));
+    const key = this.getKey(userId, tenantId);
+    this.entries.delete(key);
+    this.pending.delete(key);
   }
 
   clear(): void {

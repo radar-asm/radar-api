@@ -76,6 +76,33 @@ export class PostgresTenantRepository {
     }
   }
 
+  /**
+   * Returns the single non-demo tenant used by a self-hosted installation.
+   * The advisory transaction lock prevents concurrent first signups from creating duplicates.
+   */
+  async getOrCreateSelfHostedTenant(name: string): Promise<number> {
+    await this.db
+      .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+      .get("radar:self-hosted:tenant");
+
+    const existing = await this.db
+      .prepare(
+        "SELECT id FROM tenants WHERE COALESCE(is_demo, FALSE) = FALSE ORDER BY id ASC LIMIT 1",
+      )
+      .get<{ id: number }>();
+
+    if (existing) return existing.id;
+
+    const created = await this.db
+      .prepare(
+        "INSERT INTO tenants (name, tenant_type, plan_tier) VALUES ($1, 'company_internal', 'premium') RETURNING id",
+      )
+      .get<{ id: number }>(name);
+
+    if (!created) throw new Error("No se pudo crear el tenant self-hosted.");
+    return created.id;
+  }
+
   async isDemoTenant(tenantId: number): Promise<boolean> {
     const row = await this.db
       .prepare(`SELECT is_demo AS "isDemo" FROM tenants WHERE id = $1`)

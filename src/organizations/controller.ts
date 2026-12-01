@@ -159,8 +159,6 @@ export class OrganizationController {
     try {
       const body = (await req.json()) as {
         domain?: string;
-        method?: "dns" | "http";
-        demoBypass?: boolean;
       };
 
       if (!body.domain) {
@@ -177,14 +175,10 @@ export class OrganizationController {
         return createErrorResponse(Errors.BadRequest("cannot create or found the organization"));
       }
       console.log("organizacion encontrada o creada id:", org);
-      const method = body.method || "dns";
-      console.log("metodo seleccionado para validacion de ornwership:", method);
       const isValidated = await this.service.validateOwnership({
         domain,
         tenantId: context.tenantId,
         userId: context.userId,
-        method,
-        demoBypass: false,
       });
 
       if (isValidated) {
@@ -197,7 +191,7 @@ export class OrganizationController {
         );
       }
       return createErrorResponse(
-        Errors.BadRequest(`No se pudo verificar el reto ${method.toUpperCase()} para ${domain}.`),
+        Errors.BadRequest(`No se pudo reclamar la organización ${domain}.`),
       );
     } catch (error) {
       console.error("[OrganizationController.validateOrg] Error:", error);

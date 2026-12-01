@@ -97,7 +97,7 @@ export class OrganizationService {
       userId,
       newRole,
     );
-    if (updatedUserRole) this.authorizationCache.invalidateUser(userId, tenantId);
+    if (updatedUserRole) this.authorizationCache?.invalidateUser(userId, tenantId);
     return updatedUserRole;
   }
   async createOrgToken(domain: string): Promise<number> {
@@ -133,7 +133,7 @@ export class OrganizationService {
       newRole,
       invitedByUserId,
     );
-    if (added) this.authorizationCache.invalidateUser(targetUser.id, tenantId);
+    if (added) this.authorizationCache?.invalidateUser(targetUser.id, tenantId);
     return added;
   }
   async getMembers(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
@@ -262,7 +262,7 @@ export class OrganizationService {
 
     // Mark invitation accepted
     const accepted = await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
-    if (accepted) this.authorizationCache.invalidateUser(acceptingUserId, invite.tenant_id);
+    if (accepted) this.authorizationCache?.invalidateUser(acceptingUserId, invite.tenant_id);
     return accepted;
   }
 

@@ -91,7 +91,12 @@ export class PostgresTenantRepository {
       )
       .get<{ id: number }>();
 
-    if (existing) return existing.id;
+    if (existing) {
+      await this.db
+        .prepare("UPDATE tenants SET plan_tier = 'premium', tenant_type = 'company_internal' WHERE id = $1")
+        .run(existing.id);
+      return existing.id;
+    }
 
     const created = await this.db
       .prepare(

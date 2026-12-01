@@ -1,0 +1,69 @@
+import type { OrganizationMemberRole, UserStatus } from "../types";
+
+export interface AuthorizationState {
+  userStatus: UserStatus;
+  memberships: OrganizationMemberRole[];
+}
+
+type AuthorizationStateLoader = (
+  userId: number,
+  tenantId: number,
+) => Promise<AuthorizationState | null>;
+
+type CacheEntry = {
+  state: AuthorizationState | null;
+  expiresAt: number;
+};
+
+/**
+ * Process-local cache for authorization state.
+ *
+ * PostgreSQL remains the source of truth. Entries expire after a short TTL and
+ * are explicitly invalidated by services whenever membership permissions change.
+ */
+export class AuthorizationCache {
+  private readonly entries = new Map<string, CacheEntry>();
+
+  constructor(
+    private readonly loadState: AuthorizationStateLoader,
+    private readonly ttlMs = 30_000,
+  ) {}
+
+  private getKey(userId: number, tenantId: number): string {
+    return `${tenantId}:${userId}`;
+  }
+
+  async get(userId: number, tenantId: number): Promise<AuthorizationState | null> {
+    const key = this.getKey(userId, tenantId);
+    const cached = this.entries.get(key);
+
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.state;
+    }
+
+    this.entries.delete(key);
+    const state = await this.loadState(userId, tenantId);
+    this.entries.set(key, {
+      state,
+      expiresAt: Date.now() + this.ttlMs,
+    });
+    return state;
+  }
+
+  async getMembership(
+    userId: number,
+    tenantId: number,
+    organizationId: number,
+  ): Promise<OrganizationMemberRole | null> {
+    const state = await this.get(userId, tenantId);
+    return state?.memberships.find((membership) => membership.organizationId === organizationId) ?? null;
+  }
+
+  invalidateUser(userId: number, tenantId: number): void {
+    this.entries.delete(this.getKey(userId, tenantId));
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+}

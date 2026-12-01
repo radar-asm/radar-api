@@ -18,6 +18,40 @@ bun run src/seed.ts
 
 The seed truncates application tables and is intended only for a disposable development database. Existing data in `data/radar.db` is not imported automatically; export/import it separately before switching a live deployment.
 
+## Guest (Demo) Sessions
+
+The public frontend offers **Continue as Guest**, which opens a read-only session on a seeded demo organization. No credentials are involved.
+
+### Setup
+
+```bash
+bun run seed:demo              # idempotent; touches only the demo tenant
+export DEMO_GUEST_ENABLED=true # the endpoint returns 404 unless this is "true"
+```
+
+`seed:demo` creates one tenant flagged `tenants.is_demo`, one user with an unusable random password, and the fictional organization `radar-demo.example`. That organization has four completed scans, and Delta History between them is computed by the real delta engine. All data is sanitized: the domain uses the reserved `.example` TLD and the IPs come from the RFC 5737 documentation ranges. Re-running the seed replaces only the demo tenant's scans.
+
+| Variable                     | Default     | Purpose                               |
+| ---------------------------- | ----------- | ------------------------------------- |
+| `DEMO_GUEST_ENABLED`         | unset (off) | Enables `POST /api/auth/guest`.       |
+| `DEMO_GUEST_SESSION_SECONDS` | `900`       | Guest token lifetime. Capped at 3600. |
+
+### `POST /api/auth/guest`
+
+Takes no body and returns the same shape as `/api/user/login`, plus `sessionKind: "guest"`, `readOnly: true` and `organizationId`. The JWT carries `sessionKind: "guest"`, `readOnly: true` and a unique `jti`.
+
+### Enforcement
+
+- **Read-only is enforced by the API router.** For a read-only session, every authenticated route is denied with `403 READ_ONLY_SESSION` unless the route was registered with `READ_ONLY_SAFE`. New routes are therefore closed to guests by default. `test/integration/guestSession.test.ts` pins the exact allowlist, so opening a route to guests requires changing that test.
+- **Tenant isolation.** The guest identity is a `viewer` of the demo organization only. The scan, delta and host queries already scope by tenant and membership. Session issuance fails closed (`503 DEMO_UNAVAILABLE`) unless the setup is isolated: exactly one active demo user without a platform role, exactly one `viewer` membership, and no non-demo tenant linked to that organization.
+- **The demo identity cannot be reached another way.** Password login for demo-tenant users is rejected, and signup with the demo organization's domain is refused.
+
+### Abuse controls
+
+- 10 sessions per client IP per 10 minutes, and 120 sessions per minute globally. Both limits return `429` with `Retry-After`.
+- Issuing a session writes nothing to the database. The identity lookup is cached for 60 s, and each token is short-lived and read-only.
+- The per-IP limit keys on `X-Forwarded-For`. The frontend proxy forwards the visitor's address. Behind an untrusted proxy that header can be spoofed, and the global cap is the backstop.
+
 ## Scan Filters And Shared IPs
 
 All endpoints below require the user's existing authenticated session/token. The tenant is taken from the authentication context; do not send a `tenantId` query parameter.

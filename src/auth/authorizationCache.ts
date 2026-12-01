@@ -53,20 +53,24 @@ export class AuthorizationCache {
 
     try {
       const state = await load;
-      this.entries.set(key, {
-        state,
-        expiresAt: Date.now() + this.ttlMs,
-      });
+      if (this.pending.get(key) === load) {
+        this.entries.set(key, {
+          state,
+          expiresAt: Date.now() + this.ttlMs,
+        });
 
-      while (this.entries.size > this.maxEntries) {
-        const oldestKey = this.entries.keys().next().value;
-        if (oldestKey === undefined) break;
-        this.entries.delete(oldestKey);
+        while (this.entries.size > this.maxEntries) {
+          const oldestKey = this.entries.keys().next().value;
+          if (oldestKey === undefined) break;
+          this.entries.delete(oldestKey);
+        }
       }
 
       return state;
     } finally {
-      this.pending.delete(key);
+      if (this.pending.get(key) === load) {
+        this.pending.delete(key);
+      }
     }
   }
 

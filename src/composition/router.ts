@@ -135,14 +135,13 @@ export class Router {
             headers: { ...headers, "Content-Type": "application/json" },
           });
         }
-        const authorizationCache =
-          this.authorizationCache ?? (await import("./container")).authorizationCache;
-        const authorization = await authorizationCache.get(
-          auth.context.userId,
-          auth.context.tenantId,
-        );
+        if (this.authorizationCache) {
+          const authorization = await this.authorizationCache.get(
+            auth.context.userId,
+            auth.context.tenantId,
+          );
 
-        if (!authorization || authorization.userStatus !== "active") {
+          if (!authorization || authorization.userStatus !== "active") {
           return new Response(
             JSON.stringify({
               error: "No autorizado",
@@ -163,14 +162,19 @@ export class Router {
           (membership) => membership.grantedRole === "viewer",
         );
 
-        if (!hasApplicationAccess && !(route.allowViewer && hasViewerMembership)) {
-          return new Response(
-            JSON.stringify({
-              error: "No autorizado",
-              message: "El usuario no tiene permisos de acceso.",
-            }),
-            { status: 401, headers },
-          );
+          if (
+            !auth.context.readOnly &&
+            !hasApplicationAccess &&
+            !(route.allowViewer && hasViewerMembership)
+          ) {
+            return new Response(
+              JSON.stringify({
+                error: "No autorizado",
+                message: "El usuario no tiene permisos de acceso.",
+              }),
+              { status: 401, headers },
+            );
+          }
         }
         if (route.requiresPremium && auth.context.planTier !== "premium") {
           return new Response(

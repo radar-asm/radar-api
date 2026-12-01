@@ -1,6 +1,7 @@
 import { AppError, ERROR, Errors, createErrorResponse } from "../../helpers/errorHelper";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
+import { verifyWebhookSignature } from "./webhookSignature";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import type { AuthContext } from "../types";
 import { parseScanHostFilters } from "./domain/scanFilters";
@@ -211,13 +212,29 @@ export class ScanController {
   };
 
   handleWebhook = async (req: Request): Promise<Response> => {
-    console.log("[WEBHOOK STREAM] Solicitud de webhook recibida desde AWS ECS");
     try {
       const url = new URL(req.url);
+      const rawBody = await req.text();
+      const verification = verifyWebhookSignature({
+        timestamp: req.headers.get("X-Radar-Timestamp"),
+        eventId: req.headers.get("X-Radar-Event-Id"),
+        signature: req.headers.get("X-Radar-Signature"),
+        requestTarget: `${url.pathname}${url.search}`,
+        rawBody,
+        secret: process.env.RADAR_WEBHOOK_SECRET,
+      });
+
+      if (!verification.valid) {
+        return new Response("Unauthorized webhook", { status: 401 });
+      }
+
+      if (await this.scanService.hasProcessedWebhookEvent(verification.eventId)) {
+        return new Response("Duplicate webhook ignored", { status: 200 });
+      }
+
       const numericTenantId = Number(url.searchParams.get("tenant_id"));
       const numericOrgId = Number(url.searchParams.get("org_id"));
-
-      const body = parseRadarWebhook(await req.json());
+      const body = parseRadarWebhook(JSON.parse(rawBody));
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
@@ -228,6 +245,8 @@ export class ScanController {
         body,
         scanId,
       });
+
+      await this.scanService.recordProcessedWebhookEvent(verification.eventId);
 
       if (result === "stale") {
         return new Response("Stale webhook ignored", { status: 200 });

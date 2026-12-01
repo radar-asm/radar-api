@@ -56,7 +56,7 @@ export class UserService {
       await this.tenantRepo.linkOrganization(tenantId, orgId, userId, "viewer");
 
       return { tenantId, orgId };
-    });;
+    });
   }
 
   async findUserByEmail(email: string): Promise<UserRow | undefined> {

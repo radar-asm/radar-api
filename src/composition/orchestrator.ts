@@ -4,11 +4,11 @@ import { createScannerRouter } from "../scanner/routes";
 import { createDeltaRouter } from "../delta/routes";
 import { createOrganizationRouter } from "../organizations/routes";
 import { createDemoRouter } from "../demo/routes";
-import { demoController } from "./container";
+import { authorizationCache, demoController } from "./container";
 
 export function orchestratorRouter(): Router {
   // 1. Instanciamos el Router principal (el que va a consumir Bun.serve)
-  const mainRouter = new Router();
+  const mainRouter = new Router(authorizationCache);
 
   // 2. Generamos los routers secundarios de cada módulo
   const userRouter = createUserRouter();

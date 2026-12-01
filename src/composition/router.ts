@@ -1,6 +1,7 @@
 import { requireAuth } from "../../middlewares/permision";
 import { sanitizeRequest } from "../../middlewares/sanitize";
 import type { AuthContext } from "../types";
+import type { AuthorizationCache } from "../auth/authorizationCache";
 export const ALLOWED_ORIGIN = process.env.FRONTEND_URL || "http://localhost:3000";
 console.log({ ALLOWED_ORIGIN });
 export type ControllerHandler = (
@@ -33,6 +34,8 @@ const readOnlyDeniedBody = JSON.stringify({
 });
 
 export class Router {
+  constructor(private readonly authorizationCache?: AuthorizationCache) {}
+
   // Mapa indexado por MÉTODO + PATH (ej: "POST:/api/scan")
   private routes = new Map<string, RouteDefinition>();
 
@@ -132,7 +135,8 @@ export class Router {
             headers: { ...headers, "Content-Type": "application/json" },
           });
         }
-        const { authorizationCache } = await import("./container");
+        const authorizationCache =
+          this.authorizationCache ?? (await import("./container")).authorizationCache;
         const authorization = await authorizationCache.get(
           auth.context.userId,
           auth.context.tenantId,
@@ -140,7 +144,10 @@ export class Router {
 
         if (!authorization || authorization.userStatus !== "active") {
           return new Response(
-            JSON.stringify({ error: "No autorizado", message: "La cuenta no está activa." }),
+            JSON.stringify({
+              error: "No autorizado",
+              message: "La cuenta no está activa.",
+            }),
             { status: 401, headers },
           );
         }
@@ -154,7 +161,10 @@ export class Router {
 
         if (!hasApplicationAccess && !route.allowViewer) {
           return new Response(
-            JSON.stringify({ error: "No autorizado", message: "El usuario no tiene permisos de acceso." }),
+            JSON.stringify({
+              error: "No autorizado",
+              message: "El usuario no tiene permisos de acceso.",
+            }),
             { status: 401, headers },
           );
         }

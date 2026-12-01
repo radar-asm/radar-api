@@ -6,7 +6,12 @@ export function createUserRouter(): Router {
 
   router.get(
     "/api/user",
-    async (req, _context): Promise<Response> => userController.getUserById(req),
+    async (req, context): Promise<Response> => {
+      if (!context) {
+        return Response.json({ error: "No autorizado" }, { status: 401 });
+      }
+      return userController.getUserById(req, context);
+    },
     true,
   );
   router.get(

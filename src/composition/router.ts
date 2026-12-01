@@ -159,7 +159,11 @@ export class Router {
             membership.grantedRole === "external_auditor",
         );
 
-        if (!hasApplicationAccess && !route.allowViewer) {
+        const hasViewerMembership = authorization.memberships.some(
+          (membership) => membership.grantedRole === "viewer",
+        );
+
+        if (!hasApplicationAccess && !(route.allowViewer && hasViewerMembership)) {
           return new Response(
             JSON.stringify({
               error: "No autorizado",

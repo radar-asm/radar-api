@@ -1,5 +1,4 @@
 import type {
-  CloudflareDnsResponse,
   GrantedRole,
   InvitationRow,
   MemberDTO,
@@ -20,43 +19,6 @@ export class OrganizationService {
     private emailService: EmailService,
   ) {}
 
-  private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
-    try {
-      const res = await fetch(`https://${domain}/.well-known/radar.txt`, {
-        headers: { "User-Agent": "Radar-Security-Scanner/1.0" },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) return false;
-      const remoteToken = (await res.text()).trim();
-      return remoteToken === expectedToken;
-    } catch (e) {
-      console.log(e);
-      return false;
-    }
-  }
-  private async validateDnsChallenge(domain: string, expectedToken: string): Promise<boolean> {
-    try {
-      const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`;
-      console.log("cloudflare url:", url);
-      const res = await fetch(url, {
-        headers: { Accept: "application/dns-json", "User-Agent": "Radar-Security-Scanner/1.0" },
-        signal: AbortSignal.timeout(5000),
-      });
-      console.log({ res });
-      if (!res.ok) return false;
-      const json = (await res.json()) as CloudflareDnsResponse;
-      const answers = json.Answer || [];
-      for (const a of answers) {
-        const data = typeof a.data === "string" ? a.data : String(a.data);
-        const txt = data.replace(/^"|"$/g, "").trim();
-        console.log("backend txt:", txt);
-        if (txt === expectedToken) return true;
-      }
-      return false;
-    } catch {
-      return false;
-    }
-  }
   async getCveInventory(query: CveInventoryQuery): Promise<CveInventoryResponse> {
     const [summary, paginatedItems] = await Promise.all([
       this.repo.getCveInventorySummary(query.organizationId, query.tenantId),
@@ -101,56 +63,15 @@ export class OrganizationService {
   }
 
   /**
-   * Verifica que el solicitante controle el dominio y vincula la organización al tenant.
-   *
-   * @description
-   * - QUÉ: Representa la prueba de ownership necesaria para administrar una organización.
-   * - CÓMO: Reutiliza organizaciones verificadas o compara un token publicado por DNS o HTTP antes de marcar y vincular.
-   * - PARA QUÉ: Impide reclamar dominios ajenos y habilita el alcance organizacional del tenant.
+   * Activates an organization and grants its first owner.
+   * The self-hosted installation administrator is responsible for authorizing scans.
    */
-  async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
-    const { domain, tenantId, userId, method } = params;
-    try {
-      // 1. Buscamos o creamos la organización
-      const org = await this.repo.findByDomain(domain);
-      console.log({ org });
-      if (!org) return false;
-      console.log("organizacion data:", org);
-      // Si ya está verificada, simplemente vinculamos al tenant/usuario
-      if (org.verified) {
-        console.log("linkeando organizacion a tenant");
-        await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-        return true;
-      }
-
-      // 2. MODO DEMO / BYPASS CON DESLINDE DE RESPONSABILIDAD
-      /*       if (demoBypass) { */
-      /* const marked = await this.repo.markAsVerified(org.id); */
-      /* const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner"); */
-      /* console.log({ marked, linked }); */
-      /* return true; */
-      /* } */
-
-      let isValid = false;
-      if (method === "dns") {
-        isValid = await this.validateDnsChallenge(domain, org.verification_token!);
-        console.log({ isValid });
-      } else if (method === "http") {
-        console.log("por validar el challenge http");
-        isValid = await this.validateChallenge(domain, org.verification_token!);
-        console.log({ isValid });
-      }
-
-      if (isValid) {
-        await this.repo.markAsVerified(org.id);
-        await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-        return true;
-      }
-
-      return false;
-    } catch (error) {
-      throw new Error("something went wrong", { cause: error });
-    }
+  async validateOwnership(params: {
+    domain: string;
+    tenantId: number;
+    userId: number;
+  }): Promise<boolean> {
+    return this.repo.claimOwnership(params.domain, params.tenantId, params.userId);
   }
 
   /**

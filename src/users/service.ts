@@ -1,4 +1,3 @@
-import { SignJWT } from "jose";
 import type { EmailService } from "../../helpers/emailService";
 import { Errors } from "../../helpers/errorHelper";
 import type { PostgresDatabase } from "../../infra/postgres";
@@ -21,7 +20,7 @@ export class UserService {
     email,
     password,
     companyName,
-    tenantType,
+    tenantType: _tenantType,
     domainRoot,
   }: {
     email: string;
@@ -44,39 +43,20 @@ export class UserService {
     });
 
     return this.db.transaction(async (): Promise<{ tenantId: number; orgId: number | null }> => {
-      const tenantId = await this.tenantRepo.createTenant({
-        name: companyName,
-        tenantType: tenantType,
-      });
+      const tenantId = await this.tenantRepo.getOrCreateSelfHostedTenant(companyName);
       const userId = Number(
         await this.userRepo.createNewUser({
-          tenant_id: Number(tenantId),
+          tenant_id: tenantId,
           email,
           password_hash: hashedPassword,
         }),
       );
 
-      if (tenantType === "company_internal") {
-        const orgId = await this.orgRepo.findOrCreate(domainRoot);
+      const orgId = await this.orgRepo.findOrCreate(domainRoot);
+      await this.tenantRepo.linkOrganization(tenantId, orgId, userId, "viewer");
 
-        await this.tenantRepo.linkOrganization(Number(tenantId), Number(orgId), userId, "viewer");
-
-        return { tenantId, orgId };
-      }
-      const verificationToken = await new SignJWT({
-        tenantId: Number(tenantId),
-        email: email,
-        purpose: "email_verification",
-      })
-        .setProtectedHeader({ alg: "HS256" })
-        .setIssuedAt()
-        .setExpirationTime("24h")
-        .sign(JWT_SECRET);
-
-      await this.emailService.sendVerificationEmail(email, verificationToken);
-
-      return { tenantId, orgId: null };
-    });
+      return { tenantId, orgId };
+    });;
   }
 
   async findUserByEmail(email: string): Promise<UserRow | undefined> {

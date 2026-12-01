@@ -1,10 +1,8 @@
 import type {
-  CloudflareDnsResponse,
   GrantedRole,
   InvitationRow,
   MemberDTO,
   OrganizationRow,
-  ValidateOwnershipParams,
 } from "../types";
 import { type PostgresOrganizationRepository } from "./repository";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
@@ -12,51 +10,16 @@ import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
 import type { EmailService } from "../../helpers/emailService";
 import type { CveInventoryQuery, CveInventoryResponse } from "./cveInventory.types";
+import type { AuthorizationCache } from "../auth/authorizationCache";
 
 export class OrganizationService {
   constructor(
     private repo: PostgresOrganizationRepository,
     private userService: UserService,
     private emailService: EmailService,
+    private authorizationCache?: AuthorizationCache,
   ) {}
 
-  private async validateChallenge(domain: string, expectedToken: string): Promise<boolean> {
-    try {
-      const res = await fetch(`https://${domain}/.well-known/radar.txt`, {
-        headers: { "User-Agent": "Radar-Security-Scanner/1.0" },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) return false;
-      const remoteToken = (await res.text()).trim();
-      return remoteToken === expectedToken;
-    } catch (e) {
-      console.log(e);
-      return false;
-    }
-  }
-  private async validateDnsChallenge(domain: string, expectedToken: string): Promise<boolean> {
-    try {
-      const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`;
-      console.log("cloudflare url:", url);
-      const res = await fetch(url, {
-        headers: { Accept: "application/dns-json", "User-Agent": "Radar-Security-Scanner/1.0" },
-        signal: AbortSignal.timeout(5000),
-      });
-      console.log({ res });
-      if (!res.ok) return false;
-      const json = (await res.json()) as CloudflareDnsResponse;
-      const answers = json.Answer || [];
-      for (const a of answers) {
-        const data = typeof a.data === "string" ? a.data : String(a.data);
-        const txt = data.replace(/^"|"$/g, "").trim();
-        console.log("backend txt:", txt);
-        if (txt === expectedToken) return true;
-      }
-      return false;
-    } catch {
-      return false;
-    }
-  }
   async getCveInventory(query: CveInventoryQuery): Promise<CveInventoryResponse> {
     const [summary, paginatedItems] = await Promise.all([
       this.repo.getCveInventorySummary(query.organizationId, query.tenantId),
@@ -101,56 +64,17 @@ export class OrganizationService {
   }
 
   /**
-   * Verifica que el solicitante controle el dominio y vincula la organización al tenant.
-   *
-   * @description
-   * - QUÉ: Representa la prueba de ownership necesaria para administrar una organización.
-   * - CÓMO: Reutiliza organizaciones verificadas o compara un token publicado por DNS o HTTP antes de marcar y vincular.
-   * - PARA QUÉ: Impide reclamar dominios ajenos y habilita el alcance organizacional del tenant.
+   * Activates an organization and grants its first owner.
+   * The self-hosted installation administrator is responsible for authorizing scans.
    */
-  async validateOwnership(params: ValidateOwnershipParams): Promise<boolean> {
-    const { domain, tenantId, userId, method } = params;
-    try {
-      // 1. Buscamos o creamos la organización
-      const org = await this.repo.findByDomain(domain);
-      console.log({ org });
-      if (!org) return false;
-      console.log("organizacion data:", org);
-      // Si ya está verificada, simplemente vinculamos al tenant/usuario
-      if (org.verified) {
-        console.log("linkeando organizacion a tenant");
-        await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-        return true;
-      }
-
-      // 2. MODO DEMO / BYPASS CON DESLINDE DE RESPONSABILIDAD
-      /*       if (demoBypass) { */
-      /* const marked = await this.repo.markAsVerified(org.id); */
-      /* const linked = await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner"); */
-      /* console.log({ marked, linked }); */
-      /* return true; */
-      /* } */
-
-      let isValid = false;
-      if (method === "dns") {
-        isValid = await this.validateDnsChallenge(domain, org.verification_token!);
-        console.log({ isValid });
-      } else if (method === "http") {
-        console.log("por validar el challenge http");
-        isValid = await this.validateChallenge(domain, org.verification_token!);
-        console.log({ isValid });
-      }
-
-      if (isValid) {
-        await this.repo.markAsVerified(org.id);
-        await this.repo.linkTenant(tenantId, org.id, userId, "internal_owner");
-        return true;
-      }
-
-      return false;
-    } catch (error) {
-      throw new Error("something went wrong", { cause: error });
-    }
+  async validateOwnership(params: {
+    domain: string;
+    tenantId: number;
+    userId: number;
+  }): Promise<boolean> {
+    const claimed = await this.repo.claimOwnership(params.domain, params.tenantId, params.userId);
+    if (claimed) this.authorizationCache?.invalidateUser(params.userId, params.tenantId);
+    return claimed;
   }
 
   /**
@@ -173,6 +97,7 @@ export class OrganizationService {
       userId,
       newRole,
     );
+    if (updatedUserRole) this.authorizationCache?.invalidateUser(userId, tenantId);
     return updatedUserRole;
   }
   async createOrgToken(domain: string): Promise<number> {
@@ -198,8 +123,8 @@ export class OrganizationService {
     if (!targetUser) {
       throw Errors.NotFound("user not found with that email");
     }
-    if (targetUser.tenant_type !== undefined && targetUser.tenant_type !== "mssp_auditor") {
-      throw Errors.BadRequest("Only mssp Auditors users can be added to organizations");
+    if (targetUser.tenant_id !== tenantId) {
+      throw Errors.BadRequest("Users must belong to this self-hosted installation");
     }
     const added = await this.repo.addMember(
       tenantId,
@@ -208,6 +133,7 @@ export class OrganizationService {
       newRole,
       invitedByUserId,
     );
+    if (added) this.authorizationCache?.invalidateUser(targetUser.id, tenantId);
     return added;
   }
   async getMembers(organizationId: number, tenantId: number): Promise<MemberDTO[]> {
@@ -334,9 +260,12 @@ export class OrganizationService {
       invite.invited_by, // 👈 AQUÍ RECUPERAMOS EL ID DEL INVITADOR
     );
 
+    // Invalidate even if the invitation status update loses a concurrent race:
+    // linkTenant has already changed the authorization state.
+    this.authorizationCache?.invalidateUser(acceptingUserId, invite.tenant_id);
+
     // Mark invitation accepted
-    const accepted = await this.repo.markInvitationAccepted(invite.id, acceptingUserId);
-    return accepted;
+    return this.repo.markInvitationAccepted(invite.id, acceptingUserId);
   }
 
   async findUserOrganizationByDomain(

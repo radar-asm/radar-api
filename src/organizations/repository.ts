@@ -8,6 +8,7 @@ import type {
   OrganizationMemberRole,
   OrganizationRow,
   UserOrganizationMembership,
+  UserStatus,
 } from "../types";
 import type {
   CveInventoryItem,
@@ -218,19 +219,77 @@ export class PostgresOrganizationRepository {
     organizationId: number,
     userId: number,
     role: string = "internal_owner",
-    invitedByUserId?: number | null, // 👈 Parámetro opcional
+    invitedByUserId?: number | null,
   ): Promise<void> {
-    const sql = `
-    INSERT INTO tenant_organizations (
-      tenant_id, organization_id, user_id, granted_role, invited_by
-    )
-    VALUES ($1, $2, $3, $4, $5)
-    ON CONFLICT(tenant_id, user_id, organization_id)
-    DO UPDATE SET
-      granted_role = excluded.granted_role,
-      invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
-  `;
-    await this.db.prepare(sql).run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
+    await this.db.transaction(async (): Promise<void> => {
+      await this.db
+        .prepare("SELECT id FROM organizations WHERE id = $1 FOR UPDATE")
+        .get(organizationId);
+
+      if (role === "internal_owner") {
+        const existingOwner = await this.db
+          .prepare(
+            `SELECT user_id FROM tenant_organizations
+             WHERE organization_id = $1 AND granted_role = 'internal_owner'
+               AND NOT (tenant_id = $2 AND user_id = $3)
+             LIMIT 1`,
+          )
+          .get<{ user_id: number }>(organizationId, tenantId, userId);
+        if (existingOwner) return;
+      }
+
+      const sql = `
+        INSERT INTO tenant_organizations (
+          tenant_id, organization_id, user_id, granted_role, invited_by
+        )
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (tenant_id, organization_id, user_id)
+        DO UPDATE SET
+          granted_role = excluded.granted_role,
+          invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
+      `;
+      await this.db
+        .prepare(sql)
+        .run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
+    });
+  }
+
+  /**
+   * Claims organization ownership once. Locking the organization row serializes
+   * competing claims so only one membership can become internal_owner.
+   */
+  async claimOwnership(domain: string, tenantId: number, userId: number): Promise<boolean> {
+    return this.db.transaction(async (): Promise<boolean> => {
+      const organization = await this.db
+        .prepare("SELECT id FROM organizations WHERE root_domain = $1 FOR UPDATE")
+        .get<{ id: number }>(domain);
+      if (!organization) return false;
+
+      const currentOwner = await this.db
+        .prepare(
+          "SELECT tenant_id, user_id FROM tenant_organizations WHERE organization_id = $1 AND granted_role = 'internal_owner' LIMIT 1",
+        )
+        .get<{ tenant_id: number; user_id: number }>(organization.id);
+
+      if (currentOwner) {
+        return currentOwner.tenant_id === tenantId && currentOwner.user_id === userId;
+      }
+
+      await this.db
+        .prepare("UPDATE organizations SET verified = 1 WHERE id = $1")
+        .run(organization.id);
+
+      await this.db
+        .prepare(
+          `INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role)
+           VALUES ($1, $2, $3, 'internal_owner')
+           ON CONFLICT (tenant_id, organization_id, user_id)
+           DO UPDATE SET granted_role = 'internal_owner'`,
+        )
+        .run(tenantId, organization.id, userId);
+
+      return true;
+    });
   }
 
   // 2. Marcar la organización como verificada
@@ -256,14 +315,31 @@ export class PostgresOrganizationRepository {
     userId: number,
     role: GrantedRole,
   ): Promise<boolean> {
-    const sql = `
-    UPDATE tenant_organizations
-    SET granted_role = $1
-    WHERE tenant_id = $2 AND organization_id = $3 AND user_id = $4
-  `;
+    return this.db.transaction(async (): Promise<boolean> => {
+      await this.db
+        .prepare("SELECT id FROM organizations WHERE id = $1 FOR UPDATE")
+        .get(organizationId);
 
-    const result = await this.db.prepare(sql).run(role, tenantId, organizationId, userId);
-    return result.changes > 0;
+      if (role === "internal_owner") {
+        const existingOwner = await this.db
+          .prepare(
+            `SELECT user_id FROM tenant_organizations
+             WHERE organization_id = $1 AND granted_role = 'internal_owner'
+               AND NOT (tenant_id = $2 AND user_id = $3)
+             LIMIT 1`,
+          )
+          .get<{ user_id: number }>(organizationId, tenantId, userId);
+        if (existingOwner) return false;
+      }
+
+      const sql = `
+        UPDATE tenant_organizations
+        SET granted_role = $1
+        WHERE tenant_id = $2 AND organization_id = $3 AND user_id = $4
+      `;
+      const result = await this.db.prepare(sql).run(role, tenantId, organizationId, userId);
+      return result.changes > 0;
+    });
   }
   async addMember(
     tenantId: number,
@@ -273,19 +349,81 @@ export class PostgresOrganizationRepository {
     invitedByUserId: number,
   ): Promise<boolean> {
     const sql = `
-    INSERT INTO tenant_organizations (
-      tenant_id,
-      organization_id,
-      user_id,
-      granted_role,
-      invited_by
-    )
-    VALUES ($1, $2, $3, $4, $5)
-  `;
+      INSERT INTO tenant_organizations (
+        tenant_id,
+        organization_id,
+        user_id,
+        granted_role,
+        invited_by
+      )
+      SELECT $1, $2, users.id, $4, $5
+      FROM users
+      WHERE users.id = $3 AND users.tenant_id = $1
+    `;
     const result = await this.db
       .prepare(sql)
       .run(tenantId, organizationId, userId, role, invitedByUserId);
     return result.changes > 0;
+  }
+
+  async getAuthorizationState(
+    userId: number,
+    tenantId: number,
+  ): Promise<{ userStatus: UserStatus; memberships: OrganizationMemberRole[] } | null> {
+    const rows = await this.db
+      .prepare(
+        `SELECT
+          u.status AS "userStatus",
+          to_rel.granted_role AS "grantedRole",
+          o.root_domain AS "orgDomain",
+          to_rel.organization_id AS "organizationId"
+        FROM users u
+        LEFT JOIN tenant_organizations to_rel
+          ON to_rel.user_id = u.id AND to_rel.tenant_id = u.tenant_id
+        LEFT JOIN organizations o ON o.id = to_rel.organization_id
+        WHERE u.id = $1 AND u.tenant_id = $2`,
+      )
+      .all<{
+        userStatus: string;
+        grantedRole: string | null;
+        orgDomain: string | null;
+        organizationId: number | null;
+      }>(userId, tenantId);
+
+    const user = rows[0];
+    if (!user) return null;
+
+    if (
+      user.userStatus !== "active" &&
+      user.userStatus !== "unverified" &&
+      user.userStatus !== "suspended"
+    ) {
+      throw new Error("[REPOSITORY ERROR] Estado de usuario inválido en autorización");
+    }
+
+    const memberships: OrganizationMemberRole[] = [];
+    for (const row of rows) {
+      if (
+        row.grantedRole === null ||
+        row.orgDomain === null ||
+        row.organizationId === null
+      ) {
+        continue;
+      }
+
+      memberships.push(
+        parseOrganizationMemberRole({
+          grantedRole: row.grantedRole,
+          orgDomain: row.orgDomain,
+          organizationId: row.organizationId,
+        }),
+      );
+    }
+
+    return {
+      userStatus: user.userStatus,
+      memberships,
+    };
   }
 
   async getMemberRole(

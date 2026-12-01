@@ -80,10 +80,10 @@ describe("Middleware: Authentication & Premium Guard (requireAuth / isPremium)",
       expect(res.errorResponse?.status).toBe(401);
     });
 
-    test("Debe retornar HTTP 403 si el estado del usuario no es 'active'", async () => {
+    test("No usa el estado del JWT como fuente de verdad de autorización", async () => {
       const unverifiedToken = await createTestToken({
         ...validPayload,
-        userStatus: "unverfied",
+        userStatus: "unverified",
       });
 
       const req = new Request("https://api.radar.com/data", {
@@ -92,8 +92,8 @@ describe("Middleware: Authentication & Premium Guard (requireAuth / isPremium)",
 
       const res = await requireAuth(req);
 
-      expect(res.errorResponse).toBeDefined();
-      expect(res.errorResponse?.status).toBe(403);
+      expect(res.errorResponse).toBeUndefined();
+      expect(res.context?.userStatus).toBe("unverified");
     });
 
     test("Debe validar exitosamente y retornar el contexto del usuario", async () => {

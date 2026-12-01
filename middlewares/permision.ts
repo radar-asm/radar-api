@@ -11,11 +11,7 @@ function isValidUserRole(value: unknown): value is UserRole {
 }
 
 function isValidUserStatus(value: unknown): value is UserStatus {
-  return value === "active" || value === "unverfied" || value === "suspended";
-}
-
-function isUserStatusValidated(status: UserStatus): boolean {
-  return status === "active";
+  return value === "active" || value === "unverified" || value === "suspended";
 }
 
 /**
@@ -92,19 +88,7 @@ export async function requireAuth(req: Request): Promise<{
       console.log("[requireAuth: no es valido plantier]:", planTier);
       throw new Error("Invalid planTier claim");
     }
-    if (!isValidUserStatus(userStatus)) {
-      console.log("[requireAuth: no es valido el userStatus]:", userStatus);
-      throw new Error("Invalid userStatus claim");
-    }
     const readOnly = resolveReadOnlyClaim(payload.sessionKind, payload.readOnly);
-    if (!isUserStatusValidated(userStatus)) {
-      return {
-        errorResponse: Response.json(
-          { error: "No autorizado", message: "Confirma tu email para continuar." },
-          { status: 403 },
-        ),
-      };
-    }
 
     return {
       context: {
@@ -112,7 +96,8 @@ export async function requireAuth(req: Request): Promise<{
         tenantId,
         role,
         planTier,
-        userStatus,
+        // The router replaces this placeholder with the current database value.
+        userStatus: isValidUserStatus(userStatus) ? userStatus : "active",
         tenant_type,
         readOnly,
       },

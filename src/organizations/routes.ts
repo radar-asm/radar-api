@@ -84,6 +84,8 @@ export function createOrganizationRouter(): Router {
       return orgController.validateOrg(req, context);
     },
     true,
+    false,
+    { allowViewer: true },
   );
 
   router.post(

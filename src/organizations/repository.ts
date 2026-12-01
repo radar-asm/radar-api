@@ -294,14 +294,31 @@ export class PostgresOrganizationRepository {
     userId: number,
     role: GrantedRole,
   ): Promise<boolean> {
-    const sql = `
-    UPDATE tenant_organizations
-    SET granted_role = $1
-    WHERE tenant_id = $2 AND organization_id = $3 AND user_id = $4
-  `;
+    return this.db.transaction(async (): Promise<boolean> => {
+      await this.db
+        .prepare("SELECT id FROM organizations WHERE id = $1 FOR UPDATE")
+        .get(organizationId);
 
-    const result = await this.db.prepare(sql).run(role, tenantId, organizationId, userId);
-    return result.changes > 0;
+      if (role === "internal_owner") {
+        const existingOwner = await this.db
+          .prepare(
+            `SELECT user_id FROM tenant_organizations
+             WHERE organization_id = $1 AND granted_role = 'internal_owner'
+               AND NOT (tenant_id = $2 AND user_id = $3)
+             LIMIT 1`,
+          )
+          .get<{ user_id: number }>(organizationId, tenantId, userId);
+        if (existingOwner) return false;
+      }
+
+      const sql = `
+        UPDATE tenant_organizations
+        SET granted_role = $1
+        WHERE tenant_id = $2 AND organization_id = $3 AND user_id = $4
+      `;
+      const result = await this.db.prepare(sql).run(role, tenantId, organizationId, userId);
+      return result.changes > 0;
+    });
   }
   async addMember(
     tenantId: number,

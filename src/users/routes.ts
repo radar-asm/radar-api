@@ -1,5 +1,5 @@
 import { userController } from "../composition/container";
-import { Router } from "../composition/router";
+import { READ_ONLY_SAFE, Router } from "../composition/router";
 
 export function createUserRouter(): Router {
   const router = new Router();
@@ -18,6 +18,8 @@ export function createUserRouter(): Router {
       return userController.getTenantOrganizations(req, context);
     },
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   // ==========================================

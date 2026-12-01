@@ -76,6 +76,28 @@ export class PostgresTenantRepository {
     }
   }
 
+  async isDemoTenant(tenantId: number): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT is_demo AS "isDemo" FROM tenants WHERE id = $1`)
+      .get<{ isDemo: boolean }>(tenantId);
+    return row?.isDemo === true;
+  }
+
+  /** True when the domain belongs to an organization linked to the demo tenant. */
+  async isDemoOrganizationDomain(rootDomain: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(
+        `SELECT EXISTS (
+           SELECT 1 FROM organizations o
+           JOIN tenant_organizations membership ON membership.organization_id = o.id
+           JOIN tenants t ON t.id = membership.tenant_id
+           WHERE o.root_domain = $1 AND t.is_demo = TRUE
+         ) AS "isDemo"`,
+      )
+      .get<{ isDemo: boolean }>(rootDomain);
+    return row?.isDemo === true;
+  }
+
   async linkOrganization(
     tenantId: number,
     organizationId: number,

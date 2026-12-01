@@ -293,6 +293,8 @@ export type AuthContext = {
   planTier: PlanTier;
   userStatus: UserStatus;
   tenant_type: TenantType;
+  /** True for public guest (demo) sessions. The router rejects every route not marked read-only safe. */
+  readOnly?: boolean;
 };
 
 export type OrgAuthContext = AuthContext & {

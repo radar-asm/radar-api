@@ -1,4 +1,4 @@
-import { Router } from "../composition/router";
+import { READ_ONLY_SAFE, Router } from "../composition/router";
 import { requireOrgRole, requireTenantType } from "../../middlewares/orgrole";
 import createRateLimiter from "../../middlewares/rateLimit";
 import { orgController } from "../composition/container";
@@ -217,6 +217,8 @@ export function createOrganizationRouter(): Router {
       return orgController.getCveInventory(req, authorization.newContext);
     },
     true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   return router;

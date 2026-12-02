@@ -1,5 +1,6 @@
-import type { AnalyzedTarget } from "../../../types";
+import type { VulnerabilityRecord } from "../../../../helpers/cveService";
 import { KEYWORD_REGISTRY, SENSORS } from "../../../const";
+import type { AnalyzedTarget } from "../../../types";
 import { buildRiskContext } from "./buildRiskContext";
 
 /**
@@ -23,6 +24,14 @@ interface AssetProfile {
   hasProductionIdentity: boolean;
 }
 
+interface VulnerabilitySummary {
+  total: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+}
 /**
  * Normaliza keywords para evitar diferencias de casing y espacios.
  */
@@ -256,13 +265,72 @@ function classifyCorrelatedRisk(context: RiskContext, asset: AssetProfile): numb
   return Math.min(score, 25);
 }
 
+type VulnerabilitySeverity = VulnerabilityRecord["severity"];
+
+const VULNERABILITY_SEVERITY_ORDER: Record<VulnerabilitySeverity, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+  UNKNOWN: 0,
+};
+
+function summarizeVulnerabilities(
+  vulnerabilities: readonly VulnerabilityRecord[],
+): VulnerabilitySummary {
+  const uniqueVulnerabilities = new Map<string, VulnerabilitySeverity>();
+
+  for (const vulnerability of vulnerabilities) {
+    const cveId = vulnerability.cve_id.trim().toUpperCase();
+    const currentSeverity = uniqueVulnerabilities.get(cveId);
+
+    if (
+      currentSeverity === undefined ||
+      VULNERABILITY_SEVERITY_ORDER[vulnerability.severity] >
+        VULNERABILITY_SEVERITY_ORDER[currentSeverity]
+    ) {
+      uniqueVulnerabilities.set(cveId, vulnerability.severity);
+    }
+  }
+
+  const summary: VulnerabilitySummary = {
+    total: uniqueVulnerabilities.size,
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    unknown: 0,
+  };
+
+  for (const severity of uniqueVulnerabilities.values()) {
+    switch (severity) {
+      case "CRITICAL":
+        summary.critical++;
+        break;
+      case "HIGH":
+        summary.high++;
+        break;
+      case "MEDIUM":
+        summary.medium++;
+        break;
+      case "LOW":
+        summary.low++;
+        break;
+      case "UNKNOWN":
+        summary.unknown++;
+        break;
+    }
+  }
+
+  return summary;
+}
+
 /**
  * Orquestador de clasificación contextual.
  *
  * Recibe el RiskContext y devuelve una temperatura de 0 a 100.
  * No representa una probabilidad de compromiso.
  *
- * Vulnerability Intelligence queda fuera de este clasificador.
  */
 export function calculateRiskTotal(context: RiskContext): number {
   const asset = resolveAssetProfile(context);
@@ -271,11 +339,13 @@ export function calculateRiskTotal(context: RiskContext): number {
   const impactScore = classifyAssetImpact(context, asset);
   const webScore = classifyWebExposure(context, asset);
   const correlationScore = classifyCorrelatedRisk(context, asset);
+  const summarizedVulnerabilities = summarizeVulnerabilities(context.vulnerabilities);
   console.log("calculate Risk Total", {
     networkScore,
     impactScore,
     webScore,
     correlationScore,
+    summarizedVulnerabilities,
   });
 
   const total = networkScore + impactScore + webScore + correlationScore;

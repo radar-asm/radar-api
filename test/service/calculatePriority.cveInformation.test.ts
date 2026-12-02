@@ -96,7 +96,7 @@ describe("summarizeVulnerabilities", () => {
 });
 
 describe("calculateRiskBreakdown CVE integration", () => {
-  test("includes the vulnerability summary without applying numeric weights yet", () => {
+  test("adds the bounded severity contribution to the aggregate temperature", () => {
     const target = createTarget("apache.example", {
       vulnerabilities: [
         createVulnerability("CVE-2024-0001", "CRITICAL", 9.8),
@@ -116,12 +116,68 @@ describe("calculateRiskBreakdown CVE integration", () => {
       low: 0,
       unknown: 0,
     });
+    expect(breakdown.vulnerabilityRisk).toBe(45);
 
     const baselineTarget = { ...target, vulnerabilities: [] };
     const baselineTotal = calculateRiskTotal(buildRiskContext(baselineTarget));
 
-    // CVE signals are now in the breakdown. Their contribution to the
-    // aggregate total is intentionally pending the weight calibration step.
-    expect(calculateRiskTotal(context)).toBe(baselineTotal);
+    expect(calculateRiskTotal(context)).toBe(baselineTotal + 45);
+  });
+
+  test("weights each reported severity conservatively", () => {
+    const cases: {
+      severity: VulnerabilityRecord["severity"];
+      score: number | null;
+      expectedRisk: number;
+    }[] = [
+      { severity: "CRITICAL", score: 9.8, expectedRisk: 23 },
+      { severity: "HIGH", score: 8.1, expectedRisk: 15 },
+      { severity: "MEDIUM", score: 5.3, expectedRisk: 6 },
+      { severity: "LOW", score: 2.1, expectedRisk: 1 },
+      { severity: "UNKNOWN", score: null, expectedRisk: 0 },
+    ];
+
+    for (const [index, item] of cases.entries()) {
+      const target = createTarget("node.example", {
+        vulnerabilities: [
+          createVulnerability(`CVE-2024-001${index}`, item.severity, item.score),
+        ],
+      });
+
+      expect(
+        calculateRiskBreakdown(buildRiskContext(target)).vulnerabilityRisk,
+      ).toBe(item.expectedRisk);
+    }
+  });
+
+  test("deduplicates CVEs before applying their risk contribution", () => {
+    const target = createTarget("node.example", {
+      vulnerabilities: [
+        createVulnerability("CVE-2024-0001", "LOW", 2.1),
+        createVulnerability("CVE-2024-0001", "CRITICAL", 9.8),
+        createVulnerability("CVE-2024-0001", "HIGH", 8.1),
+      ],
+    });
+
+    const breakdown = calculateRiskBreakdown(buildRiskContext(target));
+
+    expect(breakdown.vulnerabilities.total).toBe(1);
+    expect(breakdown.vulnerabilities.critical).toBe(1);
+    expect(breakdown.vulnerabilityRisk).toBe(23);
+  });
+
+  test("caps the total CVE contribution at 45 points", () => {
+    const target = createTarget("node.example", {
+      vulnerabilities: [
+        createVulnerability("CVE-2024-0001", "CRITICAL", 9.8),
+        createVulnerability("CVE-2024-0002", "CRITICAL", 9.8),
+        createVulnerability("CVE-2024-0003", "CRITICAL", 9.8),
+      ],
+    });
+
+    const breakdown = calculateRiskBreakdown(buildRiskContext(target));
+
+    expect(breakdown.vulnerabilities.critical).toBe(3);
+    expect(breakdown.vulnerabilityRisk).toBe(45);
   });
 });

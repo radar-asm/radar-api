@@ -1,5 +1,6 @@
 networks:
   radar-network:
+    name: radar-network
     driver: bridge
 
 services:
@@ -17,6 +18,9 @@ services:
     environment:
       PORT: 8080
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to a PostgreSQL connection string}
+      SCAN_WORKER_PROVIDER: ${SCAN_WORKER_PROVIDER:-local}
+      RADAR_DOCKER_NETWORK: radar-network
+      RADAR_INTERNAL_API_URL: http://radar-api:8080
     networks:
       - radar-network
 

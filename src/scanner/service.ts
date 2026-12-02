@@ -1318,4 +1318,12 @@ export class ScanService {
     );
     return "processed";
   }
+ 
+  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
+    return this.scanRepository.hasProcessedWebhookEvent(eventId);
+  }
+
+  async recordProcessedWebhookEvent(eventId: string): Promise<void> {
+    await this.scanRepository.recordProcessedWebhookEvent(eventId);
+  }
 }

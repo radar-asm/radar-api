@@ -1731,4 +1731,22 @@ export class PostgresScanRepository {
 
     return rows.map((r): string => parseWebserverRow(r));
   }
+ 
+  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
+    const receipt = await this.db
+      .prepare("SELECT event_id FROM webhook_event_receipts WHERE event_id = $1")
+      .get<{ event_id: string }>(eventId);
+    return receipt !== undefined;
+  }
+
+  async recordProcessedWebhookEvent(eventId: string): Promise<void> {
+    await this.db
+      .prepare(
+        "INSERT INTO webhook_event_receipts (event_id) VALUES ($1) ON CONFLICT (event_id) DO NOTHING",
+      )
+      .run(eventId);
+    await this.db
+      .prepare("DELETE FROM webhook_event_receipts WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'")
+      .run();
+  }
 }

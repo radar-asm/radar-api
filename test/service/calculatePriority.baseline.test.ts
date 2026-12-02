@@ -511,6 +511,7 @@ describe("Organization contextual baseline", () => {
 
       const results = organization.assets.map((asset) => {
         const context = buildRiskContext(asset);
+        const riskBreakdown = calculateRiskBreakdown(context);
 
         const temperature = calculateRiskTotal(context);
         const priority = calculatePriority(asset);
@@ -519,18 +520,7 @@ describe("Organization contextual baseline", () => {
           host: asset.host,
 
           breakdown: {
-            network:
-              context.exposure.categories.data.length > 0
-                ? 40
-                : context.exposure.categories.remote.length > 0
-                  ? 22
-                  : context.exposure.categories.devops.length > 0
-                    ? 15
-                    : context.exposure.categories.internal.length > 0
-                      ? 8
-                      : context.exposure.ports.length > 0
-                        ? 10
-                        : 0,
+            network: riskBreakdown.network,
 
             impact: context.impact.matchedKeywords.map((item) => item.keyword),
 

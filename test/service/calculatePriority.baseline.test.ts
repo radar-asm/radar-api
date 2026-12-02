@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SENSORS } from "../../src/const";
+import { buildScanSummary } from "../../src/scanner/domain/scanSummary";
 import { buildRiskContext } from "../../src/scanner/domain/heuristics/buildRiskContext";
 import {
   calculatePriority,
@@ -614,5 +615,34 @@ describe("calibrated network exposure", () => {
 
     expect(calculateRiskTotal(buildRiskContext(target))).toBe(45);
     expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
+});
+
+
+describe("global scan risk integration", () => {
+  test("sets the global status to HIGH when a recalculated asset requires high priority", () => {
+    const targets = [
+      createTarget("node.example", {
+        open_ports: [createPort(5432, "postgresql")],
+      }),
+      createTarget("www.example", {
+        open_ports: [createPort(80, "http"), createPort(443, "https")],
+      }),
+    ];
+
+    const summary = buildScanSummary(
+      targets.map((target) => ({
+        priority: calculatePriority(target),
+        webserver: target.webserver,
+        hsts: target.http_intel?.security.hsts ?? null,
+        csp: target.http_intel?.security.csp ?? null,
+        xfo: target.http_intel?.security.xfo ?? null,
+        nosniff: target.http_intel?.security.nosniff ?? null,
+        openPortsCount: target.open_ports?.length ?? 0,
+      })),
+    );
+
+    expect(summary.globalRiskScore).toBe("HIGH");
+    expect(summary.criticalHosts).toBe(1);
   });
 });

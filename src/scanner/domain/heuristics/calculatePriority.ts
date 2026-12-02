@@ -1,5 +1,6 @@
-import type { AnalyzedTarget } from "../../../types";
+import type { VulnerabilityRecord } from "../../../../helpers/cveService";
 import { KEYWORD_REGISTRY, SENSORS } from "../../../const";
+import type { AnalyzedTarget } from "../../../types";
 import { buildRiskContext } from "./buildRiskContext";
 
 /**
@@ -23,6 +24,29 @@ interface AssetProfile {
   hasProductionIdentity: boolean;
 }
 
+export interface VulnerabilitySummary {
+  total: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+}
+
+
+/**
+ * Componentes disponibles para el feedback de riesgo.
+ *
+ * Las vulnerabilidades se incorporan como señales estructuradas.
+ * Su contribución numérica queda pendiente de definir junto con los pesos.
+ */
+export interface RiskScoreBreakdown {
+  network: number;
+  impact: number;
+  web: number;
+  correlation: number;
+  vulnerabilities: VulnerabilitySummary;
+}
 /**
  * Normaliza keywords para evitar diferencias de casing y espacios.
  */
@@ -256,30 +280,109 @@ function classifyCorrelatedRisk(context: RiskContext, asset: AssetProfile): numb
   return Math.min(score, 25);
 }
 
+type VulnerabilitySeverity = VulnerabilityRecord["severity"];
+
+const VULNERABILITY_SEVERITY_ORDER: Record<VulnerabilitySeverity, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+  UNKNOWN: 0,
+};
+
+export function summarizeVulnerabilities(
+  vulnerabilities: readonly VulnerabilityRecord[],
+): VulnerabilitySummary {
+  const uniqueVulnerabilities = new Map<string, VulnerabilitySeverity>();
+
+  for (const vulnerability of vulnerabilities) {
+    const cveId = vulnerability.cve_id.trim().toUpperCase();
+    const currentSeverity = uniqueVulnerabilities.get(cveId);
+
+    if (
+      currentSeverity === undefined ||
+      VULNERABILITY_SEVERITY_ORDER[vulnerability.severity] >
+        VULNERABILITY_SEVERITY_ORDER[currentSeverity]
+    ) {
+      uniqueVulnerabilities.set(cveId, vulnerability.severity);
+    }
+  }
+
+  const summary: VulnerabilitySummary = {
+    total: uniqueVulnerabilities.size,
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    unknown: 0,
+  };
+
+  for (const severity of uniqueVulnerabilities.values()) {
+    switch (severity) {
+      case "CRITICAL":
+        summary.critical++;
+        break;
+      case "HIGH":
+        summary.high++;
+        break;
+      case "MEDIUM":
+        summary.medium++;
+        break;
+      case "LOW":
+        summary.low++;
+        break;
+      case "UNKNOWN":
+        summary.unknown++;
+        break;
+    }
+  }
+
+  return summary;
+}
+
+/**
+ * Incorpora las vulnerabilidades al conjunto de señales evaluadas por el
+ * scoring. Devuelve el resumen; su peso numérico se definirá posteriormente.
+ */
+function classifyVulnerabilityRisk(context: RiskContext): VulnerabilitySummary {
+  return summarizeVulnerabilities(context.vulnerabilities);
+}
+
+/**
+ * Construye el desglose completo de señales del activo.
+ *
+ * Las vulnerabilidades ya forman parte del flujo de evaluación, pero todavía
+ * no se suman al total porque la política de pesos está pendiente de definición.
+ */
+export function calculateRiskBreakdown(context: RiskContext): RiskScoreBreakdown {
+  const asset = resolveAssetProfile(context);
+
+  return {
+    network: classifyNetworkExposure(context, asset),
+    impact: classifyAssetImpact(context, asset),
+    web: classifyWebExposure(context, asset),
+    correlation: classifyCorrelatedRisk(context, asset),
+    vulnerabilities: classifyVulnerabilityRisk(context),
+  };
+}
+
 /**
  * Orquestador de clasificación contextual.
  *
- * Recibe el RiskContext y devuelve una temperatura de 0 a 100.
- * No representa una probabilidad de compromiso.
- *
- * Vulnerability Intelligence queda fuera de este clasificador.
+ * Devuelve una temperatura de 0 a 100. No representa una probabilidad de
+ * compromiso. Los componentes numéricos actuales se mantienen sin cambios
+ * hasta definir los pesos de Vulnerability Risk.
  */
 export function calculateRiskTotal(context: RiskContext): number {
-  const asset = resolveAssetProfile(context);
+  const breakdown = calculateRiskBreakdown(context);
 
-  const networkScore = classifyNetworkExposure(context, asset);
-  const impactScore = classifyAssetImpact(context, asset);
-  const webScore = classifyWebExposure(context, asset);
-  const correlationScore = classifyCorrelatedRisk(context, asset);
-  console.log("calculate Risk Total", {
-    networkScore,
-    impactScore,
-    webScore,
-    correlationScore,
-  });
+  console.log("calculate Risk Total", breakdown);
 
-  const total = networkScore + impactScore + webScore + correlationScore;
+  const total =
+    breakdown.network + breakdown.impact + breakdown.web + breakdown.correlation;
+
   console.log("calculate Risk Total", { total });
+
   return Math.min(100, Math.max(0, Math.round(total)));
 }
 

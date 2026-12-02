@@ -24,13 +24,28 @@ interface AssetProfile {
   hasProductionIdentity: boolean;
 }
 
-interface VulnerabilitySummary {
+export interface VulnerabilitySummary {
   total: number;
   critical: number;
   high: number;
   medium: number;
   low: number;
   unknown: number;
+}
+
+
+/**
+ * Componentes disponibles para el feedback de riesgo.
+ *
+ * Las vulnerabilidades se incorporan como señales estructuradas.
+ * Su contribución numérica queda pendiente de definir junto con los pesos.
+ */
+export interface RiskScoreBreakdown {
+  network: number;
+  impact: number;
+  web: number;
+  correlation: number;
+  vulnerabilities: VulnerabilitySummary;
 }
 /**
  * Normaliza keywords para evitar diferencias de casing y espacios.
@@ -326,30 +341,48 @@ export function summarizeVulnerabilities(
 }
 
 /**
- * Orquestador de clasificación contextual.
- *
- * Recibe el RiskContext y devuelve una temperatura de 0 a 100.
- * No representa una probabilidad de compromiso.
- *
+ * Incorpora las vulnerabilidades al conjunto de señales evaluadas por el
+ * scoring. Devuelve el resumen; su peso numérico se definirá posteriormente.
  */
-export function calculateRiskTotal(context: RiskContext): number {
+function classifyVulnerabilityRisk(context: RiskContext): VulnerabilitySummary {
+  return summarizeVulnerabilities(context.vulnerabilities);
+}
+
+/**
+ * Construye el desglose completo de señales del activo.
+ *
+ * Las vulnerabilidades ya forman parte del flujo de evaluación, pero todavía
+ * no se suman al total porque la política de pesos está pendiente de definición.
+ */
+export function calculateRiskBreakdown(context: RiskContext): RiskScoreBreakdown {
   const asset = resolveAssetProfile(context);
 
-  const networkScore = classifyNetworkExposure(context, asset);
-  const impactScore = classifyAssetImpact(context, asset);
-  const webScore = classifyWebExposure(context, asset);
-  const correlationScore = classifyCorrelatedRisk(context, asset);
-  const summarizedVulnerabilities = summarizeVulnerabilities(context.vulnerabilities);
-  console.log("calculate Risk Total", {
-    networkScore,
-    impactScore,
-    webScore,
-    correlationScore,
-    summarizedVulnerabilities,
-  });
+  return {
+    network: classifyNetworkExposure(context, asset),
+    impact: classifyAssetImpact(context, asset),
+    web: classifyWebExposure(context, asset),
+    correlation: classifyCorrelatedRisk(context, asset),
+    vulnerabilities: classifyVulnerabilityRisk(context),
+  };
+}
 
-  const total = networkScore + impactScore + webScore + correlationScore;
+/**
+ * Orquestador de clasificación contextual.
+ *
+ * Devuelve una temperatura de 0 a 100. No representa una probabilidad de
+ * compromiso. Los componentes numéricos actuales se mantienen sin cambios
+ * hasta definir los pesos de Vulnerability Risk.
+ */
+export function calculateRiskTotal(context: RiskContext): number {
+  const breakdown = calculateRiskBreakdown(context);
+
+  console.log("calculate Risk Total", breakdown);
+
+  const total =
+    breakdown.network + breakdown.impact + breakdown.web + breakdown.correlation;
+
   console.log("calculate Risk Total", { total });
+
   return Math.min(100, Math.max(0, Math.round(total)));
 }
 

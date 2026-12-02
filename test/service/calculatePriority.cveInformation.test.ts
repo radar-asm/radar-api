@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { VulnerabilityRecord } from "../../helpers/cveService";
-import { summarizeVulnerabilities } from "../../src/scanner/domain/heuristics/calculatePriority";
+import { buildRiskContext } from "../../src/scanner/domain/heuristics/buildRiskContext";
+import {
+  calculateRiskBreakdown,
+  calculateRiskTotal,
+  summarizeVulnerabilities,
+} from "../../src/scanner/domain/heuristics/calculatePriority";
+import { createTarget } from "./calculatePriority.test";
 
 function createVulnerability(
   cve_id: string,
@@ -86,5 +92,36 @@ describe("summarizeVulnerabilities", () => {
       low: 0,
       unknown: 0,
     });
+  });
+});
+
+describe("calculateRiskBreakdown CVE integration", () => {
+  test("includes the vulnerability summary without applying numeric weights yet", () => {
+    const target = createTarget("apache.example", {
+      vulnerabilities: [
+        createVulnerability("CVE-2024-0001", "CRITICAL", 9.8),
+        createVulnerability("CVE-2024-0002", "HIGH", 8.1),
+        createVulnerability("CVE-2024-0003", "HIGH", 7.5),
+      ],
+    });
+
+    const context = buildRiskContext(target);
+    const breakdown = calculateRiskBreakdown(context);
+
+    expect(breakdown.vulnerabilities).toEqual({
+      total: 3,
+      critical: 1,
+      high: 2,
+      medium: 0,
+      low: 0,
+      unknown: 0,
+    });
+
+    const baselineTarget = { ...target, vulnerabilities: [] };
+    const baselineTotal = calculateRiskTotal(buildRiskContext(baselineTarget));
+
+    // CVE signals are now in the breakdown. Their contribution to the
+    // aggregate total is intentionally pending the weight calibration step.
+    expect(calculateRiskTotal(context)).toBe(baselineTotal);
   });
 });

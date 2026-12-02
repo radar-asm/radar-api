@@ -91,7 +91,7 @@ function resolveAssetProfile(context: RiskContext): AssetProfile {
     Boolean(context.title?.trim());
 
   // Ahora cada perfil consulta directamente las categorías del registro unificado:
-  const hasAdminSurface = hasCategory(context, "access") || hasCategory(context, "administrative");
+  const hasAdminSurface = hasCategory(context, "access") || hasCategory(context, "administration");
   const hasDatabaseIdentity = hasCategory(context, "database") || hasCategory(context, "data");
   const hasSensitiveBusinessIdentity =
     hasCategory(context, "financial") || hasCategory(context, "government");
@@ -127,7 +127,7 @@ function classifyNetworkExposure(context: RiskContext, asset: AssetProfile): num
   let score = 0;
 
   if (asset.hasDataService) {
-    score += 40;
+    score += 45;
   }
 
   if (asset.hasRemoteAccess) {
@@ -146,7 +146,8 @@ function classifyNetworkExposure(context: RiskContext, asset: AssetProfile): num
     asset.hasDataService ||
     asset.hasRemoteAccess ||
     asset.hasDevopsSurface ||
-    context.exposure.categories.internal.length > 0;
+    context.exposure.categories.internal.length > 0 ||
+    context.exposure.categories.web.length > 0;
 
   // Puertos abiertos sin una categoría específica.
   if (!hasClassifiedPorts && context.exposure.ports.length > 0) {
@@ -274,7 +275,7 @@ function classifyCorrelatedRisk(context: RiskContext, asset: AssetProfile): numb
 
   // Superficie DevOps y administración remota.
   if (asset.hasDevopsSurface && asset.hasRemoteAccess) {
-    score += 5;
+    score += 8;
   }
 
   return Math.min(score, 25);

@@ -3,6 +3,7 @@ import { SENSORS } from "../../src/const";
 import { buildRiskContext } from "../../src/scanner/domain/heuristics/buildRiskContext";
 import {
   calculatePriority,
+  calculateRiskBreakdown,
   calculateRiskTotal,
 } from "../../src/scanner/domain/heuristics/calculatePriority";
 import type { AnalyzedTarget } from "../../src/types";
@@ -567,4 +568,61 @@ describe("Organization contextual baseline", () => {
       expect(results).toHaveLength(organization.assets.length);
     });
   }
+});
+
+
+describe("calibrated network exposure", () => {
+  test("does not add unexplained network risk for standard web ports", () => {
+    const target = createTarget("www.example", {
+      open_ports: [createPort(80, "http"), createPort(443, "https")],
+    });
+    const context = buildRiskContext(target);
+
+    expect(calculateRiskBreakdown(context).network).toBe(0);
+    expect(calculateRiskTotal(context)).toBe(0);
+  });
+
+  test("classifies an isolated exposed data service as HIGH", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(5432, "postgresql")],
+    });
+
+    expect(calculateRiskBreakdown(buildRiskContext(target)).network).toBe(45);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("keeps isolated remote access at MEDIUM", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(22, "ssh")],
+    });
+
+    expect(calculateRiskBreakdown(buildRiskContext(target)).network).toBe(22);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("keeps an isolated unknown port at LOW", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(12345, "unknown")],
+    });
+
+    expect(calculateRiskBreakdown(buildRiskContext(target)).network).toBe(10);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("recognizes administration identity combined with remote access", () => {
+    const target = createTarget("root.portal.example", {
+      open_ports: [createPort(22, "ssh")],
+    });
+
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("raises DevOps exposure combined with remote access to HIGH", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(8080, "http-proxy"), createPort(22, "ssh")],
+    });
+
+    expect(calculateRiskTotal(buildRiskContext(target))).toBe(45);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
 });

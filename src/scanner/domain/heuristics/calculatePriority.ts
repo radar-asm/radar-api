@@ -275,7 +275,7 @@ const VULNERABILITY_SEVERITY_ORDER: Record<VulnerabilitySeverity, number> = {
   UNKNOWN: 0,
 };
 
-function summarizeVulnerabilities(
+export function summarizeVulnerabilities(
   vulnerabilities: readonly VulnerabilityRecord[],
 ): VulnerabilitySummary {
   const uniqueVulnerabilities = new Map<string, VulnerabilitySeverity>();

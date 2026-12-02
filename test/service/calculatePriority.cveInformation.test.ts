@@ -1,96 +1,90 @@
 import { describe, expect, test } from "bun:test";
-import { calculatePriority } from "../../src/scanner/domain/heuristics/calculatePriority";
-import { createPort, createTarget } from "./calculatePriority.test";
+import type { VulnerabilityRecord } from "../../helpers/cveService";
+import { summarizeVulnerabilities } from "../../src/scanner/domain/heuristics/calculatePriority";
 
-// const organizations = [
-//   {
-//     name: "Technology CVE Enrichment",
-//     assets: [
-//       // Tecnología y versión identificadas.
-//       createTarget("apache-01.cve.example", {
-//         webserver: "Apache/2.4.49",
-//       }),
+function createVulnerability(
+  cve_id: string,
+  severity: VulnerabilityRecord["severity"],
+  score: number | null = null,
+): VulnerabilityRecord {
+  return {
+    cve_id,
+    severity,
+    score,
+    description: "",
+  };
+}
 
-//       // Misma tecnología, versión diferente.
-//       createTarget("apache-02.cve.example", {
-//         webserver: "Apache/2.4.58",
-//       }),
+describe("summarizeVulnerabilities", () => {
+  test("returns zero counts when no vulnerabilities are present", () => {
+    expect(summarizeVulnerabilities([])).toEqual({
+      total: 0,
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      unknown: 0,
+    });
+  });
 
-//       // Tecnología identificada, versión desconocida.
-//       createTarget("nginx-01.cve.example", {
-//         webserver: "nginx",
-//       }),
+  test("counts unique CVEs by severity, including UNKNOWN", () => {
+    const vulnerabilities: VulnerabilityRecord[] = [
+      createVulnerability("CVE-2024-0001", "CRITICAL", 9.8),
+      createVulnerability("CVE-2024-0002", "HIGH", 8.1),
+      createVulnerability("CVE-2024-0003", "HIGH", 7.5),
+      createVulnerability("CVE-2024-0004", "MEDIUM", 5.3),
+      createVulnerability("CVE-2024-0005", "LOW", 2.1),
+      createVulnerability("CVE-2024-0006", "UNKNOWN"),
+    ];
 
-//       // Tecnología diferente.
-//       createTarget("iis-01.cve.example", {
-//         webserver: "Microsoft-IIS/10.0",
-//       }),
+    const summary = summarizeVulnerabilities(vulnerabilities);
 
-//       // Sin fingerprint de servidor.
-//       createTarget("unknown-01.cve.example", {
-//         webserver: null,
-//         http_stack: [],
-//       }),
-//     ],
-//   },
-//   {
-//     name: "Technology CVE Enrichment",
-//     assets: [
-//       // Tecnología y versión identificadas.
-//       createTarget("apache-01.cve.example", {
-//         webserver: "Apache/2.4.49",
-//       }),
-
-//       // Misma tecnología, versión diferente.
-//       createTarget("apache-02.cve.example", {
-//         webserver: "Apache/2.4.58",
-//       }),
-
-//       // Tecnología identificada, versión desconocida.
-//       createTarget("nginx-01.cve.example", {
-//         webserver: "nginx",
-//       }),
-
-//       // Tecnología diferente.
-//       createTarget("iis-01.cve.example", {
-//         webserver: "Microsoft-IIS/10.0",
-//       }),
-
-//       // Sin fingerprint de servidor.
-//       createTarget("unknown-01.cve.example", {
-//         webserver: null,
-//         http_stack: [],
-//       }),
-//     ],
-//   },
-// ] satisfies {
-//   name: string;
-//   assets: AnalyzedTarget[];
-// }[];
-
-describe("CVE informational isolation", () => {
-  test("CVE metadata must not affect risk scoring", () => {
-    const target = createTarget("apache.example", {
-      webserver: "Apache/2.4.49",
-      open_ports: [createPort(80, "http"), createPort(443, "https")],
+    expect(summary).toEqual({
+      total: 6,
+      critical: 1,
+      high: 2,
+      medium: 1,
+      low: 1,
+      unknown: 1,
     });
 
-    const baseline = calculatePriority(target);
+    expect(
+      summary.critical + summary.high + summary.medium + summary.low + summary.unknown,
+    ).toBe(summary.total);
+  });
 
-    const enrichedTarget = {
-      ...target,
-      // Simulación de enriquecimiento informativo.
-      cves: [
-        {
-          id: "CVE-2021-41773",
-          description: "Path traversal vulnerability",
-          severity: "HIGH",
-        },
-      ],
-    };
+  test("deduplicates CVE identifiers regardless of casing and surrounding whitespace", () => {
+    const vulnerabilities: VulnerabilityRecord[] = [
+      createVulnerability("CVE-2024-0001", "HIGH"),
+      createVulnerability(" cve-2024-0001 ", "HIGH"),
+      createVulnerability("CVE-2024-0002", "LOW"),
+    ];
 
-    const enriched = calculatePriority(enrichedTarget);
+    expect(summarizeVulnerabilities(vulnerabilities)).toEqual({
+      total: 2,
+      critical: 0,
+      high: 1,
+      medium: 0,
+      low: 1,
+      unknown: 0,
+    });
+  });
 
-    expect(enriched).toEqual(baseline);
+  test("keeps the highest severity when a CVE appears more than once", () => {
+    const vulnerabilities: VulnerabilityRecord[] = [
+      createVulnerability("CVE-2024-0001", "LOW"),
+      createVulnerability("CVE-2024-0001", "CRITICAL"),
+      createVulnerability("CVE-2024-0002", "MEDIUM"),
+      createVulnerability("CVE-2024-0002", "HIGH"),
+    ];
+
+    expect(summarizeVulnerabilities(vulnerabilities)).toEqual({
+      total: 2,
+      critical: 1,
+      high: 1,
+      medium: 0,
+      low: 0,
+      unknown: 0,
+    });
   });
 });

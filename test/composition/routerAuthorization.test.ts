@@ -29,10 +29,12 @@ function createRequest(path: string, token: string, method = "GET"): Request {
 
 describe("Router authorization", () => {
   test("rejects viewer-only users from protected GET routes", async () => {
-    const cache = new AuthorizationCache(async () => ({
-      userStatus: "active",
-      memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" }],
-    }));
+    const cache = new AuthorizationCache(() =>
+      Promise.resolve({
+        userStatus: "active",
+        memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" }],
+      }),
+    );
     const router = new Router(cache);
     router.get("/private", () => Response.json({ ok: true }), true);
 
@@ -42,12 +44,14 @@ describe("Router authorization", () => {
   });
 
   test("allows an internal owner through the central authorization gate", async () => {
-    const cache = new AuthorizationCache(async () => ({
-      userStatus: "active",
-      memberships: [
-        { organizationId: 9, orgDomain: "example.test", grantedRole: "internal_owner" },
-      ],
-    }));
+    const cache = new AuthorizationCache(() =>
+      Promise.resolve({
+        userStatus: "active",
+        memberships: [
+          { organizationId: 9, orgDomain: "example.test", grantedRole: "internal_owner" },
+        ],
+      }),
+    );
     const router = new Router(cache);
     router.get("/private", () => Response.json({ ok: true }), true);
 
@@ -57,10 +61,12 @@ describe("Router authorization", () => {
   });
 
   test("allows viewer-only users to attempt only explicitly opted-in bootstrap routes", async () => {
-    const cache = new AuthorizationCache(async () => ({
-      userStatus: "active",
-      memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" }],
-    }));
+    const cache = new AuthorizationCache(() =>
+      Promise.resolve({
+        userStatus: "active",
+        memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" }],
+      }),
+    );
     const router = new Router(cache);
     router.post("/bootstrap", () => Response.json({ ok: true }), true, false, {
       allowViewer: true,
@@ -72,10 +78,12 @@ describe("Router authorization", () => {
   });
 
   test("does not let a banned-only user use the viewer bootstrap exception", async () => {
-    const cache = new AuthorizationCache(async () => ({
-      userStatus: "active",
-      memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "banned" }],
-    }));
+    const cache = new AuthorizationCache(() =>
+      Promise.resolve({
+        userStatus: "active",
+        memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "banned" }],
+      }),
+    );
     const router = new Router(cache);
     router.post("/bootstrap", () => Response.json({ ok: true }), true, false, {
       allowViewer: true,
@@ -87,12 +95,14 @@ describe("Router authorization", () => {
   });
 
   test("uses the current database status instead of the JWT status claim", async () => {
-    const cache = new AuthorizationCache(async () => ({
-      userStatus: "suspended",
-      memberships: [
-        { organizationId: 9, orgDomain: "example.test", grantedRole: "internal_owner" },
-      ],
-    }));
+    const cache = new AuthorizationCache(() =>
+      Promise.resolve({
+        userStatus: "suspended",
+        memberships: [
+          { organizationId: 9, orgDomain: "example.test", grantedRole: "internal_owner" },
+        ],
+      }),
+    );
     const router = new Router(cache);
     router.get("/private", () => Response.json({ ok: true }), true);
 

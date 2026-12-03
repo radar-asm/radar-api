@@ -14,9 +14,9 @@ describe("UserController profile authorization", () => {
   test("rejects a request for another user's profile without querying it", async () => {
     let queriedUserId: number | null = null;
     const controller = new UserController({
-      getUserById: async (userId: number) => {
+      getUserById: (userId: number) => {
         queriedUserId = userId;
-        return { userId };
+        return Promise.resolve({ userId });
       },
     } as never);
 
@@ -31,21 +31,23 @@ describe("UserController profile authorization", () => {
 
   test("uses the authenticated user when userId is omitted", async () => {
     const controller = new UserController({
-      getUserById: async (userId: number) => ({ userId }),
+      getUserById: (userId: number) => Promise.resolve({ userId }),
     } as never);
 
     const response = await controller.getUserById(
       new Request("http://localhost/api/user"),
       context,
     );
-    const body = await response.json();
+    const body = (await response.json()) as { body: { userId: number } };
 
     expect(response.status).toBe(200);
     expect(body.body.userId).toBe(context.userId);
   });
 
   test("rejects malformed user identifiers", async () => {
-    const controller = new UserController({ getUserById: async () => undefined } as never);
+    const controller = new UserController({
+      getUserById: () => Promise.resolve(undefined),
+    } as never);
     const response = await controller.getUserById(
       new Request("http://localhost/api/user?userId=not-a-number"),
       context,

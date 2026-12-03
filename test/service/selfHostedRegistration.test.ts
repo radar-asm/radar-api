@@ -16,23 +16,24 @@ describe("UserService self-hosted registration", () => {
       transaction: async <T>(callback: () => Promise<T>): Promise<T> => callback(),
     };
     const tenantRepo = {
-      isDemoOrganizationDomain: async () => false,
-      getOrCreateSelfHostedTenant: async () => 41,
-      linkOrganization: async (
+      isDemoOrganizationDomain: () => Promise.resolve(false),
+      getOrCreateSelfHostedTenant: () => Promise.resolve(41),
+      linkOrganization: (
         tenantId: number,
         organizationId: number,
         userId: number,
         role: GrantedRole,
       ) => {
         memberships.push({ tenantId, organizationId, userId, role });
+        return Promise.resolve();
       },
     };
     const userRepo = {
-      findUserByEmail: async () => undefined,
-      createNewUser: async () => nextUserId++,
+      findUserByEmail: () => Promise.resolve(undefined),
+      createNewUser: () => Promise.resolve(nextUserId++),
     };
     const organizationRepo = {
-      findOrCreate: async () => 99,
+      findOrCreate: () => Promise.resolve(99),
     };
 
     const service = new UserService(

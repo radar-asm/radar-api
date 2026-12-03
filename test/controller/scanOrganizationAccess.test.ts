@@ -14,9 +14,9 @@ describe("ScanController organization-scoped dashboard", () => {
   test("forwards organizationId to the dashboard service", async () => {
     let received: unknown[] | null = null;
     const service = {
-      getLatestScanDashboard: async (...args: unknown[]) => {
+      getLatestScanDashboard: (...args: unknown[]) => {
         received = args;
-        return null;
+        return Promise.resolve(null);
       },
     };
     const controller = new ScanController(service as never, {} as never);
@@ -36,9 +36,9 @@ describe("ScanController organization-scoped dashboard", () => {
   test("rejects invalid organizationId before querying the service", async () => {
     let serviceCalled = false;
     const service = {
-      getLatestScanDashboard: async () => {
+      getLatestScanDashboard: () => {
         serviceCalled = true;
-        return null;
+        return Promise.resolve(null);
       },
     };
     const controller = new ScanController(service as never, {} as never);
@@ -55,9 +55,9 @@ describe("ScanController organization-scoped dashboard", () => {
   test("lists memberships for self-hosted users without requiring MSSP tenant type", async () => {
     let received: unknown[] | null = null;
     const service = {
-      getMyLatestCompletedOrganizations: async (...args: unknown[]) => {
+      getMyLatestCompletedOrganizations: (...args: unknown[]) => {
         received = args;
-        return [];
+        return Promise.resolve([]);
       },
     };
     const controller = new ScanController(service as never, {} as never);

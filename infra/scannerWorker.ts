@@ -24,7 +24,7 @@ export default async function dispatchScanWorker(input: ScanWorkerInput): Promis
       return;
     default: {
       const exhaustiveCheck: never = provider;
-      throw new Error(`Unsupported scan worker provider: ${exhaustiveCheck}`);
+      throw new Error("Invalid scan worker provider state.");
     }
   }
 }

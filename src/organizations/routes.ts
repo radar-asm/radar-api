@@ -183,7 +183,7 @@ export function createOrganizationRouter(): Router {
       if (rl) return rl;
       if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
 
-      const result = msspAuditorOnly(req, context);
+      const result = companyInternalOnly(req, context);
       if (result.errorResponse) return result.errorResponse;
 
       return orgController.acceptInvite(req, context);
@@ -198,7 +198,7 @@ export function createOrganizationRouter(): Router {
       if (rl) return rl;
       if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
 
-      const result = msspAuditorOnly(req, context);
+      const result = companyInternalOnly(req, context);
       if (result.errorResponse) return result.errorResponse;
 
       return orgController.rejectInvite(req, context);

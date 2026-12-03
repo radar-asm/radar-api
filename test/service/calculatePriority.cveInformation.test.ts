@@ -54,9 +54,9 @@ describe("summarizeVulnerabilities", () => {
       unknown: 1,
     });
 
-    expect(
-      summary.critical + summary.high + summary.medium + summary.low + summary.unknown,
-    ).toBe(summary.total);
+    expect(summary.critical + summary.high + summary.medium + summary.low + summary.unknown).toBe(
+      summary.total,
+    );
   });
 
   test("deduplicates CVE identifiers regardless of casing and surrounding whitespace", () => {
@@ -139,14 +139,12 @@ describe("calculateRiskBreakdown CVE integration", () => {
 
     for (const [index, item] of cases.entries()) {
       const target = createTarget("node.example", {
-        vulnerabilities: [
-          createVulnerability(`CVE-2024-001${index}`, item.severity, item.score),
-        ],
+        vulnerabilities: [createVulnerability(`CVE-2024-001${index}`, item.severity, item.score)],
       });
 
-      expect(
-        calculateRiskBreakdown(buildRiskContext(target)).vulnerabilityRisk,
-      ).toBe(item.expectedRisk);
+      expect(calculateRiskBreakdown(buildRiskContext(target)).vulnerabilityRisk).toBe(
+        item.expectedRisk,
+      );
     }
   });
 

@@ -33,7 +33,6 @@ export interface VulnerabilitySummary {
   unknown: number;
 }
 
-
 export interface RiskScoreBreakdown {
   network: number;
   impact: number;

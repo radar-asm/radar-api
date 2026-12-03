@@ -35,7 +35,9 @@ describe("scan access and auditor organization history", (): void => {
 
     expect(capturedQuery).toContain("s.tenant_id = $1");
     expect(capturedQuery).toContain("membership.tenant_id = $1");
-    expect(capturedQuery).toContain("membership.granted_role IN ('internal_owner', 'external_auditor')");
+    expect(capturedQuery).toContain(
+      "membership.granted_role IN ('internal_owner', 'external_auditor')",
+    );
     expect(capturedQuery).toContain("s.status = 'completed'");
     expect(capturedQuery).toContain("PARTITION BY s.organization_id");
     expect(capturedQuery).toContain("WHERE scan_rank = 1");
@@ -64,7 +66,9 @@ describe("scan access and auditor organization history", (): void => {
 
     expect(capturedQuery).toContain("s.tenant_id = $2 AND s.user_id = $3");
     expect(capturedQuery).toContain("membership.tenant_id = $2");
-    expect(capturedQuery).toContain("membership.granted_role IN ('internal_owner', 'external_auditor')");
+    expect(capturedQuery).toContain(
+      "membership.granted_role IN ('internal_owner', 'external_auditor')",
+    );
     expect(capturedParameters).toEqual([81, 7, 42]);
     expect(scanTenantId).toBe(9);
   });
@@ -89,7 +93,9 @@ describe("scan access and auditor organization history", (): void => {
     expect(capturedQuery).toContain("s.target_root = $1");
     expect(capturedQuery).toContain("s.status = 'completed'");
     expect(capturedQuery).toContain("s.tenant_id = $2 AND s.user_id = $3");
-    expect(capturedQuery).toContain("membership.granted_role IN ('internal_owner', 'external_auditor')");
+    expect(capturedQuery).toContain(
+      "membership.granted_role IN ('internal_owner', 'external_auditor')",
+    );
     expect(capturedQuery).toContain("LIMIT $4");
     expect(capturedParameters).toEqual(["example.com", 7, 42, 5]);
   });

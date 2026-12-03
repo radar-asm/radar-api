@@ -95,7 +95,9 @@ export default async function localScannerWorker({
   const webhookSecret = process.env.RADAR_WEBHOOK_SECRET ?? "";
 
   if (!workerNetwork) {
-    throw new Error("SCAN_WORKER_NETWORK must identify the Docker network used by the API and worker.");
+    throw new Error(
+      "SCAN_WORKER_NETWORK must identify the Docker network used by the API and worker.",
+    );
   }
 
   const webhookUrl = new URL("/api/webhook", internalApiUrl);
@@ -144,6 +146,7 @@ export default async function localScannerWorker({
   } catch (error) {
     throw new Error(
       `Docker returned an invalid container creation response: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 

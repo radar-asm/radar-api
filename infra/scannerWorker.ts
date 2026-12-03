@@ -4,6 +4,11 @@ import type { AuthContext } from "../src/types";
 import localScannerWorker from "./localScannerWorker";
 import { getScanWorkerProvider } from "./scanWorkerConfig";
 
+function assertNever(value: never): never {
+  void value;
+  throw new Error("Invalid scan worker provider state.");
+}
+
 type ScanWorkerInput = {
   body: { target?: string; isOsintMode?: boolean };
   isOsint: boolean;
@@ -22,10 +27,8 @@ export default async function dispatchScanWorker(input: ScanWorkerInput): Promis
     case "ecs":
       await cloudWorker(input);
       return;
-    default: {
-      const exhaustiveCheck: never = provider;
-      throw new Error("Invalid scan worker provider state.");
-    }
+    default:
+      return assertNever(provider);
   }
 }
 

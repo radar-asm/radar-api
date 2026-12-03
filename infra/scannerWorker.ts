@@ -1,24 +1,45 @@
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { Errors } from "../helpers/errorHelper";
 import type { AuthContext } from "../src/types";
+import localScannerWorker from "./localScannerWorker";
+import { getScanWorkerProvider } from "./scanWorkerConfig";
 
-export default async function cloudWorker({
-  body,
-  isOsint,
-  context,
-  targetOrgId,
-  scanId,
-}: {
+type ScanWorkerInput = {
   body: { target?: string; isOsintMode?: boolean };
   isOsint: boolean;
   context: AuthContext;
   targetOrgId: number;
   scanId: number;
-}): Promise<void> {
+};
+
+export default async function dispatchScanWorker(input: ScanWorkerInput): Promise<void> {
+  const provider = getScanWorkerProvider();
+
+  switch (provider) {
+    case "local":
+      await localScannerWorker(input);
+      return;
+    case "ecs":
+      await cloudWorker(input);
+      return;
+    default: {
+      const exhaustiveCheck: never = provider;
+      throw new Error(`Unsupported scan worker provider: ${exhaustiveCheck}`);
+    }
+  }
+}
+
+async function cloudWorker({
+  body,
+  isOsint,
+  context,
+  targetOrgId,
+  scanId,
+}: ScanWorkerInput): Promise<void> {
   if (!body.target) {
     throw Errors.InvalidDomain();
   }
-  //// ECS AMAZON CONFIGURACION
+
   const publicApiUrl = process.env.PUBLIC_API_URL;
   const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
   const cluster = process.env.ECS_CLUSTER;

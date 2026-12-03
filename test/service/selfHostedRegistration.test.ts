@@ -4,7 +4,12 @@ import type { GrantedRole } from "../../src/types";
 
 describe("UserService self-hosted registration", () => {
   test("registers every new user in the same tenant as a viewer", async () => {
-    const memberships: Array<{ tenantId: number; organizationId: number; userId: number; role: GrantedRole }> = [];
+    const memberships: Array<{
+      tenantId: number;
+      organizationId: number;
+      userId: number;
+      role: GrantedRole;
+    }> = [];
     let nextUserId = 1;
 
     const db = {

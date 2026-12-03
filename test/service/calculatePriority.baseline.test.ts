@@ -561,7 +561,6 @@ describe("Organization contextual baseline", () => {
   }
 });
 
-
 describe("calibrated network exposure", () => {
   test("does not add unexplained network risk for standard web ports", () => {
     const target = createTarget("www.example", {
@@ -617,7 +616,6 @@ describe("calibrated network exposure", () => {
     expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
   });
 });
-
 
 describe("global scan risk integration", () => {
   test("sets the global status to HIGH when a recalculated asset requires high priority", () => {

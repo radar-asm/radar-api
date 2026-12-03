@@ -1,9 +1,4 @@
-import type {
-  GrantedRole,
-  InvitationRow,
-  MemberDTO,
-  OrganizationRow,
-} from "../types";
+import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
 import { type PostgresOrganizationRepository } from "./repository";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 import type { UserService } from "../users/service";

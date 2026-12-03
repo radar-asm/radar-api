@@ -48,8 +48,9 @@ describe("OrganizationService self-hosted membership", () => {
     };
     const service = new OrganizationService(repository as never, userService as never, {} as never);
 
-    await expect(service.addMember(41, 99, "viewer", 17, "external@example.test"))
-      .rejects.toThrow("Users must belong to this self-hosted installation");
+    await expect(service.addMember(41, 99, "viewer", 17, "external@example.test")).rejects.toThrow(
+      "Users must belong to this self-hosted installation",
+    );
     expect(repositoryCalls).toBe(0);
   });
 });

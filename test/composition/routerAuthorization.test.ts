@@ -31,9 +31,7 @@ describe("Router authorization", () => {
   test("rejects viewer-only users from protected GET routes", async () => {
     const cache = new AuthorizationCache(async () => ({
       userStatus: "active",
-      memberships: [
-        { organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" },
-      ],
+      memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" }],
     }));
     const router = new Router(cache);
     router.get("/private", () => Response.json({ ok: true }), true);
@@ -61,18 +59,14 @@ describe("Router authorization", () => {
   test("allows viewer-only users to attempt only explicitly opted-in bootstrap routes", async () => {
     const cache = new AuthorizationCache(async () => ({
       userStatus: "active",
-      memberships: [
-        { organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" },
-      ],
+      memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "viewer" }],
     }));
     const router = new Router(cache);
     router.post("/bootstrap", () => Response.json({ ok: true }), true, false, {
       allowViewer: true,
     });
 
-    const response = await router.resolve(
-      createRequest("/bootstrap", await createToken(), "POST"),
-    );
+    const response = await router.resolve(createRequest("/bootstrap", await createToken(), "POST"));
 
     expect(response.status).toBe(200);
   });
@@ -80,18 +74,14 @@ describe("Router authorization", () => {
   test("does not let a banned-only user use the viewer bootstrap exception", async () => {
     const cache = new AuthorizationCache(async () => ({
       userStatus: "active",
-      memberships: [
-        { organizationId: 9, orgDomain: "example.test", grantedRole: "banned" },
-      ],
+      memberships: [{ organizationId: 9, orgDomain: "example.test", grantedRole: "banned" }],
     }));
     const router = new Router(cache);
     router.post("/bootstrap", () => Response.json({ ok: true }), true, false, {
       allowViewer: true,
     });
 
-    const response = await router.resolve(
-      createRequest("/bootstrap", await createToken(), "POST"),
-    );
+    const response = await router.resolve(createRequest("/bootstrap", await createToken(), "POST"));
 
     expect(response.status).toBe(401);
   });

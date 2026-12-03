@@ -167,7 +167,6 @@ test("Edge case: owner from Org_B cannot list or revoke Org_A invites", async ()
   expect(resultRevoke.errorResponse?.status).toBe(403);
 });
 
-
 test("Self-hosted company_internal users can accept and reject organization invitations", (): void => {
   const companyInternalOnly = requireTenantType(["company_internal"]);
   const context: AuthContext = {
@@ -184,10 +183,7 @@ test("Self-hosted company_internal users can accept and reject organization invi
     context,
   );
   const rejection = companyInternalOnly(
-    jsonRequest(
-      { token: "invite-123" },
-      "http://localhost/api/org/invite/reject",
-    ),
+    jsonRequest({ token: "invite-123" }, "http://localhost/api/org/invite/reject"),
     context,
   );
 

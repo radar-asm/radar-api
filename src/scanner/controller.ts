@@ -152,8 +152,7 @@ export class ScanController {
       const urlObj = new URL(req.url);
       const target = urlObj.searchParams.get("target");
       const rawOrganizationId = urlObj.searchParams.get("organizationId");
-      const organizationId =
-        rawOrganizationId === null ? undefined : Number(rawOrganizationId);
+      const organizationId = rawOrganizationId === null ? undefined : Number(rawOrganizationId);
       if (
         organizationId !== undefined &&
         (!Number.isSafeInteger(organizationId) || organizationId <= 0)

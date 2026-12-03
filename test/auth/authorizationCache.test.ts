@@ -8,9 +8,7 @@ describe("AuthorizationCache", () => {
       loads += 1;
       return {
         userStatus: "active",
-        memberships: [
-          { organizationId: 7, orgDomain: "example.test", grantedRole: "viewer" },
-        ],
+        memberships: [{ organizationId: 7, orgDomain: "example.test", grantedRole: "viewer" }],
       };
     });
 

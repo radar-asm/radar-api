@@ -7,7 +7,7 @@ import cveService, {
 import { Errors } from "../../helpers/errorHelper";
 import { toValidDate } from "../../helpers/toValidDate";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
-import cloudWorker from "../../infra/scannerWorker";
+import dispatchScanWorker from "../../infra/scannerWorker";
 import { SENSORS } from "../const";
 import type { DeltaEngineService } from "../delta/deltaService";
 import type { OrganizationService } from "../organizations/service";
@@ -1139,7 +1139,7 @@ export class ScanService {
 
     try {
       // El worker cloud invocará handleWebhook mediante /api/webhook.
-      await cloudWorker({
+      await dispatchScanWorker({
         body,
         isOsint,
         context,

@@ -51,6 +51,9 @@ function dockerRequest(
     );
 
     req.on("error", reject);
+    req.setTimeout(15_000, () => {
+      req.destroy(new Error("Docker daemon request timed out."));
+    });
     if (body !== undefined) req.write(body);
     req.end();
   });

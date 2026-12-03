@@ -26,13 +26,14 @@ function dockerRequest(
         socketPath: process.env.DOCKER_SOCKET_PATH ?? "/var/run/docker.sock",
         path,
         method,
-        headers:
-          body === undefined
-            ? undefined
-            : {
+        ...(body === undefined
+          ? {}
+          : {
+              headers: {
                 "Content-Type": "application/json",
                 "Content-Length": Buffer.byteLength(body),
               },
+            }),
       },
       (response) => {
         let responseBody = "";

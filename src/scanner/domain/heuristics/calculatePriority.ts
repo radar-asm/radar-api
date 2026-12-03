@@ -1,5 +1,6 @@
-import type { AnalyzedTarget } from "../../../types";
+import type { VulnerabilityRecord } from "../../../../helpers/cveService";
 import { KEYWORD_REGISTRY, SENSORS } from "../../../const";
+import type { AnalyzedTarget } from "../../../types";
 import { buildRiskContext } from "./buildRiskContext";
 
 /**
@@ -23,6 +24,24 @@ interface AssetProfile {
   hasProductionIdentity: boolean;
 }
 
+export interface VulnerabilitySummary {
+  total: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+}
+
+
+export interface RiskScoreBreakdown {
+  network: number;
+  impact: number;
+  web: number;
+  correlation: number;
+  vulnerabilityRisk: number;
+  vulnerabilities: VulnerabilitySummary;
+}
 /**
  * Normaliza keywords para evitar diferencias de casing y espacios.
  */
@@ -67,7 +86,7 @@ function resolveAssetProfile(context: RiskContext): AssetProfile {
     Boolean(context.title?.trim());
 
   // Ahora cada perfil consulta directamente las categorías del registro unificado:
-  const hasAdminSurface = hasCategory(context, "access") || hasCategory(context, "administrative");
+  const hasAdminSurface = hasCategory(context, "access") || hasCategory(context, "administration");
   const hasDatabaseIdentity = hasCategory(context, "database") || hasCategory(context, "data");
   const hasSensitiveBusinessIdentity =
     hasCategory(context, "financial") || hasCategory(context, "government");
@@ -103,7 +122,7 @@ function classifyNetworkExposure(context: RiskContext, asset: AssetProfile): num
   let score = 0;
 
   if (asset.hasDataService) {
-    score += 40;
+    score += 45;
   }
 
   if (asset.hasRemoteAccess) {
@@ -122,7 +141,8 @@ function classifyNetworkExposure(context: RiskContext, asset: AssetProfile): num
     asset.hasDataService ||
     asset.hasRemoteAccess ||
     asset.hasDevopsSurface ||
-    context.exposure.categories.internal.length > 0;
+    context.exposure.categories.internal.length > 0 ||
+    context.exposure.categories.web.length > 0;
 
   // Puertos abiertos sin una categoría específica.
   if (!hasClassifiedPorts && context.exposure.ports.length > 0) {
@@ -250,36 +270,129 @@ function classifyCorrelatedRisk(context: RiskContext, asset: AssetProfile): numb
 
   // Superficie DevOps y administración remota.
   if (asset.hasDevopsSurface && asset.hasRemoteAccess) {
-    score += 5;
+    score += 8;
   }
 
   return Math.min(score, 25);
 }
 
+type VulnerabilitySeverity = VulnerabilityRecord["severity"];
+
+const VULNERABILITY_SEVERITY_ORDER: Record<VulnerabilitySeverity, number> = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1,
+  UNKNOWN: 0,
+};
+
+const VULNERABILITY_RISK_WEIGHTS: Record<VulnerabilitySeverity, number> = {
+  CRITICAL: 23,
+  HIGH: 15,
+  MEDIUM: 6,
+  LOW: 1,
+  UNKNOWN: 0,
+};
+
+const MAX_VULNERABILITY_RISK = 45;
+
+export function summarizeVulnerabilities(
+  vulnerabilities: readonly VulnerabilityRecord[],
+): VulnerabilitySummary {
+  const uniqueVulnerabilities = new Map<string, VulnerabilitySeverity>();
+
+  for (const vulnerability of vulnerabilities) {
+    const cveId = vulnerability.cve_id.trim().toUpperCase();
+    const currentSeverity = uniqueVulnerabilities.get(cveId);
+
+    if (
+      currentSeverity === undefined ||
+      VULNERABILITY_SEVERITY_ORDER[vulnerability.severity] >
+        VULNERABILITY_SEVERITY_ORDER[currentSeverity]
+    ) {
+      uniqueVulnerabilities.set(cveId, vulnerability.severity);
+    }
+  }
+
+  const summary: VulnerabilitySummary = {
+    total: uniqueVulnerabilities.size,
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    unknown: 0,
+  };
+
+  for (const severity of uniqueVulnerabilities.values()) {
+    switch (severity) {
+      case "CRITICAL":
+        summary.critical++;
+        break;
+      case "HIGH":
+        summary.high++;
+        break;
+      case "MEDIUM":
+        summary.medium++;
+        break;
+      case "LOW":
+        summary.low++;
+        break;
+      case "UNKNOWN":
+        summary.unknown++;
+        break;
+    }
+  }
+
+  return summary;
+}
+
+function classifyVulnerabilityRisk(context: RiskContext): VulnerabilitySummary {
+  return summarizeVulnerabilities(context.vulnerabilities);
+}
+
+function calculateVulnerabilityRisk(summary: VulnerabilitySummary): number {
+  const score =
+    summary.critical * VULNERABILITY_RISK_WEIGHTS.CRITICAL +
+    summary.high * VULNERABILITY_RISK_WEIGHTS.HIGH +
+    summary.medium * VULNERABILITY_RISK_WEIGHTS.MEDIUM +
+    summary.low * VULNERABILITY_RISK_WEIGHTS.LOW;
+
+  return Math.min(score, MAX_VULNERABILITY_RISK);
+}
+
+/**
+ * Construye el desglose completo de señales del activo.
+ */
+export function calculateRiskBreakdown(context: RiskContext): RiskScoreBreakdown {
+  const asset = resolveAssetProfile(context);
+  const vulnerabilities = classifyVulnerabilityRisk(context);
+
+  return {
+    network: classifyNetworkExposure(context, asset),
+    impact: classifyAssetImpact(context, asset),
+    web: classifyWebExposure(context, asset),
+    correlation: classifyCorrelatedRisk(context, asset),
+    vulnerabilityRisk: calculateVulnerabilityRisk(vulnerabilities),
+    vulnerabilities,
+  };
+}
+
 /**
  * Orquestador de clasificación contextual.
  *
- * Recibe el RiskContext y devuelve una temperatura de 0 a 100.
- * No representa una probabilidad de compromiso.
- *
- * Vulnerability Intelligence queda fuera de este clasificador.
+ * Devuelve una temperatura de 0 a 100. No representa una probabilidad de
+ * compromiso.
  */
 export function calculateRiskTotal(context: RiskContext): number {
-  const asset = resolveAssetProfile(context);
+  const breakdown = calculateRiskBreakdown(context);
 
-  const networkScore = classifyNetworkExposure(context, asset);
-  const impactScore = classifyAssetImpact(context, asset);
-  const webScore = classifyWebExposure(context, asset);
-  const correlationScore = classifyCorrelatedRisk(context, asset);
-  console.log("calculate Risk Total", {
-    networkScore,
-    impactScore,
-    webScore,
-    correlationScore,
-  });
+  const total =
+    breakdown.network +
+    breakdown.impact +
+    breakdown.web +
+    breakdown.correlation +
+    breakdown.vulnerabilityRisk;
 
-  const total = networkScore + impactScore + webScore + correlationScore;
-  console.log("calculate Risk Total", { total });
   return Math.min(100, Math.max(0, Math.round(total)));
 }
 

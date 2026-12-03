@@ -4,14 +4,12 @@ import { AuthorizationCache } from "../../src/auth/authorizationCache";
 describe("AuthorizationCache", () => {
   test("loads authorization state once and reuses it until invalidated", async () => {
     let loads = 0;
-    const cache = new AuthorizationCache(async () => {
+    const cache = new AuthorizationCache(() => {
       loads += 1;
-      return {
+      return Promise.resolve({
         userStatus: "active",
-        memberships: [
-          { organizationId: 7, orgDomain: "example.test", grantedRole: "viewer" },
-        ],
-      };
+        memberships: [{ organizationId: 7, orgDomain: "example.test", grantedRole: "viewer" }],
+      });
     });
 
     const first = await cache.get(12, 3);
@@ -28,9 +26,9 @@ describe("AuthorizationCache", () => {
 
   test("isolates cache entries by tenant and user", async () => {
     const loadedKeys: string[] = [];
-    const cache = new AuthorizationCache(async (userId, tenantId) => {
+    const cache = new AuthorizationCache((userId, tenantId) => {
       loadedKeys.push(`${tenantId}:${userId}`);
-      return { userStatus: "active", memberships: [] };
+      return Promise.resolve({ userStatus: "active", memberships: [] });
     });
 
     await cache.get(1, 10);
@@ -41,12 +39,14 @@ describe("AuthorizationCache", () => {
   });
 
   test("returns membership from cached authorization state", async () => {
-    const cache = new AuthorizationCache(async () => ({
-      userStatus: "active",
-      memberships: [
-        { organizationId: 7, orgDomain: "example.test", grantedRole: "internal_owner" },
-      ],
-    }));
+    const cache = new AuthorizationCache(() =>
+      Promise.resolve({
+        userStatus: "active",
+        memberships: [
+          { organizationId: 7, orgDomain: "example.test", grantedRole: "internal_owner" },
+        ],
+      }),
+    );
 
     const membership = await cache.getMembership(12, 3, 7);
     expect(membership?.grantedRole).toBe("internal_owner");

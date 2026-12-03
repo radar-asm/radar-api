@@ -403,11 +403,7 @@ export class PostgresOrganizationRepository {
 
     const memberships: OrganizationMemberRole[] = [];
     for (const row of rows) {
-      if (
-        row.grantedRole === null ||
-        row.orgDomain === null ||
-        row.organizationId === null
-      ) {
+      if (row.grantedRole === null || row.orgDomain === null || row.organizationId === null) {
         continue;
       }
 

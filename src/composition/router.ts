@@ -142,25 +142,25 @@ export class Router {
           );
 
           if (!authorization || authorization.userStatus !== "active") {
-          return new Response(
-            JSON.stringify({
-              error: "No autorizado",
-              message: "La cuenta no está activa.",
-            }),
-            { status: 401, headers },
+            return new Response(
+              JSON.stringify({
+                error: "No autorizado",
+                message: "La cuenta no está activa.",
+              }),
+              { status: 401, headers },
+            );
+          }
+
+          auth.context.userStatus = authorization.userStatus;
+          const hasApplicationAccess = authorization.memberships.some(
+            (membership) =>
+              membership.grantedRole === "internal_owner" ||
+              membership.grantedRole === "external_auditor",
           );
-        }
 
-        auth.context.userStatus = authorization.userStatus;
-        const hasApplicationAccess = authorization.memberships.some(
-          (membership) =>
-            membership.grantedRole === "internal_owner" ||
-            membership.grantedRole === "external_auditor",
-        );
-
-        const hasViewerMembership = authorization.memberships.some(
-          (membership) => membership.grantedRole === "viewer",
-        );
+          const hasViewerMembership = authorization.memberships.some(
+            (membership) => membership.grantedRole === "viewer",
+          );
 
           if (
             !auth.context.readOnly &&

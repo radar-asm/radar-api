@@ -28,13 +28,13 @@ export const orgRepository = new PostgresOrganizationRepository(db);
 export const authorizationCache = new AuthorizationCache((userId, tenantId) =>
   orgRepository.getAuthorizationState(userId, tenantId),
 );
-export const userService = new UserService(
-  db,
-  tenantRepository,
-  userRepository,
+export const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
+const orgService = new OrganizationService(
   orgRepository,
+  userService,
+  emailService,
+  authorizationCache,
 );
-const orgService = new OrganizationService(orgRepository, userService, emailService, authorizationCache);
 export const userController = new UserController(userService);
 export const orgController = new OrganizationController(orgService, userService);
 

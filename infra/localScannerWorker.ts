@@ -110,6 +110,12 @@ export default async function localScannerWorker({
     `/containers/create?name=${encodeURIComponent(containerName)}`,
     {
       Image: workerImage,
+      Env: [
+        `SCAN_ID=${scanId}`,
+        `IS_OSINT=${String(isOsint)}`,
+        `WEBHOOK_URL=${webhookUrl.toString()}`,
+        `RADAR_WEBHOOK_SECRET=${webhookSecret}`,
+      ],
       Cmd: [
         "run",
         "radar.ts",

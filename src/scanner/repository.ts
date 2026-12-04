@@ -279,7 +279,7 @@ export class PostgresScanRepository {
     );
     const rootDomain = hasWhois ? normalizeOrgDomain(host) : null;
 
-    return this.db.transaction(async (): Promise<number | false> => {
+    const savedTargetId = await this.db.transaction(async (): Promise<number | false> => {
       // Serializa los webhooks del mismo host incluso cuando el target todavía no existe.
       // El lock es transaccional y se libera automáticamente al confirmar o revertir.
       await this.db
@@ -419,28 +419,6 @@ export class PostgresScanRepository {
           targetId,
         );
 
-      if (target.asn || target.country) {
-        await this.db
-          .prepare(
-            `
-          INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
-          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-          ON CONFLICT(scan_id, ip) DO UPDATE SET
-            asn = COALESCE(excluded.asn, infrastructure.asn),
-            asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
-            country = COALESCE(excluded.country, infrastructure.country),
-            last_updated = CURRENT_TIMESTAMP
-        `,
-          )
-          .run(
-            numericScanId,
-            target.ip || "0.0.0.0",
-            target.asn || null,
-            target.asn_owner || null,
-            target.country || null,
-          );
-      }
-
       if (target.open_ports?.length) {
         await this.db.prepare("DELETE FROM ports WHERE target_id = $1").run(targetId);
         for (const port of target.open_ports) {
@@ -489,6 +467,33 @@ export class PostgresScanRepository {
 
       return targetId;
     });
+
+    // Infrastructure is shared by (scan_id, ip), not by host. Persist it after
+    // the host transaction so concurrent webhooks do not hold the shared IP row
+    // lock while inserting target-specific data such as vulnerabilities.
+    if (savedTargetId !== false && (target.asn || target.country)) {
+      await this.db
+        .prepare(
+          `
+        INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
+        VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+        ON CONFLICT(scan_id, ip) DO UPDATE SET
+          asn = COALESCE(excluded.asn, infrastructure.asn),
+          asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
+          country = COALESCE(excluded.country, infrastructure.country),
+          last_updated = CURRENT_TIMESTAMP
+      `,
+        )
+        .run(
+          numericScanId,
+          target.ip || "0.0.0.0",
+          target.asn || null,
+          target.asn_owner || null,
+          target.country || null,
+        );
+    }
+
+    return savedTargetId;
   }
 
   async saveHttpAttempts(

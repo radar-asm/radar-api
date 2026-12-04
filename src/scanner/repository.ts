@@ -286,6 +286,15 @@ export class PostgresScanRepository {
         .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .get(`${numericScanId}:${host}`);
 
+      // Infrastructure is shared by every host that resolves to the same IP.
+      // Serialize writers by its actual conflict key, not only by hostname.
+      const infrastructureIp = target.ip || "0.0.0.0";
+      if (target.asn || target.country) {
+        await this.db
+          .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+          .get(`infrastructure:${numericScanId}:${infrastructureIp}`);
+      }
+
       let wasCreated = false;
       let existing = await this.db
         .prepare(
@@ -1357,6 +1366,12 @@ export class PostgresScanRepository {
 
   async propagateIpIntelligence(scanId: number, ip: string, data: ASNIntel): Promise<void> {
     const asn = data.as?.match(/^AS\d+/i)?.[0] || data.as || null;
+    await this.db.transaction(async (): Promise<void> => {
+      // Use the same scan/IP lock as webhook infrastructure UPSERTs.
+      await this.db
+        .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .get(`infrastructure:${scanId}:${ip}`);
+
     await this.db
       .prepare(
         `
@@ -1386,6 +1401,7 @@ export class PostgresScanRepository {
         data.proxy !== null ? (data.proxy ? 1 : 0) : null,
         data.reverse || null,
       );
+    });
   }
 
   async getRecentScansHistory(

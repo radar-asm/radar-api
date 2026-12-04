@@ -1,6 +1,6 @@
 networks:
   radar-net:
-    name: ${SCAN_WORKER_NETWORK:-radar-net}
+    name: ${SCAN_WORKER_NETWORK:-radar_net}
     driver: bridge
     external: true
 
@@ -21,7 +21,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to a PostgreSQL connection string}
       SCAN_WORKER_IMAGE: chmod351/radar:latest
       SCAN_WORKER_PROVIDER: ${SCAN_WORKER_PROVIDER:-ecs}
-      SCAN_WORKER_NETWORK: ${SCAN_WORKER_NETWORK:-radar-net}
+      SCAN_WORKER_NETWORK: ${SCAN_WORKER_NETWORK:-radar_net}
       SELF_HOST_API_URL: ${SELF_HOST_API_URL:-http://radar-api:8080}
     networks:
       - radar-net

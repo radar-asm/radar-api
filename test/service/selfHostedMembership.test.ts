@@ -24,8 +24,10 @@ describe("OrganizationService self-hosted membership", () => {
     };
     const service = new OrganizationService(repository as never, userService as never, {} as never);
 
-    expect(service.addMember(41, 99, "viewer", 17, "employee@example.test")).toBe(true);
-    expect(calls).toEqual([[41, 99, 52, "viewer", 17]]);
+    return service.addMember(41, 99, "viewer", 17, "employee@example.test").then((added) => {
+      expect(added).toBe(true);
+      expect(calls).toEqual([[41, 99, 52, "viewer", 17]]);
+    });
   });
 
   test("rejects a user outside the installation tenant before writing membership", async () => {

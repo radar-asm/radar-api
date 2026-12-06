@@ -286,6 +286,15 @@ export class PostgresScanRepository {
         .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .get(`${numericScanId}:${host}`);
 
+      // Infrastructure is shared by every host that resolves to the same IP.
+      // Serialize writers by its actual conflict key, not only by hostname.
+      const infrastructureIp = target.ip || "0.0.0.0";
+      if (target.asn || target.country) {
+        await this.db
+          .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+          .get(`infrastructure:${numericScanId}:${infrastructureIp}`);
+      }
+
       let wasCreated = false;
       let existing = await this.db
         .prepare(
@@ -1360,9 +1369,15 @@ export class PostgresScanRepository {
 
   async propagateIpIntelligence(scanId: number, ip: string, data: ASNIntel): Promise<void> {
     const asn = data.as?.match(/^AS\d+/i)?.[0] || data.as || null;
-    await this.db
-      .prepare(
-        `
+    await this.db.transaction(async (): Promise<void> => {
+      // Use the same scan/IP lock as webhook infrastructure UPSERTs.
+      await this.db
+        .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .get(`infrastructure:${scanId}:${ip}`);
+
+      await this.db
+        .prepare(
+          `
       INSERT INTO infrastructure (
         scan_id, ip, asn, asn_owner, org, country, asname, region, hosting, iscloud, isproxy,
         reverse, ip_api_enriched, ip_api_enriched_at
@@ -1374,21 +1389,22 @@ export class PostgresScanRepository {
         reverse = EXCLUDED.reverse, ip_api_enriched = 1,
         ip_api_enriched_at = CURRENT_TIMESTAMP, last_updated = CURRENT_TIMESTAMP
     `,
-      )
-      .run(
-        scanId,
-        ip,
-        asn,
-        data.as || data.asname || null,
-        data.org || null,
-        data.country || null,
-        data.asname || null,
-        data.regionName || null,
-        data.hosting !== null ? (data.hosting ? 1 : 0) : null,
-        data.hosting === true || data.isCloud === true ? 1 : data.isCloud === null ? null : 0,
-        data.proxy !== null ? (data.proxy ? 1 : 0) : null,
-        data.reverse || null,
-      );
+        )
+        .run(
+          scanId,
+          ip,
+          asn,
+          data.as || data.asname || null,
+          data.org || null,
+          data.country || null,
+          data.asname || null,
+          data.regionName || null,
+          data.hosting !== null ? (data.hosting ? 1 : 0) : null,
+          data.hosting === true || data.isCloud === true ? 1 : data.isCloud === null ? null : 0,
+          data.proxy !== null ? (data.proxy ? 1 : 0) : null,
+          data.reverse || null,
+        );
+    });
   }
 
   async getRecentScansHistory(

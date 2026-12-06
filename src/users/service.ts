@@ -32,10 +32,6 @@ export class UserService {
     if (userExists) {
       throw Errors.BadRequest("An account with this email already exists");
     }
-    // The demo organization must stay exclusive to the demo tenant.
-    if (await this.tenantRepo.isDemoOrganizationDomain(domainRoot)) {
-      throw Errors.BadRequest("This domain is reserved for the public demo.");
-    }
     const hashedPassword = await Bun.password.hash(password, {
       algorithm: "bcrypt",
       cost: 10,
@@ -51,7 +47,8 @@ export class UserService {
         }),
       );
 
-      const orgId = await this.orgRepo.findOrCreate(domainRoot);
+      const existingOrganizationId = await this.orgRepo.findOrganizationForTenant(tenantId);
+      const orgId = existingOrganizationId ?? (await this.orgRepo.findOrCreate(domainRoot));
       await this.tenantRepo.linkOrganization(tenantId, orgId, userId, "viewer");
 
       return { tenantId, orgId };

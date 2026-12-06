@@ -11,12 +11,13 @@ describe("UserService self-hosted registration", () => {
       role: GrantedRole;
     }> = [];
     let nextUserId = 1;
+    let existingOrganizationId: number | null = null;
+    let organizationCreationCount = 0;
 
     const db = {
       transaction: <T>(callback: () => Promise<T>): Promise<T> => callback(),
     };
     const tenantRepo = {
-      isDemoOrganizationDomain: () => Promise.resolve(false),
       getOrCreateSelfHostedTenant: () => Promise.resolve(41),
       linkOrganization: (
         tenantId: number,
@@ -25,6 +26,7 @@ describe("UserService self-hosted registration", () => {
         role: GrantedRole,
       ) => {
         memberships.push({ tenantId, organizationId, userId, role });
+        existingOrganizationId = organizationId;
         return Promise.resolve();
       },
     };
@@ -33,7 +35,12 @@ describe("UserService self-hosted registration", () => {
       createNewUser: () => Promise.resolve(nextUserId++),
     };
     const organizationRepo = {
-      findOrCreate: () => Promise.resolve(99),
+      findOrganizationForTenant: () => Promise.resolve(existingOrganizationId),
+      findOrCreate: () => {
+        organizationCreationCount += 1;
+        existingOrganizationId = 99;
+        return Promise.resolve(99);
+      },
     };
 
     const service = new UserService(
@@ -63,5 +70,7 @@ describe("UserService self-hosted registration", () => {
     expect(memberships).toHaveLength(2);
     expect(memberships.map((membership) => membership.tenantId)).toEqual([41, 41]);
     expect(memberships.map((membership) => membership.role)).toEqual(["viewer", "viewer"]);
+    expect(memberships.map((membership) => membership.organizationId)).toEqual([99, 99]);
+    expect(organizationCreationCount).toBe(1);
   });
 });

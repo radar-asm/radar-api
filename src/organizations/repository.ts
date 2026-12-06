@@ -175,6 +175,15 @@ export class PostgresOrganizationRepository {
     return uniqueToken;
   }
 
+  async findOrganizationForTenant(tenantId: number): Promise<number | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT organization_id FROM tenant_organizations WHERE tenant_id = $1 ORDER BY organization_id ASC LIMIT 1",
+      )
+      .get<{ organization_id: number }>(tenantId);
+    return row?.organization_id ?? null;
+  }
+
   async findOrCreate(domain: string): Promise<number> {
     const existing = await this.findByDomain(domain);
     if (existing) {

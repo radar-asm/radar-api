@@ -158,7 +158,7 @@ export class PostgresDatabase {
     durationMs: number,
   ): void {
     const roundedDuration = this.roundDuration(durationMs);
-    const normalizedStatement = statement.replace(/\\s+/g, " ").trim().slice(0, 240);
+    const normalizedStatement = statement.replace(/\s+/g, " ").trim().slice(0, 240);
     const operation = normalizedStatement.match(/^[a-z]+/i)?.[0]?.toUpperCase() ?? "UNKNOWN";
 
     timing.queryCount += 1;

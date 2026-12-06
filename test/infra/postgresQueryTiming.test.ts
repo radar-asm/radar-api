@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { PostgresDatabase } from "../../infra/postgres";
 
 describe("Postgres query timing scopes", () => {
-  test("records a scope summary without logging query parameter values", async () => {
-    const database = new PostgresDatabase(
-      "postgres://postgres:postgres@127.0.0.1:5432/radar_test",
-    );
+  test("records SQL duration without logging bound parameter values", async () => {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+      throw new Error("DATABASE_URL is required for PostgreSQL timing tests.");
+    }
+
+    const database = new PostgresDatabase(connectionString);
     const originalInfo = console.info;
     const messages: unknown[][] = [];
     console.info = (...args: unknown[]): void => {
@@ -13,17 +16,20 @@ describe("Postgres query timing scopes", () => {
     };
 
     try {
-      const result = await database.withQueryTiming("webhook.saveTarget", async () => "saved");
+      const result = await database.withQueryTiming("webhook.saveTarget", () =>
+        database.prepare("SELECT $1::text AS value").get<{ value: string }>("sensitive-value"),
+      );
 
-      expect(result).toBe("saved");
+      expect(result?.value).toBe("sensitive-value");
       const summary = messages.find((entry) => entry[0] === "[POSTGRES SCOPE TIMING]")?.[1];
       expect(summary).toMatchObject({
         scope: "webhook.saveTarget",
         outcome: "success",
-        queryCount: 0,
-        sqlDurationMs: 0,
+        queryCount: 1,
         slowQueryCount: 0,
+        slowestOperation: "SELECT",
       });
+      expect(JSON.stringify(messages)).not.toContain("sensitive-value");
     } finally {
       console.info = originalInfo;
       await database.close();

@@ -281,227 +281,227 @@ export class PostgresScanRepository {
 
     return this.db.withQueryTiming("webhook.saveTarget", () =>
       this.db.transaction(async (): Promise<number | false> => {
-      // Serializa los webhooks del mismo host incluso cuando el target todavía no existe.
-      // El lock es transaccional y se libera automáticamente al confirmar o revertir.
-      await this.db
-        .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .get(`${numericScanId}:${host}`);
-
-      // Infrastructure is shared by every host that resolves to the same IP.
-      // Serialize writers by its actual conflict key, not only by hostname.
-      const infrastructureIp = target.ip || "0.0.0.0";
-      if (target.asn || target.country) {
+        // Serializa los webhooks del mismo host incluso cuando el target todavía no existe.
+        // El lock es transaccional y se libera automáticamente al confirmar o revertir.
         await this.db
           .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-          .get(`infrastructure:${numericScanId}:${infrastructureIp}`);
-      }
-
-      let wasCreated = false;
-      let existing = await this.db
-        .prepare(
-          `
-        SELECT id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
-        FROM targets
-        WHERE scan_id = $1 AND host = $2
-        FOR UPDATE
-      `,
-        )
-        .get<{ id: number; analysisPhase: AnalysisPhase; analysisState: AnalysisState }>(
-          numericScanId,
-          host,
-        );
-
-      if (!existing) {
-        existing = await this.db
+          .get(`${numericScanId}:${host}`);
+  
+        // Infrastructure is shared by every host that resolves to the same IP.
+        // Serialize writers by its actual conflict key, not only by hostname.
+        const infrastructureIp = target.ip || "0.0.0.0";
+        if (target.asn || target.country) {
+          await this.db
+            .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .get(`infrastructure:${numericScanId}:${infrastructureIp}`);
+        }
+  
+        let wasCreated = false;
+        let existing = await this.db
           .prepare(
             `
-          INSERT INTO targets (
-            scan_id, host, ip, priority, scan_status,
-            analysis_phase, analysis_state, analysis_confidence, evidence_json
-          ) VALUES ($1, $2, $3, $4, 'PROCESSING', $5, $6, $7, $8)
-          RETURNING id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
+          SELECT id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
+          FROM targets
+          WHERE scan_id = $1 AND host = $2
+          FOR UPDATE
         `,
           )
           .get<{ id: number; analysisPhase: AnalysisPhase; analysisState: AnalysisState }>(
             numericScanId,
             host,
-            target.ip || "0.0.0.0",
+          );
+  
+        if (!existing) {
+          existing = await this.db
+            .prepare(
+              `
+            INSERT INTO targets (
+              scan_id, host, ip, priority, scan_status,
+              analysis_phase, analysis_state, analysis_confidence, evidence_json
+            ) VALUES ($1, $2, $3, $4, 'PROCESSING', $5, $6, $7, $8)
+            RETURNING id, analysis_phase AS "analysisPhase", analysis_state AS "analysisState"
+          `,
+            )
+            .get<{ id: number; analysisPhase: AnalysisPhase; analysisState: AnalysisState }>(
+              numericScanId,
+              host,
+              target.ip || "0.0.0.0",
+              priority,
+              analysisPhase,
+              analysisState,
+              analysisConfidence,
+              evidenceJson,
+            );
+          wasCreated = true;
+        }
+  
+        if (!existing) {
+          throw new Error(`Could not create target ${host} for scan ${numericScanId}`);
+        }
+  
+        // La fase nunca retrocede. Dentro de una misma fase, "complete" es terminal:
+        // un webhook parcial/duplicado que llegue tarde no puede degradar el resultado.
+        // El primer webhook también debe persistir sus campos aunque ya llegue completo.
+        if (
+          !wasCreated &&
+          (analysisPhase < (existing.analysisPhase ?? 0) ||
+            (analysisPhase === existing.analysisPhase && existing.analysisState === "complete"))
+        ) {
+          return false;
+        }
+  
+        const targetId = existing.id;
+  
+        if (hasWhois && rootDomain) {
+          const whois = target.whois;
+          await this.db
+            .prepare(
+              `
+            INSERT INTO whois_data (
+              root_domain, registrar, creationdate, expirationdate, nameservers, raw, emails
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+            ON CONFLICT(root_domain) DO UPDATE SET
+              registrar = COALESCE(NULLIF(excluded.registrar, ''), whois_data.registrar),
+              creationdate = COALESCE(NULLIF(excluded.creationdate, ''), whois_data.creationdate),
+              expirationdate = COALESCE(NULLIF(excluded.expirationdate, ''), whois_data.expirationdate),
+              nameservers = COALESCE(NULLIF(excluded.nameservers, '[]'), whois_data.nameservers),
+              raw = COALESCE(NULLIF(excluded.raw, ''), whois_data.raw),
+              emails = COALESCE(NULLIF(excluded.emails, ''), whois_data.emails)
+          `,
+            )
+            .run(
+              rootDomain,
+              whois?.registrar || "",
+              whois?.creationDate || "",
+              whois?.expirationDate || "",
+              JSON.stringify(whois?.nameServers || []),
+              whoisRaw || "",
+              typeof whois?.emails === "string" ? whois.emails : JSON.stringify(whois?.emails || []),
+            );
+        }
+  
+        const hstsVal = target.http_intel?.security?.hsts;
+        const cspVal = target.http_intel?.security?.csp;
+        const xfoVal = target.http_intel?.security?.xfo;
+        const nosniffVal = target.http_intel?.security?.nosniff;
+  
+        await this.db
+          .prepare(
+            `
+          UPDATE targets
+          SET ip = COALESCE($1, ip), url = COALESCE($2, url),
+              root_domain = COALESCE($3, root_domain), status_code = COALESCE($4, status_code),
+              title = COALESCE($5, title), whois_raw = COALESCE($6, whois_raw),
+              webserver = COALESCE($7, webserver), cdn = COALESCE($8, cdn),
+              action = COALESCE($9, action), priority = COALESCE($10, priority),
+              app_status = COALESCE($11, app_status),
+              is_server_trustful = COALESCE($12, is_server_trustful),
+              hsts = COALESCE($13, hsts), csp = COALESCE($14, csp),
+              xfo = COALESCE($15, xfo), nosniff = COALESCE($16, nosniff),
+              analysis_phase = $17, analysis_state = $18, analysis_confidence = $19,
+              evidence_json = COALESCE($20, evidence_json)
+          WHERE id = $21
+        `,
+          )
+          .run(
+            target.ip && target.ip !== "0.0.0.0" ? target.ip : null,
+            target.url || null,
+            rootDomain || null,
+            target.status_code && target.status_code >= 100 && target.status_code <= 599
+              ? target.status_code
+              : null,
+            target.title || null,
+            whoisRaw,
+            target.webserver && target.webserver !== "Desconocido" ? target.webserver : null,
+            target.cdn === null || target.cdn === undefined ? null : target.cdn ? 1 : 0,
+            target.action ?? null,
             priority,
+            appStatus,
+            isServerTrustful ? 1 : 0,
+            hstsVal == null ? null : hstsVal ? 1 : 0,
+            cspVal == null ? null : cspVal ? 1 : 0,
+            xfoVal == null ? null : xfoVal ? 1 : 0,
+            nosniffVal == null ? null : nosniffVal ? 1 : 0,
             analysisPhase,
             analysisState,
             analysisConfidence,
             evidenceJson,
+            targetId,
           );
-        wasCreated = true;
-      }
-
-      if (!existing) {
-        throw new Error(`Could not create target ${host} for scan ${numericScanId}`);
-      }
-
-      // La fase nunca retrocede. Dentro de una misma fase, "complete" es terminal:
-      // un webhook parcial/duplicado que llegue tarde no puede degradar el resultado.
-      // El primer webhook también debe persistir sus campos aunque ya llegue completo.
-      if (
-        !wasCreated &&
-        (analysisPhase < (existing.analysisPhase ?? 0) ||
-          (analysisPhase === existing.analysisPhase && existing.analysisState === "complete"))
-      ) {
-        return false;
-      }
-
-      const targetId = existing.id;
-
-      if (hasWhois && rootDomain) {
-        const whois = target.whois;
-        await this.db
-          .prepare(
-            `
-          INSERT INTO whois_data (
-            root_domain, registrar, creationdate, expirationdate, nameservers, raw, emails
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-          ON CONFLICT(root_domain) DO UPDATE SET
-            registrar = COALESCE(NULLIF(excluded.registrar, ''), whois_data.registrar),
-            creationdate = COALESCE(NULLIF(excluded.creationdate, ''), whois_data.creationdate),
-            expirationdate = COALESCE(NULLIF(excluded.expirationdate, ''), whois_data.expirationdate),
-            nameservers = COALESCE(NULLIF(excluded.nameservers, '[]'), whois_data.nameservers),
-            raw = COALESCE(NULLIF(excluded.raw, ''), whois_data.raw),
-            emails = COALESCE(NULLIF(excluded.emails, ''), whois_data.emails)
-        `,
-          )
-          .run(
-            rootDomain,
-            whois?.registrar || "",
-            whois?.creationDate || "",
-            whois?.expirationDate || "",
-            JSON.stringify(whois?.nameServers || []),
-            whoisRaw || "",
-            typeof whois?.emails === "string" ? whois.emails : JSON.stringify(whois?.emails || []),
-          );
-      }
-
-      const hstsVal = target.http_intel?.security?.hsts;
-      const cspVal = target.http_intel?.security?.csp;
-      const xfoVal = target.http_intel?.security?.xfo;
-      const nosniffVal = target.http_intel?.security?.nosniff;
-
-      await this.db
-        .prepare(
-          `
-        UPDATE targets
-        SET ip = COALESCE($1, ip), url = COALESCE($2, url),
-            root_domain = COALESCE($3, root_domain), status_code = COALESCE($4, status_code),
-            title = COALESCE($5, title), whois_raw = COALESCE($6, whois_raw),
-            webserver = COALESCE($7, webserver), cdn = COALESCE($8, cdn),
-            action = COALESCE($9, action), priority = COALESCE($10, priority),
-            app_status = COALESCE($11, app_status),
-            is_server_trustful = COALESCE($12, is_server_trustful),
-            hsts = COALESCE($13, hsts), csp = COALESCE($14, csp),
-            xfo = COALESCE($15, xfo), nosniff = COALESCE($16, nosniff),
-            analysis_phase = $17, analysis_state = $18, analysis_confidence = $19,
-            evidence_json = COALESCE($20, evidence_json)
-        WHERE id = $21
-      `,
-        )
-        .run(
-          target.ip && target.ip !== "0.0.0.0" ? target.ip : null,
-          target.url || null,
-          rootDomain || null,
-          target.status_code && target.status_code >= 100 && target.status_code <= 599
-            ? target.status_code
-            : null,
-          target.title || null,
-          whoisRaw,
-          target.webserver && target.webserver !== "Desconocido" ? target.webserver : null,
-          target.cdn === null || target.cdn === undefined ? null : target.cdn ? 1 : 0,
-          target.action ?? null,
-          priority,
-          appStatus,
-          isServerTrustful ? 1 : 0,
-          hstsVal == null ? null : hstsVal ? 1 : 0,
-          cspVal == null ? null : cspVal ? 1 : 0,
-          xfoVal == null ? null : xfoVal ? 1 : 0,
-          nosniffVal == null ? null : nosniffVal ? 1 : 0,
-          analysisPhase,
-          analysisState,
-          analysisConfidence,
-          evidenceJson,
-          targetId,
-        );
-
-      if (target.open_ports?.length) {
-        await this.db.prepare("DELETE FROM ports WHERE target_id = $1").run(targetId);
-        for (const port of target.open_ports) {
+  
+        if (target.open_ports?.length) {
+          await this.db.prepare("DELETE FROM ports WHERE target_id = $1").run(targetId);
+          for (const port of target.open_ports) {
+            await this.db
+              .prepare(
+                `
+              INSERT INTO ports (target_id, port, protocol, transport, service, version)
+              VALUES ($1, $2, $3, $4, $5, $6)
+            `,
+              )
+              .run(
+                targetId,
+                port.port,
+                port.protocol || 1,
+                port.transport || 20,
+                port.service || "unknown",
+                port.version || null,
+              );
+          }
+        }
+  
+        if (target.http_stack?.length) {
+          await this.db.prepare("DELETE FROM http_stack WHERE target_id = $1").run(targetId);
+          for (const technology of target.http_stack) {
+            await this.db
+              .prepare("INSERT INTO http_stack (target_id, name, version) VALUES ($1, $2, $3)")
+              .run(targetId, technology.name, technology.version || null);
+          }
+        }
+  
+        if (target.vulnerabilities && target.vulnerabilities.length > 0) {
+          // Limpiamos las vulnerabilidades anteriores de este target para evitar duplicados en re-análisis
+          await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(targetId);
+  
+          for (const vuln of target.vulnerabilities) {
+            await this.db
+              .prepare(
+                `
+              INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
+              VALUES ($1, $2, $3, $4, $5)
+            `,
+              )
+              .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
+          }
+        }
+  
+        // Infrastructure is shared by (scan_id, ip), unlike target-specific
+        // observations. Acquire its row lock after target, port, stack and CVE writes
+        // so the transaction does not hold the shared IP lock during further writes.
+        if (target.asn || target.country) {
           await this.db
             .prepare(
               `
-            INSERT INTO ports (target_id, port, protocol, transport, service, version)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
+            VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+            ON CONFLICT(scan_id, ip) DO UPDATE SET
+              asn = COALESCE(excluded.asn, infrastructure.asn),
+              asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
+              country = COALESCE(excluded.country, infrastructure.country),
+              last_updated = CURRENT_TIMESTAMP
           `,
             )
             .run(
-              targetId,
-              port.port,
-              port.protocol || 1,
-              port.transport || 20,
-              port.service || "unknown",
-              port.version || null,
+              numericScanId,
+              target.ip || "0.0.0.0",
+              target.asn || null,
+              target.asn_owner || null,
+              target.country || null,
             );
         }
-      }
-
-      if (target.http_stack?.length) {
-        await this.db.prepare("DELETE FROM http_stack WHERE target_id = $1").run(targetId);
-        for (const technology of target.http_stack) {
-          await this.db
-            .prepare("INSERT INTO http_stack (target_id, name, version) VALUES ($1, $2, $3)")
-            .run(targetId, technology.name, technology.version || null);
-        }
-      }
-
-      if (target.vulnerabilities && target.vulnerabilities.length > 0) {
-        // Limpiamos las vulnerabilidades anteriores de este target para evitar duplicados en re-análisis
-        await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(targetId);
-
-        for (const vuln of target.vulnerabilities) {
-          await this.db
-            .prepare(
-              `
-            INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
-            VALUES ($1, $2, $3, $4, $5)
-          `,
-            )
-            .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
-        }
-      }
-
-      // Infrastructure is shared by (scan_id, ip), unlike target-specific
-      // observations. Acquire its row lock after target, port, stack and CVE writes
-      // so the transaction does not hold the shared IP lock during further writes.
-      if (target.asn || target.country) {
-        await this.db
-          .prepare(
-            `
-          INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
-          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-          ON CONFLICT(scan_id, ip) DO UPDATE SET
-            asn = COALESCE(excluded.asn, infrastructure.asn),
-            asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
-            country = COALESCE(excluded.country, infrastructure.country),
-            last_updated = CURRENT_TIMESTAMP
-        `,
-          )
-          .run(
-            numericScanId,
-            target.ip || "0.0.0.0",
-            target.asn || null,
-            target.asn_owner || null,
-            target.country || null,
-          );
-      }
-
-      return targetId;
-      }),
+  
+        return targetId;
+        }),
     );
   }
 
@@ -517,41 +517,41 @@ export class PostgresScanRepository {
       if (!target || !attempts.length) return 0;
 
       return this.db.transaction(async (): Promise<number> => {
-      let inserted = 0;
-      for (const [ordinal, attempt] of attempts.entries()) {
-        if (!attempt?.method || attempt.method === "none") continue;
-        const statusCode =
-          Number.isInteger(attempt.status) && attempt.status >= 100 && attempt.status <= 599
-            ? attempt.status
-            : null;
-        const sizeBytes =
-          Number.isFinite(attempt.size) && attempt.size >= 0 ? Math.floor(attempt.size) : null;
-        const result = await this.db
-          .prepare(
-            `
-          INSERT INTO http_attempts (
-            target_id, ordinal, kind, method, request_header, status_code,
-            size_bytes, size_complete, error, attempted_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-          ON CONFLICT(target_id, ordinal) DO NOTHING
-        `,
-          )
-          .run(
-            target.id,
-            ordinal,
-            attempt.header === null ? "baseline" : "header_probe",
-            attempt.method,
-            attempt.header,
-            statusCode,
-            sizeBytes,
-            typeof attempt.size_complete === "boolean" ? Number(attempt.size_complete) : null,
-            attempt.error || null,
-            attempt.timestamp || new Date().toISOString(),
-          );
-        inserted += result.changes;
-      }
-        return inserted;
-      });
+        let inserted = 0;
+        for (const [ordinal, attempt] of attempts.entries()) {
+          if (!attempt?.method || attempt.method === "none") continue;
+          const statusCode =
+            Number.isInteger(attempt.status) && attempt.status >= 100 && attempt.status <= 599
+              ? attempt.status
+              : null;
+          const sizeBytes =
+            Number.isFinite(attempt.size) && attempt.size >= 0 ? Math.floor(attempt.size) : null;
+          const result = await this.db
+            .prepare(
+              `
+            INSERT INTO http_attempts (
+              target_id, ordinal, kind, method, request_header, status_code,
+              size_bytes, size_complete, error, attempted_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            ON CONFLICT(target_id, ordinal) DO NOTHING
+          `,
+            )
+            .run(
+              target.id,
+              ordinal,
+              attempt.header === null ? "baseline" : "header_probe",
+              attempt.method,
+              attempt.header,
+              statusCode,
+              sizeBytes,
+              typeof attempt.size_complete === "boolean" ? Number(attempt.size_complete) : null,
+              attempt.error || null,
+              attempt.timestamp || new Date().toISOString(),
+            );
+          inserted += result.changes;
+        }
+          return inserted;
+        });
     });
   }
 

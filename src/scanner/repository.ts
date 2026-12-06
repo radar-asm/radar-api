@@ -14,6 +14,7 @@ import type {
   HostDetailInfans,
   INFRA_TYPE,
   OpenPort,
+  RadarWebhookRequest,
   WhoisIntel,
 } from "../types";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
@@ -1751,23 +1752,140 @@ export class PostgresScanRepository {
     return rows.map((r): string => parseWebserverRow(r));
   }
 
-  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
-    const receipt = await this.db
-      .prepare("SELECT event_id FROM webhook_event_receipts WHERE event_id = $1")
-      .get<{ event_id: string }>(eventId);
-    return receipt !== undefined;
+  async enqueueWebhookEvent(input: {
+    eventId: string;
+    tenantId: number;
+    organizationId: number;
+    scanId: number;
+    body: RadarWebhookRequest;
+  }): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `INSERT INTO webhook_event_receipts (
+          event_id, tenant_id, organization_id, scan_id, payload, status
+        ) VALUES ($1, $2, $3, $4, $5::jsonb, 'pending')
+        ON CONFLICT (event_id) DO NOTHING`,
+      )
+      .run(
+        input.eventId,
+        input.tenantId,
+        input.organizationId,
+        input.scanId,
+        JSON.stringify(input.body),
+      );
+
+    return result.changes > 0;
   }
 
-  async recordProcessedWebhookEvent(eventId: string): Promise<void> {
+  async claimNextWebhookEvent(): Promise<{
+    eventId: string;
+    tenantId: number;
+    organizationId: number;
+    scanId: number;
+    body: RadarWebhookRequest;
+    attempts: number;
+  } | null> {
+    return this.db.transaction(async () => {
+      const job = await this.db
+        .prepare(
+          `SELECT
+            event_id AS "eventId",
+            tenant_id AS "tenantId",
+            organization_id AS "organizationId",
+            scan_id AS "scanId",
+            payload AS body,
+            attempts
+          FROM webhook_event_receipts
+          WHERE (
+            status = 'pending'
+            AND (retry_at IS NULL OR retry_at <= CURRENT_TIMESTAMP)
+          ) OR (
+            status = 'processing'
+            AND locked_until <= CURRENT_TIMESTAMP
+          )
+          ORDER BY received_at ASC, event_id ASC
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED`,
+        )
+        .get<{
+          eventId: string;
+          tenantId: number;
+          organizationId: number;
+          scanId: number;
+          body: RadarWebhookRequest | string;
+          attempts: number;
+        }>();
+
+      if (!job) return null;
+
+      await this.db
+        .prepare(
+          `UPDATE webhook_event_receipts
+          SET status = 'processing',
+              attempts = attempts + 1,
+              locked_until = CURRENT_TIMESTAMP + INTERVAL '2 minutes'
+          WHERE event_id = $1`,
+        )
+        .run(job.eventId);
+
+      const body =
+        typeof job.body === "string" ? (JSON.parse(job.body) as RadarWebhookRequest) : job.body;
+
+      return {
+        ...job,
+        body,
+        attempts: job.attempts + 1,
+      };
+    });
+  }
+
+  async markWebhookEventProcessed(eventId: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT INTO webhook_event_receipts (event_id) VALUES ($1) ON CONFLICT (event_id) DO NOTHING",
+        `UPDATE webhook_event_receipts
+        SET status = 'processed',
+            processed_at = CURRENT_TIMESTAMP,
+            retry_at = NULL,
+            locked_until = NULL,
+            last_error = NULL
+        WHERE event_id = $1`,
       )
       .run(eventId);
-    await this.db
+  }
+
+  async retryWebhookEvent(
+    eventId: string,
+    error: string,
+    permanentFailure: boolean,
+    maxAttempts: number,
+  ): Promise<"pending" | "failed"> {
+    const row = await this.db
       .prepare(
-        "DELETE FROM webhook_event_receipts WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'",
+        `UPDATE webhook_event_receipts
+        SET status = CASE
+              WHEN $2 OR attempts >= $3 THEN 'failed'
+              ELSE 'pending'
+            END,
+            retry_at = CASE
+              WHEN $2 OR attempts >= $3 THEN NULL
+              ELSE CURRENT_TIMESTAMP + (LEAST(30, POWER(2, attempts)) * INTERVAL '1 second')
+            END,
+            locked_until = NULL,
+            last_error = $4,
+            processed_at = CASE
+              WHEN $2 OR attempts >= $3 THEN CURRENT_TIMESTAMP
+              ELSE NULL
+            END
+        WHERE event_id = $1
+        RETURNING status`,
       )
-      .run();
+      .get<{ status: "pending" | "failed" }>(
+        eventId,
+        permanentFailure,
+        maxAttempts,
+        error.slice(0, 1000),
+      );
+
+    return row?.status ?? "failed";
   }
 }

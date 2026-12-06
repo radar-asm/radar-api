@@ -279,7 +279,8 @@ export class PostgresScanRepository {
     );
     const rootDomain = hasWhois ? normalizeOrgDomain(host) : null;
 
-    return this.db.transaction(async (): Promise<number | false> => {
+    return this.db.withQueryTiming("webhook.saveTarget", () =>
+      this.db.transaction(async (): Promise<number | false> => {
       // Serializa los webhooks del mismo host incluso cuando el target todavía no existe.
       // El lock es transaccional y se libera automáticamente al confirmar o revertir.
       await this.db
@@ -500,7 +501,8 @@ export class PostgresScanRepository {
       }
 
       return targetId;
-    });
+      }),
+    );
   }
 
   async saveHttpAttempts(
@@ -508,12 +510,13 @@ export class PostgresScanRepository {
     host: string,
     attempts: BypassAttempt[],
   ): Promise<number> {
-    const target = await this.db
-      .prepare("SELECT id FROM targets WHERE scan_id = $1 AND host = $2 LIMIT 1")
-      .get<{ id: number }>(Number(scanId), host);
-    if (!target || !attempts.length) return 0;
+    return this.db.withQueryTiming("webhook.saveHttpAttempts", async () => {
+      const target = await this.db
+        .prepare("SELECT id FROM targets WHERE scan_id = $1 AND host = $2 LIMIT 1")
+        .get<{ id: number }>(Number(scanId), host);
+      if (!target || !attempts.length) return 0;
 
-    return this.db.transaction(async (): Promise<number> => {
+      return this.db.transaction(async (): Promise<number> => {
       let inserted = 0;
       for (const [ordinal, attempt] of attempts.entries()) {
         if (!attempt?.method || attempt.method === "none") continue;
@@ -547,7 +550,8 @@ export class PostgresScanRepository {
           );
         inserted += result.changes;
       }
-      return inserted;
+        return inserted;
+      });
     });
   }
 
@@ -818,28 +822,32 @@ export class PostgresScanRepository {
   }
 
   async recordScanActivity(scanId: number): Promise<boolean> {
-    const result = await this.db
-      .prepare(
-        "UPDATE scans SET last_activity_at = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'running'",
-      )
-      .run(scanId);
-    return result.changes > 0;
+    return this.db.withQueryTiming("webhook.recordScanActivity", async () => {
+      const result = await this.db
+        .prepare(
+          "UPDATE scans SET last_activity_at = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'running'",
+        )
+        .run(scanId);
+      return result.changes > 0;
+    });
   }
 
   async requestScanFinalization(
     scanId: number,
     payload: Record<string, unknown>,
   ): Promise<boolean> {
-    const result = await this.db
-      .prepare(
-        `UPDATE scans
-         SET finalization_requested_at = COALESCE(finalization_requested_at, CURRENT_TIMESTAMP),
-             finalization_payload = COALESCE(finalization_payload, $2::jsonb),
-             last_activity_at = CURRENT_TIMESTAMP
-         WHERE id = $1 AND status = 'running'`,
-      )
-      .run(scanId, JSON.stringify(payload));
-    return result.changes > 0;
+    return this.db.withQueryTiming("webhook.requestScanFinalization", async () => {
+      const result = await this.db
+        .prepare(
+          `UPDATE scans
+           SET finalization_requested_at = COALESCE(finalization_requested_at, CURRENT_TIMESTAMP),
+               finalization_payload = COALESCE(finalization_payload, $2::jsonb),
+               last_activity_at = CURRENT_TIMESTAMP
+           WHERE id = $1 AND status = 'running'`,
+        )
+        .run(scanId, JSON.stringify(payload));
+      return result.changes > 0;
+    });
   }
 
   async claimNextScanFinalization(): Promise<ScanFinalizationJob | null> {
@@ -924,16 +932,18 @@ export class PostgresScanRepository {
   }
 
   async markScanFailed(scanId: number, reason = "scan_failed"): Promise<boolean> {
-    const result = await this.db
-      .prepare(
-        `UPDATE scans
-         SET status = 'failed', failure_reason = $2,
-             terminal_event_emitted_at = CURRENT_TIMESTAMP,
-             finalization_claimed_at = NULL, finalization_retry_at = NULL
-         WHERE id = $1 AND status = 'running'`,
-      )
-      .run(scanId, reason.slice(0, 1000));
-    return result.changes > 0;
+    return this.db.withQueryTiming("webhook.markScanFailed", async () => {
+      const result = await this.db
+        .prepare(
+          `UPDATE scans
+           SET status = 'failed', failure_reason = $2,
+               terminal_event_emitted_at = CURRENT_TIMESTAMP,
+               finalization_claimed_at = NULL, finalization_retry_at = NULL
+           WHERE id = $1 AND status = 'running'`,
+        )
+        .run(scanId, reason.slice(0, 1000));
+      return result.changes > 0;
+    });
   }
 
   async markScanFinalizationAttemptFailed(
@@ -1682,10 +1692,12 @@ export class PostgresScanRepository {
   }
 
   async getScanOwnerUserId(scanId: number): Promise<number | null> {
-    const row = await this.db
-      .prepare("SELECT user_id FROM scans WHERE id = $1")
-      .get<{ user_id: number | null }>(scanId);
-    return row?.user_id ?? null;
+    return this.db.withQueryTiming("webhook.getScanOwnerUserId", async () => {
+      const row = await this.db
+        .prepare("SELECT user_id FROM scans WHERE id = $1")
+        .get<{ user_id: number | null }>(scanId);
+      return row?.user_id ?? null;
+    });
   }
 
   async belongsToTenantAndOrganization(
@@ -1693,14 +1705,16 @@ export class PostgresScanRepository {
     tenantId: number,
     organizationId: number,
   ): Promise<boolean> {
-    const row = await this.db
-      .prepare(
-        `
-      SELECT 1 AS valid FROM scans WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 LIMIT 1
-    `,
-      )
-      .get(scanId, tenantId, organizationId);
-    return Boolean(row);
+    return this.db.withQueryTiming("webhook.validateScanContext", async () => {
+      const row = await this.db
+        .prepare(
+          `
+        SELECT 1 AS valid FROM scans WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 LIMIT 1
+      `,
+        )
+        .get(scanId, tenantId, organizationId);
+      return Boolean(row);
+    });
   }
   async getCveByServer(webserver: string): Promise<CachedCveEntry | undefined> {
     const cachedEntry = await this.db

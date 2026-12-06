@@ -5,6 +5,18 @@ type Executor = Pick<ReturnType<typeof postgres>, "unsafe">;
 export type QueryRow = Record<string, unknown>;
 type QueryResult = QueryRow[] & { count: number };
 
+type QueryTimingContext = {
+  scope: string;
+  queryCount: number;
+  totalQueryMs: number;
+  slowQueryCount: number;
+  slowestQueryMs: number;
+  slowestOperation: string | null;
+  slowestStatement: string | null;
+};
+
+const SLOW_QUERY_THRESHOLD_MS = 25;
+
 function bindParameters(
   statement: string,
   parameters: unknown[],
@@ -62,6 +74,7 @@ class PostgresStatement {
 export class PostgresDatabase {
   private readonly client: ReturnType<typeof postgres>;
   private readonly transactionContext = new AsyncLocalStorage<Executor>();
+  private readonly queryTimingContext = new AsyncLocalStorage<QueryTimingContext>();
 
   constructor(connectionString: string) {
     this.client = postgres(connectionString, {
@@ -88,7 +101,88 @@ export class PostgresDatabase {
   async execute(statement: string, parameters: unknown[] = []): Promise<QueryResult> {
     const bound = bindParameters(statement, parameters);
     const executor = this.transactionContext.getStore() ?? this.client;
-    return (await executor.unsafe(bound.statement, bound.values as never[])) as QueryResult;
+    const timing = this.queryTimingContext.getStore();
+    const startedAt = timing ? performance.now() : 0;
+
+    try {
+      const result = (await executor.unsafe(
+        bound.statement,
+        bound.values as never[],
+      )) as QueryResult;
+      if (timing) this.recordQueryTiming(timing, bound.statement, performance.now() - startedAt);
+      return result;
+    } catch (error) {
+      if (timing) this.recordQueryTiming(timing, bound.statement, performance.now() - startedAt);
+      throw error;
+    }
+  }
+
+  async withQueryTiming<T>(scope: string, callback: () => Promise<T>): Promise<T> {
+    const timing: QueryTimingContext = {
+      scope,
+      queryCount: 0,
+      totalQueryMs: 0,
+      slowQueryCount: 0,
+      slowestQueryMs: 0,
+      slowestOperation: null,
+      slowestStatement: null,
+    };
+    const startedAt = performance.now();
+
+    return this.queryTimingContext.run(timing, async () => {
+      let outcome: "success" | "error" = "success";
+      try {
+        return await callback();
+      } catch (error) {
+        outcome = "error";
+        throw error;
+      } finally {
+        console.info("[POSTGRES SCOPE TIMING]", {
+          scope,
+          outcome,
+          durationMs: this.roundDuration(performance.now() - startedAt),
+          sqlDurationMs: this.roundDuration(timing.totalQueryMs),
+          queryCount: timing.queryCount,
+          slowQueryCount: timing.slowQueryCount,
+          slowestQueryMs: this.roundDuration(timing.slowestQueryMs),
+          slowestOperation: timing.slowestOperation,
+          slowestStatement: timing.slowestStatement,
+        });
+      }
+    });
+  }
+
+  private recordQueryTiming(
+    timing: QueryTimingContext,
+    statement: string,
+    durationMs: number,
+  ): void {
+    const roundedDuration = this.roundDuration(durationMs);
+    const normalizedStatement = statement.replace(/\\s+/g, " ").trim().slice(0, 240);
+    const operation = normalizedStatement.match(/^[a-z]+/i)?.[0]?.toUpperCase() ?? "UNKNOWN";
+
+    timing.queryCount += 1;
+    timing.totalQueryMs += durationMs;
+
+    if (durationMs > timing.slowestQueryMs) {
+      timing.slowestQueryMs = durationMs;
+      timing.slowestOperation = operation;
+      timing.slowestStatement = normalizedStatement;
+    }
+
+    if (durationMs >= SLOW_QUERY_THRESHOLD_MS) {
+      timing.slowQueryCount += 1;
+      console.warn("[POSTGRES SLOW QUERY]", {
+        scope: timing.scope,
+        durationMs: roundedDuration,
+        operation,
+        statement: normalizedStatement,
+      });
+    }
+  }
+
+  private roundDuration(durationMs: number): number {
+    return Math.round(durationMs * 100) / 100;
   }
 
   async exec(statements: string): Promise<void> {

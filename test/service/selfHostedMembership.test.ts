@@ -24,7 +24,7 @@ describe("OrganizationService self-hosted membership", () => {
     };
     const service = new OrganizationService(repository as never, userService as never, {} as never);
 
-    expect(await service.addMember(41, 99, "viewer", 17, "employee@example.test")).toBe(true);
+    expect(service.addMember(41, 99, "viewer", 17, "employee@example.test")).toBe(true);
     expect(calls).toEqual([[41, 99, 52, "viewer", 17]]);
   });
 

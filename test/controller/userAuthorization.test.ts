@@ -38,7 +38,7 @@ describe("UserController profile authorization", () => {
       new Request("http://localhost/api/user"),
       context,
     );
-    const body = (await response.json()) as { body: { userId: number } };
+    const body: { body: { userId: number } } = await response.json();
 
     expect(response.status).toBe(200);
     expect(body.body.userId).toBe(context.userId);

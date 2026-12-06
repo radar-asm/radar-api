@@ -87,18 +87,6 @@ describe("Postgres webhook event queue", () => {
     const first = await repository.claimNextWebhookEvent();
     expect(first?.eventId).toBe(discovered);
 
-    const queueSnapshot = await db
-      .prepare(
-        `SELECT event_id AS "eventId", queue_order AS "queueOrder", status,
-                payload::text AS payloadJson,
-                payload->'payload'->>'host' AS host
-         FROM webhook_event_receipts
-         WHERE scan_id = $1
-         ORDER BY queue_order`,
-      )
-      .all(scanId);
-    console.info("[WEBHOOK QUEUE TEST SNAPSHOT]", queueSnapshot);
-
     const second = await repository.claimNextWebhookEvent();
     expect(second?.eventId).toBe(otherHost);
 

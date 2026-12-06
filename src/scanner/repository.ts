@@ -1771,7 +1771,7 @@ export class PostgresScanRepository {
         input.tenantId,
         input.organizationId,
         input.scanId,
-        JSON.stringify(input.body),
+        input.body,
       );
 
     return result.changes > 0;

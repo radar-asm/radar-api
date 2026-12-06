@@ -839,7 +839,7 @@ export class PostgresScanRepository {
              last_activity_at = CURRENT_TIMESTAMP
          WHERE id = $1 AND status = 'running'`,
       )
-      .run(scanId, JSON.stringify(payload));
+      .run(scanId, payload);
     return result.changes > 0;
   }
 

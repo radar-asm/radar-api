@@ -78,10 +78,9 @@ describe("Postgres webhook event queue", () => {
 
       const organization = await db
         .prepare("INSERT INTO organizations (name, root_domain) VALUES ($1, $2) RETURNING id")
-        .get<{ id: number }>(
-          "Webhook finalization test",
-          `webhook-finalization-${crypto.randomUUID()}.example.test`,
-        );
+        .get<{
+          id: number;
+        }>("Webhook finalization test", `webhook-finalization-${crypto.randomUUID()}.example.test`);
       if (!organization) throw new Error("Could not create the finalization test organization.");
       organizationId = organization.id;
 

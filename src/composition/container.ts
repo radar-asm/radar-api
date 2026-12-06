@@ -1,4 +1,3 @@
-import { emailService } from "../../helpers/emailService";
 import { AuthorizationCache } from "../auth/authorizationCache";
 import { db } from "../../infra/db";
 import { apiEvents, streamService } from "../../infra/events";
@@ -32,7 +31,6 @@ export const userService = new UserService(db, tenantRepository, userRepository,
 const orgService = new OrganizationService(
   orgRepository,
   userService,
-  emailService,
   authorizationCache,
 );
 export const userController = new UserController(userService);

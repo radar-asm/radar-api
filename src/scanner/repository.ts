@@ -1766,13 +1766,7 @@ export class PostgresScanRepository {
         ) VALUES ($1, $2, $3, $4, $5::jsonb, 'pending')
         ON CONFLICT (event_id) DO NOTHING`,
       )
-      .run(
-        input.eventId,
-        input.tenantId,
-        input.organizationId,
-        input.scanId,
-        input.body,
-      );
+      .run(input.eventId, input.tenantId, input.organizationId, input.scanId, input.body);
 
     return result.changes > 0;
   }

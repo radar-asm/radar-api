@@ -1,6 +1,7 @@
 import { requireAuth } from "../../middlewares/permision";
 import { sanitizeRequest } from "../../middlewares/sanitize";
 import type { AuthContext } from "../types";
+import type { AuthorizationCache } from "../auth/authorizationCache";
 export const ALLOWED_ORIGIN = process.env.FRONTEND_URL || "http://localhost:3000";
 console.log({ ALLOWED_ORIGIN });
 export type ControllerHandler = (
@@ -8,13 +9,33 @@ export type ControllerHandler = (
   context?: AuthContext,
 ) => Promise<Response> | Response;
 
+export type RouteOptions = {
+  /**
+   * Marks an authenticated route as safe for read-only (guest/demo) sessions.
+   * Routes are denied to read-only sessions unless they opt in, so a new mutating
+   * route can never be reached by a guest by accident.
+   */
+  allowReadOnly?: boolean;
+  /** Allows a viewer-only account to attempt the initial organization ownership claim. */
+  allowViewer?: boolean;
+};
+
 type RouteDefinition = {
   handler: ControllerHandler;
   requiresAuth?: boolean;
   requiresPremium?: boolean;
+  allowReadOnly?: boolean;
+  allowViewer?: boolean;
 };
 
+const readOnlyDeniedBody = JSON.stringify({
+  error: "READ_ONLY_SESSION",
+  message: "This is a read-only demo session. Create an account to perform this action.",
+});
+
 export class Router {
+  constructor(private readonly authorizationCache?: AuthorizationCache) {}
+
   // Mapa indexado por MÉTODO + PATH (ej: "POST:/api/scan")
   private routes = new Map<string, RouteDefinition>();
 
@@ -23,8 +44,15 @@ export class Router {
     handler: ControllerHandler,
     requiresAuth = false,
     requiresPremium = false,
+    options: RouteOptions = {},
   ): void {
-    this.routes.set(`POST:${path}`, { handler, requiresAuth, requiresPremium });
+    this.routes.set(`POST:${path}`, {
+      handler,
+      requiresAuth,
+      requiresPremium,
+      allowReadOnly: options.allowReadOnly === true,
+      allowViewer: options.allowViewer === true,
+    });
   }
 
   get(
@@ -32,8 +60,15 @@ export class Router {
     handler: ControllerHandler,
     requiresAuth = false,
     requiresPremium = false,
+    options: RouteOptions = {},
   ): void {
-    this.routes.set(`GET:${path}`, { handler, requiresAuth, requiresPremium });
+    this.routes.set(`GET:${path}`, {
+      handler,
+      requiresAuth,
+      requiresPremium,
+      allowReadOnly: options.allowReadOnly === true,
+      allowViewer: options.allowViewer === true,
+    });
   }
 
   options(path: string, handler: ControllerHandler): void {
@@ -94,6 +129,53 @@ export class Router {
             headers,
           });
         }
+        if (auth.context.readOnly && !route.allowReadOnly) {
+          return new Response(readOnlyDeniedBody, {
+            status: 403,
+            headers: { ...headers, "Content-Type": "application/json" },
+          });
+        }
+        if (this.authorizationCache) {
+          const authorization = await this.authorizationCache.get(
+            auth.context.userId,
+            auth.context.tenantId,
+          );
+
+          if (!authorization || authorization.userStatus !== "active") {
+            return new Response(
+              JSON.stringify({
+                error: "No autorizado",
+                message: "La cuenta no está activa.",
+              }),
+              { status: 401, headers },
+            );
+          }
+
+          auth.context.userStatus = authorization.userStatus;
+          const hasApplicationAccess = authorization.memberships.some(
+            (membership) =>
+              membership.grantedRole === "internal_owner" ||
+              membership.grantedRole === "external_auditor",
+          );
+
+          const hasViewerMembership = authorization.memberships.some(
+            (membership) => membership.grantedRole === "viewer",
+          );
+
+          if (
+            !auth.context.readOnly &&
+            !hasApplicationAccess &&
+            !(route.allowViewer && hasViewerMembership)
+          ) {
+            return new Response(
+              JSON.stringify({
+                error: "No autorizado",
+                message: "El usuario no tiene permisos de acceso.",
+              }),
+              { status: 401, headers },
+            );
+          }
+        }
         if (route.requiresPremium && auth.context.planTier !== "premium") {
           return new Response(
             JSON.stringify({
@@ -122,3 +204,6 @@ export class Router {
     }
   }
 }
+
+/** Route option for authenticated routes that only read data and are safe for guest sessions. */
+export const READ_ONLY_SAFE: RouteOptions = Object.freeze({ allowReadOnly: true });

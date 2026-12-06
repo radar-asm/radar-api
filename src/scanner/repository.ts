@@ -1,4 +1,5 @@
 import type { VulnerabilityRecord } from "../../helpers/cveService";
+import { normalizeDate } from "../../helpers/normalizeDate";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type { CDN_PROVIDERS } from "../const";
@@ -93,13 +94,14 @@ export interface CachedCveEntry {
 }
 
 function parseCachedCveEntry(row: QueryRow): CachedCveEntry {
-  if (typeof row.vulnerabilities !== "string" || !(row.updated_at instanceof Date)) {
+  const updatedAt = normalizeDate(row.updated_at);
+  if (typeof row.vulnerabilities !== "string" || !updatedAt) {
     throw new Error("[REPOSITORY ERROR] Fila inválida en banner_cve_cache");
   }
 
   return {
     vulnerabilities: row.vulnerabilities,
-    updated_at: row.updated_at,
+    updated_at: updatedAt,
   };
 }
 
@@ -213,7 +215,6 @@ export type ScanReportData = {
     whoisExpiresAt: string | null;
     nameServers: string | null;
     asn: string | null;
-    vulnerabilities: VulnerabilityRecord[];
     asnOwner: string | null;
     country: string | null;
     region: string | null;
@@ -222,6 +223,7 @@ export type ScanReportData = {
     portsJson: string;
     stackJson: string;
     attemptsJson: string;
+    vulnerabilitiesJson: string;
   }>;
   changes: Array<{
     host: string;
@@ -232,6 +234,21 @@ export type ScanReportData = {
     createdAt: string;
   }>;
   totalChanges: number;
+};
+
+export type ScanFinalizationJob = {
+  scanId: number;
+  tenantId: number;
+  userId: number | null;
+  attempts: number;
+  status: "running" | "completed";
+  payload: Record<string, unknown> | null;
+};
+
+export type StaleRunningScan = {
+  scanId: number;
+  tenantId: number;
+  userId: number | null;
 };
 
 export class PostgresScanRepository {
@@ -268,6 +285,15 @@ export class PostgresScanRepository {
       await this.db
         .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .get(`${numericScanId}:${host}`);
+
+      // Infrastructure is shared by every host that resolves to the same IP.
+      // Serialize writers by its actual conflict key, not only by hostname.
+      const infrastructureIp = target.ip || "0.0.0.0";
+      if (target.asn || target.country) {
+        await this.db
+          .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+          .get(`infrastructure:${numericScanId}:${infrastructureIp}`);
+      }
 
       let wasCreated = false;
       let existing = await this.db
@@ -402,28 +428,6 @@ export class PostgresScanRepository {
           targetId,
         );
 
-      if (target.asn || target.country) {
-        await this.db
-          .prepare(
-            `
-          INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
-          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-          ON CONFLICT(scan_id, ip) DO UPDATE SET
-            asn = COALESCE(excluded.asn, infrastructure.asn),
-            asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
-            country = COALESCE(excluded.country, infrastructure.country),
-            last_updated = CURRENT_TIMESTAMP
-        `,
-          )
-          .run(
-            numericScanId,
-            target.ip || "0.0.0.0",
-            target.asn || null,
-            target.asn_owner || null,
-            target.country || null,
-          );
-      }
-
       if (target.open_ports?.length) {
         await this.db.prepare("DELETE FROM ports WHERE target_id = $1").run(targetId);
         for (const port of target.open_ports) {
@@ -468,6 +472,31 @@ export class PostgresScanRepository {
             )
             .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
         }
+      }
+
+      // Infrastructure is shared by (scan_id, ip), unlike target-specific
+      // observations. Acquire its row lock after target, port, stack and CVE writes
+      // so the transaction does not hold the shared IP lock during further writes.
+      if (target.asn || target.country) {
+        await this.db
+          .prepare(
+            `
+          INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
+          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+          ON CONFLICT(scan_id, ip) DO UPDATE SET
+            asn = COALESCE(excluded.asn, infrastructure.asn),
+            asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
+            country = COALESCE(excluded.country, infrastructure.country),
+            last_updated = CURRENT_TIMESTAMP
+        `,
+          )
+          .run(
+            numericScanId,
+            target.ip || "0.0.0.0",
+            target.asn || null,
+            target.asn_owner || null,
+            target.country || null,
+          );
       }
 
       return targetId;
@@ -546,6 +575,16 @@ export class PostgresScanRepository {
       FROM scans s JOIN tenants tn ON tn.id = s.tenant_id
       LEFT JOIN targets t ON t.scan_id = s.id
       WHERE s.id = $2 AND s.tenant_id = $3
+        AND (
+          s.user_id = $1
+          OR EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $4
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $1
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+          )
+        )
       GROUP BY s.id, tn.tenant_type
     `,
       )
@@ -627,7 +666,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $2
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $3
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       ORDER BY s.created_at DESC, s.id DESC LIMIT 1
@@ -635,6 +674,43 @@ export class PostgresScanRepository {
       )
       .get<{ scanId: number; targetRoot: string; createdAt: string; scanTenantId: number }>(
         target || null,
+        tenantId,
+        userId,
+      );
+    return row ?? null;
+  }
+
+  async findLastScanByOrganizationId(
+    organizationId: number,
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    scanId: number;
+    targetRoot: string;
+    createdAt: string;
+    scanTenantId: number;
+  } | null> {
+    const row = await this.db
+      .prepare(
+        `
+        SELECT s.id AS "scanId", s.target_root AS "targetRoot", s.created_at AS "createdAt",
+          s.tenant_id AS "scanTenantId"
+        FROM scans s
+        WHERE s.tenant_id = $2
+          AND s.organization_id = $1
+          AND EXISTS (
+            SELECT 1 FROM tenant_organizations membership
+            WHERE membership.tenant_id = $2
+              AND membership.organization_id = s.organization_id
+              AND membership.user_id = $3
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+          )
+        ORDER BY s.created_at DESC, s.id DESC
+        LIMIT 1
+        `,
+      )
+      .get<{ scanId: number; targetRoot: string; createdAt: string; scanTenantId: number }>(
+        organizationId,
         tenantId,
         userId,
       );
@@ -658,13 +734,239 @@ export class PostgresScanRepository {
                WHERE membership.tenant_id = $2
                  AND membership.organization_id = s.organization_id
                  AND membership.user_id = $3
-                 AND membership.granted_role = 'internal_owner'
+                 AND membership.granted_role IN ('internal_owner', 'external_auditor')
              )
            )
          LIMIT 1`,
       )
       .get<{ scanTenantId: number }>(scanId, actorTenantId, userId);
     return row?.scanTenantId ?? null;
+  }
+
+  async getLatestStreamableScanForUser(
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    scanId: number;
+    organizationId: number | null;
+    status: "running" | "completed" | "failed";
+    targetRoot: string;
+    createdAt: Date | string;
+    failureReason: string | null;
+  } | null> {
+    const scan = await this.db
+      .prepare(
+        `SELECT id AS "scanId", organization_id AS "organizationId", status,
+           target_root AS "targetRoot", created_at AS "createdAt",
+           failure_reason AS "failureReason"
+         FROM scans
+         WHERE tenant_id = $1 AND user_id = $2
+           AND (
+             status = 'running'
+             OR (
+               status IN ('completed', 'failed')
+               AND terminal_event_emitted_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+             )
+           )
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1`,
+      )
+      .get<{
+        scanId: number;
+        organizationId: number | null;
+        status: "running" | "completed" | "failed";
+        targetRoot: string;
+        createdAt: Date | string;
+        failureReason: string | null;
+      }>(tenantId, userId);
+    return scan ?? null;
+  }
+
+  async getCurrentActiveScanForUser(
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    id: number;
+    tenant_id: number;
+    organization_id: number;
+    status: string;
+    created_at: Date;
+    target_root: string;
+  } | null> {
+    const activeScan = await this.db
+      .prepare(
+        `
+        SELECT id, tenant_id, organization_id, status, created_at, target_root
+        FROM scans
+        WHERE tenant_id = $1
+          AND user_id = $2
+          AND status = 'running'
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      `,
+      )
+      .get<{
+        id: number;
+        tenant_id: number;
+        organization_id: number;
+        status: string;
+        created_at: Date;
+        target_root: string;
+      }>(tenantId, userId);
+
+    return activeScan ?? null;
+  }
+
+  async recordScanActivity(scanId: number): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        "UPDATE scans SET last_activity_at = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'running'",
+      )
+      .run(scanId);
+    return result.changes > 0;
+  }
+
+  async requestScanFinalization(
+    scanId: number,
+    payload: Record<string, unknown>,
+  ): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE scans
+         SET finalization_requested_at = COALESCE(finalization_requested_at, CURRENT_TIMESTAMP),
+             finalization_payload = COALESCE(finalization_payload, $2::jsonb),
+             last_activity_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND status = 'running'`,
+      )
+      .run(scanId, JSON.stringify(payload));
+    return result.changes > 0;
+  }
+
+  async claimNextScanFinalization(): Promise<ScanFinalizationJob | null> {
+    const job = await this.db
+      .prepare(
+        `WITH candidate AS (
+           SELECT id
+           FROM scans
+           WHERE status IN ('running', 'completed')
+             AND finalization_requested_at IS NOT NULL
+             AND (
+               status = 'running'
+               OR delta_attempted_at IS NULL
+               OR terminal_event_emitted_at IS NULL
+             )
+             AND (
+               finalization_claimed_at IS NULL
+               OR finalization_claimed_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes'
+             )
+             AND (finalization_retry_at IS NULL OR finalization_retry_at <= CURRENT_TIMESTAMP)
+           ORDER BY finalization_requested_at, id
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED
+         )
+         UPDATE scans AS scan
+         SET finalization_claimed_at = CURRENT_TIMESTAMP,
+             finalization_attempts = finalization_attempts + 1,
+             last_activity_at = CURRENT_TIMESTAMP
+         FROM candidate
+         WHERE scan.id = candidate.id
+         RETURNING scan.id AS "scanId", scan.tenant_id AS "tenantId",
+           scan.user_id AS "userId", scan.finalization_attempts AS attempts,
+           scan.status, scan.finalization_payload AS payload`,
+      )
+      .get<ScanFinalizationJob>();
+    return job ?? null;
+  }
+
+  async renewScanFinalizationLease(scanId: number): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE scans SET finalization_claimed_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND status IN ('running', 'completed')
+           AND finalization_requested_at IS NOT NULL`,
+      )
+      .run(scanId);
+  }
+
+  async markScanDeltaAttempted(scanId: number): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE scans SET delta_attempted_at = CURRENT_TIMESTAMP,
+             finalization_claimed_at = NULL, finalization_retry_at = NULL
+         WHERE id = $1 AND status = 'completed'`,
+      )
+      .run(scanId);
+  }
+
+  async markTerminalEventEmitted(scanId: number): Promise<void> {
+    await this.db
+      .prepare(
+        `UPDATE scans SET terminal_event_emitted_at = CURRENT_TIMESTAMP,
+             finalization_claimed_at = NULL, finalization_retry_at = NULL
+         WHERE id = $1 AND status = 'completed'`,
+      )
+      .run(scanId);
+  }
+
+  async findStaleRunningScans(staleAfterMinutes: number, limit = 100): Promise<StaleRunningScan[]> {
+    return this.db
+      .prepare(
+        `SELECT id AS "scanId", tenant_id AS "tenantId", user_id AS "userId"
+         FROM scans
+         WHERE status = 'running'
+           AND finalization_requested_at IS NULL
+           AND COALESCE(last_activity_at, created_at) <
+             CURRENT_TIMESTAMP - ($1::int * INTERVAL '1 minute')
+         ORDER BY last_activity_at NULLS FIRST, created_at
+         LIMIT $2`,
+      )
+      .all<StaleRunningScan>(staleAfterMinutes, limit);
+  }
+
+  async markScanFailed(scanId: number, reason = "scan_failed"): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE scans
+         SET status = 'failed', failure_reason = $2,
+             terminal_event_emitted_at = CURRENT_TIMESTAMP,
+             finalization_claimed_at = NULL, finalization_retry_at = NULL
+         WHERE id = $1 AND status = 'running'`,
+      )
+      .run(scanId, reason.slice(0, 1000));
+    return result.changes > 0;
+  }
+
+  async markScanFinalizationAttemptFailed(
+    scanId: number,
+    maxAttempts: number,
+    reason: string,
+  ): Promise<"retrying" | "failed"> {
+    const row = await this.db
+      .prepare(
+        `UPDATE scans
+         SET status = CASE
+               WHEN status = 'running' AND finalization_attempts >= $2 THEN 'failed'
+               ELSE status
+             END,
+             failure_reason = $3,
+             terminal_event_emitted_at = CASE
+               WHEN status = 'running' AND finalization_attempts >= $2 THEN CURRENT_TIMESTAMP
+               ELSE terminal_event_emitted_at
+             END,
+             finalization_claimed_at = NULL,
+             finalization_retry_at = CASE
+               WHEN status = 'running' AND finalization_attempts >= $2 THEN NULL
+               ELSE CURRENT_TIMESTAMP + (LEAST(finalization_attempts, 15) * INTERVAL '1 minute')
+             END
+         WHERE id = $1 AND status IN ('running', 'completed')
+         RETURNING status`,
+      )
+      .get<{ status: "running" | "completed" | "failed" }>(
+        scanId,
+        maxAttempts,
+        reason.slice(0, 1000),
+      );
+    return row?.status === "failed" ? "failed" : "retrying";
   }
 
   async getLatestCompletedOrganizationsForUser(
@@ -690,8 +992,13 @@ export class PostgresScanRepository {
              ) AS scan_rank
            FROM scans s
            LEFT JOIN organizations o ON o.id = s.organization_id
-           WHERE s.tenant_id = $1 AND s.user_id = $2
-             AND s.status = 'completed' AND s.organization_id IS NOT NULL
+           INNER JOIN tenant_organizations membership
+           ON membership.tenant_id = $1
+           AND membership.organization_id = s.organization_id
+           AND membership.user_id = $2
+           AND membership.granted_role IN ('internal_owner', 'external_auditor')
+         WHERE s.tenant_id = $1
+           AND s.status = 'completed' AND s.organization_id IS NOT NULL
          )
          SELECT "organizationId", "organizationName", "targetRoot", "scanId", "createdAt"
          FROM ranked_scans
@@ -909,7 +1216,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $4
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $5
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       ORDER BY s.created_at DESC, s.id DESC LIMIT 1
@@ -939,6 +1246,49 @@ export class PostgresScanRepository {
       )
       .all<{ ip: string }>(scanId);
     return rows.map((row): string => row.ip);
+  }
+
+  async hasScanDeltaBeenAttempted(scanId: number): Promise<boolean> {
+    const row = await this.db
+      .prepare("SELECT delta_attempted_at FROM scans WHERE id = $1")
+      .get<{ delta_attempted_at: Date | null }>(scanId);
+    return row?.delta_attempted_at != null;
+  }
+
+  async getScanStatus(scanId: number): Promise<string | null> {
+    const row = await this.db
+      .prepare("SELECT status FROM scans WHERE id = $1")
+      .get<{ status: string }>(scanId);
+    return row?.status ?? null;
+  }
+
+  async getScanSummaryTargets(scanId: number): Promise<
+    Array<{
+      priority: number;
+      webserver: string | null;
+      hsts: number | null;
+      csp: number | null;
+      xfo: number | null;
+      nosniff: number | null;
+      openPortsCount: number;
+    }>
+  > {
+    return this.db
+      .prepare(
+        `
+        SELECT
+          COALESCE(t.priority, 0)::INTEGER AS priority,
+          t.webserver,
+          t.hsts,
+          t.csp,
+          t.xfo,
+          t.nosniff,
+          (SELECT COUNT(*)::INTEGER FROM ports p WHERE p.target_id = t.id) AS "openPortsCount"
+        FROM targets t
+        WHERE t.scan_id = $1
+      `,
+      )
+      .all(scanId);
   }
 
   async getTargetsForFinalization(scanId: number): Promise<FinalizationTarget[]> {
@@ -1006,15 +1356,28 @@ export class PostgresScanRepository {
           }
         }
       }
-      await this.db.prepare("UPDATE scans SET status = 'completed' WHERE id = $1").run(scanId);
+      await this.db
+        .prepare(
+          `UPDATE scans
+           SET status = 'completed', finalization_claimed_at = NULL,
+               finalization_retry_at = NULL
+           WHERE id = $1 AND status = 'running'`,
+        )
+        .run(scanId);
     });
   }
 
   async propagateIpIntelligence(scanId: number, ip: string, data: ASNIntel): Promise<void> {
     const asn = data.as?.match(/^AS\d+/i)?.[0] || data.as || null;
-    await this.db
-      .prepare(
-        `
+    await this.db.transaction(async (): Promise<void> => {
+      // Use the same scan/IP lock as webhook infrastructure UPSERTs.
+      await this.db
+        .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .get(`infrastructure:${scanId}:${ip}`);
+
+      await this.db
+        .prepare(
+          `
       INSERT INTO infrastructure (
         scan_id, ip, asn, asn_owner, org, country, asname, region, hosting, iscloud, isproxy,
         reverse, ip_api_enriched, ip_api_enriched_at
@@ -1026,21 +1389,22 @@ export class PostgresScanRepository {
         reverse = EXCLUDED.reverse, ip_api_enriched = 1,
         ip_api_enriched_at = CURRENT_TIMESTAMP, last_updated = CURRENT_TIMESTAMP
     `,
-      )
-      .run(
-        scanId,
-        ip,
-        asn,
-        data.as || data.asname || null,
-        data.org || null,
-        data.country || null,
-        data.asname || null,
-        data.regionName || null,
-        data.hosting !== null ? (data.hosting ? 1 : 0) : null,
-        data.hosting === true || data.isCloud === true ? 1 : data.isCloud === null ? null : 0,
-        data.proxy !== null ? (data.proxy ? 1 : 0) : null,
-        data.reverse || null,
-      );
+        )
+        .run(
+          scanId,
+          ip,
+          asn,
+          data.as || data.asname || null,
+          data.org || null,
+          data.country || null,
+          data.asname || null,
+          data.regionName || null,
+          data.hosting !== null ? (data.hosting ? 1 : 0) : null,
+          data.hosting === true || data.isCloud === true ? 1 : data.isCloud === null ? null : 0,
+          data.proxy !== null ? (data.proxy ? 1 : 0) : null,
+          data.reverse || null,
+        );
+    });
   }
 
   async getRecentScansHistory(
@@ -1073,7 +1437,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $2
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $3
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       GROUP BY s.id, s.created_at ORDER BY s.created_at DESC LIMIT $4
@@ -1106,7 +1470,7 @@ export class PostgresScanRepository {
           WHERE membership.tenant_id = $2
             AND membership.organization_id = s.organization_id
             AND membership.user_id = $3
-            AND membership.granted_role = 'internal_owner'
+            AND membership.granted_role IN ('internal_owner', 'external_auditor')
         )
       ) LIMIT 1
     `,
@@ -1245,7 +1609,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $3
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $4
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       ORDER BY sc.created_at DESC LIMIT $5
@@ -1274,7 +1638,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $4
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $5
-              AND membership.granted_role = 'internal_owner'
+              AND membership.granted_role IN ('internal_owner', 'external_auditor')
           )
         )
       GROUP BY t.host LIMIT $6
@@ -1385,5 +1749,25 @@ export class PostgresScanRepository {
       .all();
 
     return rows.map((r): string => parseWebserverRow(r));
+  }
+
+  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
+    const receipt = await this.db
+      .prepare("SELECT event_id FROM webhook_event_receipts WHERE event_id = $1")
+      .get<{ event_id: string }>(eventId);
+    return receipt !== undefined;
+  }
+
+  async recordProcessedWebhookEvent(eventId: string): Promise<void> {
+    await this.db
+      .prepare(
+        "INSERT INTO webhook_event_receipts (event_id) VALUES ($1) ON CONFLICT (event_id) DO NOTHING",
+      )
+      .run(eventId);
+    await this.db
+      .prepare(
+        "DELETE FROM webhook_event_receipts WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'",
+      )
+      .run();
   }
 }

@@ -11,11 +11,26 @@ function isValidUserRole(value: unknown): value is UserRole {
 }
 
 function isValidUserStatus(value: unknown): value is UserStatus {
-  return value === "active" || value === "unverfied" || value === "suspended";
+  return value === "active" || value === "unverified" || value === "suspended";
 }
 
-function isUserStatusValidated(status: UserStatus): boolean {
-  return status === "active";
+/**
+ * Resolves whether a verified session token is read-only.
+ *
+ * Guest (demo) tokens must carry `sessionKind: "guest"` and `readOnly: true`; any other
+ * combination for a guest token is rejected so a malformed token can never widen access.
+ * Regular sessions omit both claims.
+ */
+function resolveReadOnlyClaim(sessionKind: unknown, readOnly: unknown): boolean {
+  if (sessionKind === undefined) {
+    if (readOnly !== undefined && typeof readOnly !== "boolean") {
+      throw new Error("Invalid readOnly claim");
+    }
+    return readOnly === true;
+  }
+  if (sessionKind !== "guest") throw new Error("Invalid sessionKind claim");
+  if (readOnly !== true) throw new Error("Guest sessions must be read-only");
+  return true;
 }
 
 export async function requireAuth(req: Request): Promise<{
@@ -26,6 +41,7 @@ export async function requireAuth(req: Request): Promise<{
     tenant_type: TenantType;
     planTier: "free" | "premium";
     userStatus: UserStatus;
+    readOnly: boolean;
   };
   errorResponse?: Response;
 }> {
@@ -72,18 +88,7 @@ export async function requireAuth(req: Request): Promise<{
       console.log("[requireAuth: no es valido plantier]:", planTier);
       throw new Error("Invalid planTier claim");
     }
-    if (!isValidUserStatus(userStatus)) {
-      console.log("[requireAuth: no es valido el userStatus]:", userStatus);
-      throw new Error("Invalid userStatus claim");
-    }
-    if (!isUserStatusValidated(userStatus)) {
-      return {
-        errorResponse: Response.json(
-          { error: "No autorizado", message: "Confirma tu email para continuar." },
-          { status: 403 },
-        ),
-      };
-    }
+    const readOnly = resolveReadOnlyClaim(payload.sessionKind, payload.readOnly);
 
     return {
       context: {
@@ -91,8 +96,10 @@ export async function requireAuth(req: Request): Promise<{
         tenantId,
         role,
         planTier,
-        userStatus,
+        // The router replaces this placeholder with the current database value.
+        userStatus: isValidUserStatus(userStatus) ? userStatus : "active",
         tenant_type,
+        readOnly,
       },
     };
   } catch (e) {

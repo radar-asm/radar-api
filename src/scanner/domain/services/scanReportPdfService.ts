@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
+import type { VulnerabilityRecord } from "../../../../helpers/cveService";
 import type { ScanReportData } from "../../repository";
 
 type PortRow = {
@@ -112,10 +113,24 @@ function parseStack(target: ReportTarget): StackRow[] {
   return parseJson<StackRow[]>(target.stackJson, []);
 }
 
-function parseVulnerabilities(target: ReportTarget): VulnerabilityRow[] {
-  return parseJson<VulnerabilityRow[]>(target.vulnerabilitiesJson, []);
+function parseVulnerabilities(target: ReportTarget): VulnerabilityRecord[] {
+  return parseJson<VulnerabilityRecord[]>(target.vulnerabilitiesJson, []);
 }
 
+function collectVulnerabilities(targets: ReportTarget[]): VulnerabilityRecord[] {
+  return targets.flatMap((target): VulnerabilityRecord[] => parseVulnerabilities(target));
+}
+
+function getHighestSeverity(
+  vulnerabilities: VulnerabilityRecord[],
+): VulnerabilityRecord["severity"] | null {
+  if (vulnerabilities.length === 0) return null;
+  return vulnerabilities.reduce(
+    (highest, current): VulnerabilityRecord["severity"] =>
+      SEVERITY_ORDER[current.severity] > SEVERITY_ORDER[highest] ? current.severity : highest,
+    vulnerabilities[0]!.severity,
+  );
+}
 function drawSectionTitle(page: PDFPage, title: string, y: number, font: PDFFont): number {
   page.drawText(clean(title).toUpperCase(), {
     x: MARGIN,
@@ -224,17 +239,6 @@ function getPortHostCount(targets: ReportTarget[], portNumber: number): number {
   ).length;
 }
 
-function getHighestSeverity(
-  vulnerabilities: VulnerabilityRow[],
-): VulnerabilityRow["severity"] | null {
-  if (vulnerabilities.length === 0) return null;
-  return vulnerabilities.reduce(
-    (highest, current): VulnerabilityRow["severity"] =>
-      SEVERITY_ORDER[current.severity] > SEVERITY_ORDER[highest] ? current.severity : highest,
-    vulnerabilities[0]!.severity,
-  );
-}
-
 function getSeverityColor(severity: VulnerabilityRow["severity"]): PdfColor {
   switch (severity) {
     case "CRITICAL":
@@ -305,15 +309,26 @@ function drawExecutiveSummaryPage(
 
   let y = PAGE_HEIGHT - 126;
 
+  const missingHsts = targets.filter((target): boolean => target.hsts === 0).length;
+  const missingCsp = targets.filter((target): boolean => target.csp === 0).length;
+  const sshHosts = getPortHostCount(targets, 22);
+
+  const allVulnerabilities = collectVulnerabilities(targets);
+  const criticalCount = allVulnerabilities.filter((v): boolean => v.severity === "CRITICAL").length;
+  const highCount = allVulnerabilities.filter((v): boolean => v.severity === "HIGH").length;
+  const globalRisk =
+    criticalCount > 0 ? "CRITICAL" : highCount > 0 || sshHosts > 0 ? "HIGH" : "MODERATE";
+  const globalRiskColor =
+    globalRisk === "CRITICAL" || globalRisk === "HIGH" ? ACCENT_RED : ACCENT_ORANGE;
   // 4 Tarjetas KPI Corporativas (Idénticas al modelo exacto)
   const kpis = [
-    { label: "GLOBAL RISK", value: "HIGH", color: ACCENT_RED },
+    { label: "GLOBAL RISK", value: globalRisk, color: globalRiskColor },
     { label: "DISCOVERED ASSETS", value: String(data.scan.totalHosts), color: TEXT_DARK },
     { label: "EXPOSED SERVICES", value: String(data.scan.totalPorts), color: TEXT_DARK },
     {
-      label: "SECURITY GAPS",
-      value: String(targets.filter((t): boolean => t.hsts === 0 || t.csp === 0).length),
-      color: ACCENT_ORANGE,
+      label: "CVE FINDINGS",
+      value: String(allVulnerabilities.length),
+      color: allVulnerabilities.length > 0 ? ACCENT_RED : TEXT_DARK,
     },
   ];
 
@@ -359,10 +374,6 @@ function drawExecutiveSummaryPage(
       ? Math.round((data.scan.reachableHosts / data.scan.totalHosts) * 100)
       : 0;
 
-  const missingHsts = targets.filter((target): boolean => target.hsts === 0).length;
-  const missingCsp = targets.filter((target): boolean => target.csp === 0).length;
-  const sshHosts = getPortHostCount(targets, 22);
-
   const summaryText =
     `The security assessment of ${data.scan.targetRoot} mapped the external attack surface, identifying ${data.scan.totalHosts} discovered assets with ${reachablePercentage}% HTTP/HTTPS reachability and ${data.scan.totalPorts} exposed service observations. ` +
     `The overall posture is classified as HIGH risk driven by widespread remote administrative exposure (SSH) and gaps in modern edge security headers (${missingHsts} assets missing HSTS).`;
@@ -397,10 +408,10 @@ function drawExecutiveSummaryPage(
   if (portEntries.length === 0) portEntries.push({ label: "No ports detected", value: 0 });
 
   const securityEntries = [
+    { label: "Critical / High CVEs", value: criticalCount + highCount, color: ACCENT_RED },
     { label: "SSH Exposed (Port 22)", value: sshHosts, color: ACCENT_RED },
     { label: "Missing HSTS Header", value: missingHsts, color: ACCENT_ORANGE },
     { label: "Missing CSP Header", value: missingCsp, color: ACCENT_ORANGE },
-    { label: "HTTPS Enabled", value: getPortHostCount(targets, 443), color: ACCENT_GREEN },
   ];
 
   const chartStartY = y;
@@ -524,7 +535,13 @@ function drawInventoryAndContextPage(
       "Standard HTTP";
 
     const vulnerabilities = parseVulnerabilities(target);
-    const cves = vulnerabilities.map((v): string => v.cve_id).join(", ") || "None detected";
+    const cveIds = vulnerabilities.map((v): string => v.cve_id);
+    const cves =
+      cveIds.length === 0
+        ? "None detected"
+        : cveIds.length <= 2
+          ? cveIds.join(", ")
+          : `${cveIds.slice(0, 2).join(", ")} (+${cveIds.length - 2})`;
     const severity = getHighestSeverity(vulnerabilities);
     const severityLabel = severity ?? "NONE";
     const severityColor = severity ? getSeverityColor(severity) : TEXT_MUTED;

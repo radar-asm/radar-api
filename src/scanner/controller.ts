@@ -1,6 +1,7 @@
 import { AppError, ERROR, Errors, createErrorResponse } from "../../helpers/errorHelper";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
+import { verifyWebhookSignature } from "./webhookSignature";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import type { AuthContext } from "../types";
 import { parseScanHostFilters } from "./domain/scanFilters";
@@ -121,7 +122,7 @@ export class ScanController {
         ...(body.isOsintMode === undefined ? {} : { isOsintMode: body.isOsintMode }),
       };
 
-      const scanId = await this.scanService.startScan(
+      const startedScan = await this.scanService.startScan(
         context.tenantId,
         body.target,
         isOsint,
@@ -131,7 +132,14 @@ export class ScanController {
         context.userId,
       );
 
-      return Response.json({ status: "processing", target: body.target, scanId });
+      return Response.json({
+        status: "processing",
+        target: body.target,
+        scanId: startedScan.scanId,
+        organizationId: startedScan.organizationId,
+        scanStatus: startedScan.status,
+        createdAt: startedScan.createdAt,
+      });
     } catch (error) {
       return this.handleControllerError("startScan", error);
     }
@@ -144,6 +152,14 @@ export class ScanController {
       }
       const urlObj = new URL(req.url);
       const target = urlObj.searchParams.get("target");
+      const rawOrganizationId = urlObj.searchParams.get("organizationId");
+      const organizationId = rawOrganizationId === null ? undefined : Number(rawOrganizationId);
+      if (
+        organizationId !== undefined &&
+        (!Number.isSafeInteger(organizationId) || organizationId <= 0)
+      ) {
+        return createErrorResponse(ERROR.BAD_REQUEST, "Invalid organizationId", 400);
+      }
 
       const { page, limit } = parsePagination(urlObj);
       const parsedFilters = parseScanHostFilters(urlObj.searchParams);
@@ -158,6 +174,7 @@ export class ScanController {
         page,
         limit,
         parsedFilters.filters,
+        organizationId,
       );
       return Response.json(dashboardData);
     } catch (error) {
@@ -169,10 +186,6 @@ export class ScanController {
     if (!context?.tenantId || !context.userId) {
       return createErrorResponse(ERROR.UNAUTHORIZED, "Unauthorized", 401);
     }
-    if (context.tenant_type !== "mssp_auditor") {
-      return Response.json({ error: "Auditor account required" }, { status: 403 });
-    }
-
     try {
       const data = await this.scanService.getMyLatestCompletedOrganizations(
         context.tenantId,
@@ -184,14 +197,43 @@ export class ScanController {
     }
   };
 
+  getCurrentActiveScan = async (_req: Request, context: AuthContext): Promise<Response> => {
+    if (!context?.tenantId || !context.userId) {
+      return createErrorResponse(ERROR.UNAUTHORIZED, "Unauthorized", 401);
+    }
+
+    try {
+      const data = await this.scanService.getCurrentActiveScan(context.tenantId, context.userId);
+      return Response.json({ success: true, data });
+    } catch (error) {
+      return this.handleControllerError("getCurrentActiveScan", error);
+    }
+  };
+
   handleWebhook = async (req: Request): Promise<Response> => {
-    console.log("[WEBHOOK STREAM] Solicitud de webhook recibida desde AWS ECS");
     try {
       const url = new URL(req.url);
+      const rawBody = await req.text();
+      const verification = verifyWebhookSignature({
+        timestamp: req.headers.get("X-Radar-Timestamp"),
+        eventId: req.headers.get("X-Radar-Event-Id"),
+        signature: req.headers.get("X-Radar-Signature"),
+        requestTarget: `${url.pathname}${url.search}`,
+        rawBody,
+        secret: process.env.RADAR_WEBHOOK_SECRET,
+      });
+
+      if (!verification.valid) {
+        return new Response("Unauthorized webhook", { status: 401 });
+      }
+
+      if (await this.scanService.hasProcessedWebhookEvent(verification.eventId)) {
+        return new Response("Duplicate webhook ignored", { status: 200 });
+      }
+
       const numericTenantId = Number(url.searchParams.get("tenant_id"));
       const numericOrgId = Number(url.searchParams.get("org_id"));
-
-      const body = parseRadarWebhook(await req.json());
+      const body = parseRadarWebhook(JSON.parse(rawBody));
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
 
@@ -202,6 +244,8 @@ export class ScanController {
         body,
         scanId,
       });
+
+      await this.scanService.recordProcessedWebhookEvent(verification.eventId);
 
       if (result === "stale") {
         return new Response("Stale webhook ignored", { status: 200 });
@@ -219,6 +263,12 @@ export class ScanController {
 
     const userId = context.userId;
     const stream = this.streamService.createClientStream(userId);
+
+    void this.scanService
+      .replayLatestScanState(context.tenantId, userId)
+      .catch((error: unknown): void => {
+        console.error("[StreamController] No se pudo restaurar el estado del último scan:", error);
+      });
 
     req.signal.addEventListener("abort", (): void => {
       console.log(`[StreamController] Abort detectado para UserId: ${userId}`);

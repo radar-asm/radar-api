@@ -1,24 +1,48 @@
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { Errors } from "../helpers/errorHelper";
 import type { AuthContext } from "../src/types";
+import localScannerWorker from "./localScannerWorker";
+import { getScanWorkerProvider } from "./scanWorkerConfig";
 
-export default async function cloudWorker({
-  body,
-  isOsint,
-  context,
-  targetOrgId,
-  scanId,
-}: {
+function assertNever(value: never): never {
+  void value;
+  throw new Error("Invalid scan worker provider state.");
+}
+
+type ScanWorkerInput = {
   body: { target?: string; isOsintMode?: boolean };
   isOsint: boolean;
   context: AuthContext;
   targetOrgId: number;
   scanId: number;
-}): Promise<void> {
+};
+
+export default async function dispatchScanWorker(input: ScanWorkerInput): Promise<void> {
+  const provider = getScanWorkerProvider();
+
+  switch (provider) {
+    case "local":
+      await localScannerWorker(input);
+      return;
+    case "ecs":
+      await cloudWorker(input);
+      return;
+    default:
+      return assertNever(provider);
+  }
+}
+
+async function cloudWorker({
+  body,
+  isOsint,
+  context,
+  targetOrgId,
+  scanId,
+}: ScanWorkerInput): Promise<void> {
   if (!body.target) {
     throw Errors.InvalidDomain();
   }
-  //// ECS AMAZON CONFIGURACION
+
   const publicApiUrl = process.env.PUBLIC_API_URL;
   const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
   const cluster = process.env.ECS_CLUSTER;
@@ -48,9 +72,8 @@ export default async function cloudWorker({
     throw new Error("Scan worker is not configured");
   }
 
+  const webhookUrl = buildWebhookUrl(publicApiUrl, context.tenantId, targetOrgId);
   const ecsClient = new ECSClient({ region });
-  const webhookUrl = `${publicApiUrl.replace(/\/$/, "")}/api/webhook?tenant_id=${context.tenantId}&org_id=${targetOrgId}`;
-
   const runTaskResponse = await ecsClient.send(
     new RunTaskCommand({
       cluster,
@@ -72,6 +95,7 @@ export default async function cloudWorker({
               { name: "WEBHOOK_URL", value: webhookUrl },
               { name: "SCAN_ID", value: String(scanId) },
               { name: "IS_OSINT", value: String(isOsint) },
+              { name: "RADAR_WEBHOOK_SECRET", value: getWebhookSecret() },
             ],
           },
         ],
@@ -86,7 +110,22 @@ export default async function cloudWorker({
     throw new Error("Unable to dispatch scan to worker");
   }
 
-  console.log("[CloudWorker] ECS task launched", {
+  console.info("[CloudWorker] ECS task launched", {
     taskArn: runTaskResponse.tasks[0]?.taskArn,
   });
+}
+
+function buildWebhookUrl(publicApiUrl: string, tenantId: number, organizationId: number): string {
+  const webhookUrl = new URL("/api/webhook", publicApiUrl);
+  webhookUrl.searchParams.set("tenant_id", String(tenantId));
+  webhookUrl.searchParams.set("org_id", String(organizationId));
+  return webhookUrl.toString();
+}
+
+function getWebhookSecret(): string {
+  const secret = process.env.RADAR_WEBHOOK_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("RADAR_WEBHOOK_SECRET must contain at least 32 characters.");
+  }
+  return secret;
 }

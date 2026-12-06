@@ -1,6 +1,10 @@
 import { emailService } from "../../helpers/emailService";
+import { AuthorizationCache } from "../auth/authorizationCache";
 import { db } from "../../infra/db";
 import { apiEvents, streamService } from "../../infra/events";
+import { DemoController } from "../demo/controller";
+import { PostgresDemoRepository } from "../demo/repository";
+import { DemoSessionService } from "../demo/service";
 import { DeltaController } from "../delta/deltaController";
 import { PostgresDeltaRepository } from "../delta/deltaRepositorio";
 import { DeltaEngineService } from "../delta/deltaService";
@@ -21,14 +25,16 @@ const tenantRepository = new PostgresTenantRepository(db);
 const deltaRepository = new PostgresDeltaRepository(db);
 const userRepository = new PostgresUserRepository(db);
 export const orgRepository = new PostgresOrganizationRepository(db);
-export const userService = new UserService(
-  db,
-  tenantRepository,
-  userRepository,
-  orgRepository,
-  emailService,
+export const authorizationCache = new AuthorizationCache((userId, tenantId) =>
+  orgRepository.getAuthorizationState(userId, tenantId),
 );
-const orgService = new OrganizationService(orgRepository, userService, emailService);
+export const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
+const orgService = new OrganizationService(
+  orgRepository,
+  userService,
+  emailService,
+  authorizationCache,
+);
 export const userController = new UserController(userService);
 export const orgController = new OrganizationController(orgService, userService);
 
@@ -39,7 +45,7 @@ export const deltaController = new DeltaController(deltaService);
 
 const httpAttemptsService = new HttpAttemptsService(scanRepository);
 const scanReportPdfService = new ScanReportPdfService();
-const scanService = new ScanService(
+export const scanService = new ScanService(
   scanRepository,
   httpAttemptsService,
   scanReportPdfService,
@@ -48,3 +54,7 @@ const scanService = new ScanService(
   apiEvents,
 );
 export const scanController = new ScanController(scanService, streamService);
+
+export const demoController = new DemoController(
+  new DemoSessionService(new PostgresDemoRepository(db)),
+);

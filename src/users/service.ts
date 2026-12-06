@@ -1,5 +1,4 @@
 import { SignJWT } from "jose";
-import type { EmailService } from "../../helpers/emailService";
 import { Errors } from "../../helpers/errorHelper";
 import type { PostgresDatabase } from "../../infra/postgres";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
@@ -14,14 +13,13 @@ export class UserService {
     private tenantRepo: PostgresTenantRepository,
     private userRepo: PostgresUserRepository,
     private orgRepo: PostgresOrganizationRepository,
-    private emailService: EmailService,
   ) {}
 
   async registerUser({
     email,
     password,
     companyName,
-    tenantType,
+    tenantType: _tenantType,
     domainRoot,
   }: {
     email: string;
@@ -34,44 +32,29 @@ export class UserService {
     if (userExists) {
       throw Errors.BadRequest("An account with this email already exists");
     }
+    // The demo organization must stay exclusive to the demo tenant.
+    if (await this.tenantRepo.isDemoOrganizationDomain(domainRoot)) {
+      throw Errors.BadRequest("This domain is reserved for the public demo.");
+    }
     const hashedPassword = await Bun.password.hash(password, {
       algorithm: "bcrypt",
       cost: 10,
     });
 
     return this.db.transaction(async (): Promise<{ tenantId: number; orgId: number | null }> => {
-      const tenantId = await this.tenantRepo.createTenant({
-        name: companyName,
-        tenantType: tenantType,
-      });
+      const tenantId = await this.tenantRepo.getOrCreateSelfHostedTenant(companyName);
       const userId = Number(
         await this.userRepo.createNewUser({
-          tenant_id: Number(tenantId),
+          tenant_id: tenantId,
           email,
           password_hash: hashedPassword,
         }),
       );
 
-      if (tenantType === "company_internal") {
-        const orgId = await this.orgRepo.findOrCreate(domainRoot);
+      const orgId = await this.orgRepo.findOrCreate(domainRoot);
+      await this.tenantRepo.linkOrganization(tenantId, orgId, userId, "viewer");
 
-        await this.tenantRepo.linkOrganization(Number(tenantId), Number(orgId), userId, "viewer");
-
-        return { tenantId, orgId };
-      }
-      const verificationToken = await new SignJWT({
-        tenantId: Number(tenantId),
-        email: email,
-        purpose: "email_verification",
-      })
-        .setProtectedHeader({ alg: "HS256" })
-        .setIssuedAt()
-        .setExpirationTime("24h")
-        .sign(JWT_SECRET);
-
-      await this.emailService.sendVerificationEmail(email, verificationToken);
-
-      return { tenantId, orgId: null };
+      return { tenantId, orgId };
     });
   }
 
@@ -91,6 +74,7 @@ export class UserService {
   async getTenantOrganizations(
     tenantId: number,
     userId: number,
+    tenantType: TenantType,
   ): Promise<
     Array<{
       organization_id: number;
@@ -98,9 +82,10 @@ export class UserService {
       root_domain: string;
       verified: number;
       granted_role: GrantedRole;
+      last_scan_id: number | null;
     }>
   > {
-    return await this.tenantRepo.getUserOrganizations(tenantId, userId);
+    return await this.tenantRepo.getUserOrganizations(tenantId, userId, tenantType);
   }
   async login(
     email: string,
@@ -120,6 +105,10 @@ export class UserService {
     if (!tenant) {
       throw Errors.InternalError();
     }
+    // The demo identity is reachable only through the guest session endpoint.
+    if (await this.tenantRepo.isDemoTenant(tenant.id)) {
+      throw Errors.InvalidCredentials();
+    }
 
     if (user.status !== "active") {
       throw Errors.UnauthorizedRole("Please confirm your email to sign in.");
@@ -130,7 +119,7 @@ export class UserService {
       email: user.email,
       role: user.role,
       tenant_type: tenant?.tenant_type,
-      planTier: tenant?.plan_tier || "premium",
+      planTier: tenant?.plan_tier,
       userStatus: user.status,
       purpose: "session",
     })

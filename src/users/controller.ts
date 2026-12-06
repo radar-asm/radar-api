@@ -122,13 +122,20 @@ export class UserController {
     }
   };
 
-  async getUserById(req: Request): Promise<Response> {
+  async getUserById(req: Request, context: AuthContext): Promise<Response> {
     const urlObj = new URL(req.url);
-    const userId: string | null = urlObj.searchParams.get("userId");
-    if (!userId) {
-      return createErrorResponse(Errors.BadRequest("Missing 'userId' query parameter."));
+    const rawUserId = urlObj.searchParams.get("userId");
+    const id = rawUserId === null ? context.userId : Number(rawUserId);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return createErrorResponse(Errors.BadRequest("Invalid userId."));
     }
-    const id: number = Number(userId);
+    if (id !== context.userId) {
+      return createErrorResponse(
+        Errors.UnauthorizedRole("You can only access your own user profile."),
+      );
+    }
+
     try {
       const user = await this.userService.getUserById(id);
       return Response.json({ status: 200, body: user });
@@ -179,6 +186,7 @@ export class UserController {
       const organizations = await this.userService.getTenantOrganizations(
         context.tenantId,
         context.userId,
+        context.tenant_type,
       );
       return Response.json({ data: organizations }, { status: 200 });
     } catch (error) {

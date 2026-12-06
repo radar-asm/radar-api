@@ -200,6 +200,7 @@ export interface EventSubdomainAnalisys extends AnalyzedTarget {
 export interface RadarWebhookRequest {
   event: string;
   status: "process" | "processing" | "success" | "completed" | "failed" | "partial";
+  timestamp?: string;
   payload: EventSubdomainAnalisys | EventPhaseEnd;
 }
 
@@ -292,6 +293,8 @@ export type AuthContext = {
   planTier: PlanTier;
   userStatus: UserStatus;
   tenant_type: TenantType;
+  /** True for public guest (demo) sessions. The router rejects every route not marked read-only safe. */
+  readOnly?: boolean;
 };
 
 export type OrgAuthContext = AuthContext & {
@@ -316,10 +319,19 @@ export interface MemberDTO {
 // 6. REPORTES Y UTILIDADES EXTERNAS
 // ==========================================
 
+export interface ScanSummary {
+  globalRiskScore: "HIGH" | "SAFE";
+  totalAssets: number;
+  criticalHosts: number;
+  totalVulnerabilities: number;
+  verifiedServers: number;
+}
+
 export interface RadarReport {
   scanId: number | bigint;
   createdAt: string;
   totalHosts: number;
+  summary: ScanSummary | null;
   previousAssetsCount?: number;
   hosts: Partial<FrontendAnalyzedTarget>[] | FrontendAnalyzedTarget[];
   filters: {

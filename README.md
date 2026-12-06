@@ -18,6 +18,40 @@ bun run src/seed.ts
 
 The seed truncates application tables and is intended only for a disposable development database. Existing data in `data/radar.db` is not imported automatically; export/import it separately before switching a live deployment.
 
+## Guest (Demo) Sessions
+
+The public frontend offers **Continue as Guest**, which opens a read-only session on a seeded demo organization. No credentials are involved.
+
+### Setup
+
+```bash
+bun run seed:demo              # idempotent; touches only the demo tenant
+export DEMO_GUEST_ENABLED=true # the endpoint returns 404 unless this is "true"
+```
+
+`seed:demo` creates one tenant flagged `tenants.is_demo`, one user with an unusable random password, and the fictional organization `radar-demo.example`. That organization has four completed scans, and Delta History between them is computed by the real delta engine. All data is sanitized: the domain uses the reserved `.example` TLD and the IPs come from the RFC 5737 documentation ranges. Re-running the seed replaces only the demo tenant's scans.
+
+| Variable                     | Default     | Purpose                               |
+| ---------------------------- | ----------- | ------------------------------------- |
+| `DEMO_GUEST_ENABLED`         | unset (off) | Enables `POST /api/auth/guest`.       |
+| `DEMO_GUEST_SESSION_SECONDS` | `900`       | Guest token lifetime. Capped at 3600. |
+
+### `POST /api/auth/guest`
+
+Takes no body and returns the same shape as `/api/user/login`, plus `sessionKind: "guest"`, `readOnly: true` and `organizationId`. The JWT carries `sessionKind: "guest"`, `readOnly: true` and a unique `jti`.
+
+### Enforcement
+
+- **Read-only is enforced by the API router.** For a read-only session, every authenticated route is denied with `403 READ_ONLY_SESSION` unless the route was registered with `READ_ONLY_SAFE`. New routes are therefore closed to guests by default. `test/integration/guestSession.test.ts` pins the exact allowlist, so opening a route to guests requires changing that test.
+- **Tenant isolation.** The guest identity is a `viewer` of the demo organization only. The scan, delta and host queries already scope by tenant and membership. Session issuance fails closed (`503 DEMO_UNAVAILABLE`) unless the setup is isolated: exactly one active demo user without a platform role, exactly one `viewer` membership, and no non-demo tenant linked to that organization.
+- **The demo identity cannot be reached another way.** Password login for demo-tenant users is rejected, and signup with the demo organization's domain is refused.
+
+### Abuse controls
+
+- 10 sessions per client IP per 10 minutes, and 120 sessions per minute globally. Both limits return `429` with `Retry-After`.
+- Issuing a session writes nothing to the database. The identity lookup is cached for 60 s, and each token is short-lived and read-only.
+- The per-IP limit keys on `X-Forwarded-For`. The frontend proxy forwards the visitor's address. Behind an untrusted proxy that header can be spoofed, and the global cap is the backstop.
+
 ## Scan Filters And Shared IPs
 
 All endpoints below require the user's existing authenticated session/token. The tenant is taken from the authentication context; do not send a `tenantId` query parameter.
@@ -46,13 +80,13 @@ The API receives information from the scanner, applies the backend's domain logi
 
 The application is divided into domain-oriented modules.
 
-| Module | Responsibility |
-|---|---|
-| `users` | Authentication, user accounts, sessions, and user-related operations. |
-| `organizations` | Organization management, membership, invitations, and domain ownership. |
-| `scanner` | Scan initiation, scanner events, webhook processing, asset data, and scan reports. |
-| `delta` | Historical scan comparison and change-related analytics. |
-| `composition` | Application wiring, dependency composition, and route aggregation. |
+| Module          | Responsibility                                                                     |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `users`         | Authentication, user accounts, sessions, and user-related operations.              |
+| `organizations` | Organization management, membership, invitations, and domain ownership.            |
+| `scanner`       | Scan initiation, scanner events, webhook processing, asset data, and scan reports. |
+| `delta`         | Historical scan comparison and change-related analytics.                           |
+| `composition`   | Application wiring, dependency composition, and route aggregation.                 |
 
 The main application entry point is `server.ts`.
 
@@ -81,12 +115,12 @@ The API defines contracts for scanner events, including:
 
 The target contract also includes analysis metadata:
 
-| Field | Meaning |
-|---|---|
-| `analysis_phase` | Analysis phase associated with the target (`2` or `3`). |
-| `analysis_state` | Whether the analysis is `partial`, `complete`, or `failed`. |
-| `analysis_confidence` | Confidence level: `low`, `medium`, or `high`. |
-| `evidence` | Indicates which sources contributed information to the analysis. |
+| Field                 | Meaning                                                          |
+| --------------------- | ---------------------------------------------------------------- |
+| `analysis_phase`      | Analysis phase associated with the target (`2` or `3`).          |
+| `analysis_state`      | Whether the analysis is `partial`, `complete`, or `failed`.      |
+| `analysis_confidence` | Confidence level: `low`, `medium`, or `high`.                    |
+| `evidence`            | Indicates which sources contributed information to the analysis. |
 
 These fields describe the state and provenance of the analysis. They should not be interpreted as risk levels.
 
@@ -137,12 +171,12 @@ Located under `src/scanner/domain/heuristics/`.
 
 It combines four areas:
 
-| Area | What it evaluates |
-|---|---|
-| Impact | Business or functional significance inferred from the hostname and asset context. |
-| Exposure | Publicly exposed ports and services. |
-| Availability | Whether the host returned an observable HTTP response. |
-| Weakness | Observable technical weaknesses, security headers, and server fingerprint information. |
+| Area         | What it evaluates                                                                      |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Impact       | Business or functional significance inferred from the hostname and asset context.      |
+| Exposure     | Publicly exposed ports and services.                                                   |
+| Availability | Whether the host returned an observable HTTP response.                                 |
+| Weakness     | Observable technical weaknesses, security headers, and server fingerprint information. |
 
 The context also preserves supporting information such as detected technologies, open ports, vulnerabilities, analysis state, and evidence.
 
@@ -164,11 +198,11 @@ This value represents a contextual risk temperature. It is **not a probability o
 `calculatePriority()` converts the calculated risk temperature into the priority classification:
 
 | Risk temperature | Priority |
-|---|---|
-| 75–100 | Critical |
-| 45–74 | High |
-| 20–44 | Medium |
-| 0–19 | Low |
+| ---------------- | -------- |
+| 75–100           | Critical |
+| 45–74            | High     |
+| 20–44            | Medium   |
+| 0–19             | Low      |
 
 The function returns the corresponding `SENSORS.PRIORITY` value, not the temperature itself.
 
@@ -193,11 +227,11 @@ Radar exposes scan history and comparison functionality through the scanner and 
 
 The current domain types define three change categories:
 
-| Change type | Meaning |
-|---|---|
-| `ADDED` | An asset or observed property appeared in the comparison. |
-| `REMOVED` | An asset or observed property disappeared from the comparison. |
-| `MUTATION` | An existing asset or observed property changed. |
+| Change type | Meaning                                                        |
+| ----------- | -------------------------------------------------------------- |
+| `ADDED`     | An asset or observed property appeared in the comparison.      |
+| `REMOVED`   | An asset or observed property disappeared from the comparison. |
+| `MUTATION`  | An existing asset or observed property changed.                |
 
 The scanner module exposes scan-specific data, while the delta module exposes historical and custom comparison endpoints.
 
@@ -226,12 +260,12 @@ The main domain types are:
 
 The organization membership roles include:
 
-| Role | General purpose |
-|---|---|
-| `internal_owner` | Internal organization ownership and management. |
-| `external_auditor` | External auditing access. |
-| `viewer` | Read-oriented access. |
-| `banned` | Explicitly restricted membership. |
+| Role               | General purpose                                 |
+| ------------------ | ----------------------------------------------- |
+| `internal_owner`   | Internal organization ownership and management. |
+| `external_auditor` | External auditing access.                       |
+| `viewer`           | Read-oriented access.                           |
+| `banned`           | Explicitly restricted membership.               |
 
 The API uses the authenticated context to identify the tenant and user. Scan access is also scoped according to the scan and organization permissions.
 
@@ -261,19 +295,19 @@ A version match or search result is an indicator that requires interpretation. I
 
 When returning to the project, these files provide a useful starting point:
 
-| File | Why it matters |
-|---|---|
-| `server.ts` | Application startup and server initialization. |
-| `src/composition/orchestrator.ts` | How the main application routes are assembled. |
-| `src/types.ts` | Central domain contracts and data structures. |
-| `src/scanner/routes.ts` | Scanner-related HTTP endpoints. |
-| `src/delta/routes.ts` | Delta-related HTTP endpoints. |
-| `src/scanner/domain/heuristics/buildRiskContext.ts` | How raw target data becomes a risk context. |
-| `src/scanner/domain/heuristics/calculatePriority.ts` | How contextual risk becomes a priority classification. |
-| `src/scanner/domain/heuristics/calculateExposure.ts` | Network exposure classification. |
-| `src/scanner/domain/heuristics/calculateImpact.ts` | Business impact signals. |
-| `src/scanner/domain/heuristics/calculateWeakness.ts` | Technical weakness signals. |
-| `src/scanner/domain/heuristics/calculateLifeOsServer.ts` | Availability and HTTP response interpretation. |
+| File                                                     | Why it matters                                         |
+| -------------------------------------------------------- | ------------------------------------------------------ |
+| `server.ts`                                              | Application startup and server initialization.         |
+| `src/composition/orchestrator.ts`                        | How the main application routes are assembled.         |
+| `src/types.ts`                                           | Central domain contracts and data structures.          |
+| `src/scanner/routes.ts`                                  | Scanner-related HTTP endpoints.                        |
+| `src/delta/routes.ts`                                    | Delta-related HTTP endpoints.                          |
+| `src/scanner/domain/heuristics/buildRiskContext.ts`      | How raw target data becomes a risk context.            |
+| `src/scanner/domain/heuristics/calculatePriority.ts`     | How contextual risk becomes a priority classification. |
+| `src/scanner/domain/heuristics/calculateExposure.ts`     | Network exposure classification.                       |
+| `src/scanner/domain/heuristics/calculateImpact.ts`       | Business impact signals.                               |
+| `src/scanner/domain/heuristics/calculateWeakness.ts`     | Technical weakness signals.                            |
+| `src/scanner/domain/heuristics/calculateLifeOsServer.ts` | Availability and HTTP response interpretation.         |
 
 ## 10. Documentation principles
 

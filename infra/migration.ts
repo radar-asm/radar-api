@@ -9,6 +9,21 @@ export class DatabaseMigrator {
       await this.db.exec(closedSchemaTables);
       await this.db.exec(`
         ALTER TABLE scans ADD COLUMN IF NOT EXISTS user_id INTEGER;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS finalization_requested_at TIMESTAMP;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS finalization_claimed_at TIMESTAMP;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS finalization_retry_at TIMESTAMP;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS finalization_attempts INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS finalization_payload JSONB;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS delta_attempted_at TIMESTAMP;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS terminal_event_emitted_at TIMESTAMP;
+        ALTER TABLE scans ADD COLUMN IF NOT EXISTS failure_reason TEXT;
+        CREATE INDEX IF NOT EXISTS idx_scans_recovery_queue
+          ON scans (finalization_requested_at, finalization_retry_at)
+          WHERE status IN ('running', 'completed');
+        CREATE INDEX IF NOT EXISTS idx_scans_activity_timeout
+          ON scans (last_activity_at)
+          WHERE status = 'running' AND finalization_requested_at IS NULL;
         ALTER TABLE targets ADD COLUMN IF NOT EXISTS action INTEGER DEFAULT 0;
         ALTER TABLE targets ADD COLUMN IF NOT EXISTS whois_raw TEXT;
         ALTER TABLE targets ADD COLUMN IF NOT EXISTS analysis_phase INTEGER DEFAULT 0;
@@ -17,6 +32,17 @@ export class DatabaseMigrator {
         ALTER TABLE targets ADD COLUMN IF NOT EXISTS evidence_json TEXT;
         ALTER TABLE infrastructure ADD COLUMN IF NOT EXISTS ip_api_enriched SMALLINT DEFAULT 0;
         ALTER TABLE infrastructure ADD COLUMN IF NOT EXISTS ip_api_enriched_at TIMESTAMP;
+
+        CREATE TABLE IF NOT EXISTS webhook_event_receipts (
+          event_id TEXT PRIMARY KEY,
+          received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_webhook_event_receipts_received_at
+          ON webhook_event_receipts (received_at);
+
+        -- Tenant público de demo (sesiones de invitado de solo lectura). Como máximo uno.
+        ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_single_demo ON tenants (is_demo) WHERE is_demo;
 
         -- Permitir nulos en los headers de seguridad si ya existían con default 0
         ALTER TABLE targets ALTER COLUMN hsts DROP DEFAULT;

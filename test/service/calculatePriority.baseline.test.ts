@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { SENSORS } from "../../src/const";
+import { buildScanSummary } from "../../src/scanner/domain/scanSummary";
 import { buildRiskContext } from "../../src/scanner/domain/heuristics/buildRiskContext";
 import {
   calculatePriority,
+  calculateRiskBreakdown,
   calculateRiskTotal,
 } from "../../src/scanner/domain/heuristics/calculatePriority";
 import type { AnalyzedTarget } from "../../src/types";
@@ -510,6 +512,7 @@ describe("Organization contextual baseline", () => {
 
       const results = organization.assets.map((asset) => {
         const context = buildRiskContext(asset);
+        const riskBreakdown = calculateRiskBreakdown(context);
 
         const temperature = calculateRiskTotal(context);
         const priority = calculatePriority(asset);
@@ -518,18 +521,7 @@ describe("Organization contextual baseline", () => {
           host: asset.host,
 
           breakdown: {
-            network:
-              context.exposure.categories.data.length > 0
-                ? 40
-                : context.exposure.categories.remote.length > 0
-                  ? 22
-                  : context.exposure.categories.devops.length > 0
-                    ? 15
-                    : context.exposure.categories.internal.length > 0
-                      ? 8
-                      : context.exposure.ports.length > 0
-                        ? 10
-                        : 0,
+            network: riskBreakdown.network,
 
             impact: context.impact.matchedKeywords.map((item) => item.keyword),
 
@@ -567,4 +559,88 @@ describe("Organization contextual baseline", () => {
       expect(results).toHaveLength(organization.assets.length);
     });
   }
+});
+
+describe("calibrated network exposure", () => {
+  test("does not add unexplained network risk for standard web ports", () => {
+    const target = createTarget("www.example", {
+      open_ports: [createPort(80, "http"), createPort(443, "https")],
+    });
+    const context = buildRiskContext(target);
+
+    expect(calculateRiskBreakdown(context).network).toBe(0);
+    expect(calculateRiskTotal(context)).toBe(0);
+  });
+
+  test("classifies an isolated exposed data service as HIGH", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(5432, "postgresql")],
+    });
+
+    expect(calculateRiskBreakdown(buildRiskContext(target)).network).toBe(45);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("keeps isolated remote access at MEDIUM", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(22, "ssh")],
+    });
+
+    expect(calculateRiskBreakdown(buildRiskContext(target)).network).toBe(22);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.MEDIUM);
+  });
+
+  test("keeps an isolated unknown port at LOW", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(12345, "unknown")],
+    });
+
+    expect(calculateRiskBreakdown(buildRiskContext(target)).network).toBe(10);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.LOW);
+  });
+
+  test("recognizes administration identity combined with remote access", () => {
+    const target = createTarget("root.portal.example", {
+      open_ports: [createPort(22, "ssh")],
+    });
+
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
+
+  test("raises DevOps exposure combined with remote access to HIGH", () => {
+    const target = createTarget("node.example", {
+      open_ports: [createPort(8080, "http-proxy"), createPort(22, "ssh")],
+    });
+
+    expect(calculateRiskTotal(buildRiskContext(target))).toBe(45);
+    expect(calculatePriority(target)).toBe(SENSORS.PRIORITY.HIGH);
+  });
+});
+
+describe("global scan risk integration", () => {
+  test("sets the global status to HIGH when a recalculated asset requires high priority", () => {
+    const targets = [
+      createTarget("node.example", {
+        open_ports: [createPort(5432, "postgresql")],
+      }),
+      createTarget("www.example", {
+        open_ports: [createPort(80, "http"), createPort(443, "https")],
+      }),
+    ];
+
+    const summary = buildScanSummary(
+      targets.map((target) => ({
+        priority: calculatePriority(target),
+        webserver: target.webserver,
+        hsts: target.http_intel?.security.hsts ?? null,
+        csp: target.http_intel?.security.csp ?? null,
+        xfo: target.http_intel?.security.xfo ?? null,
+        nosniff: target.http_intel?.security.nosniff ?? null,
+        openPortsCount: target.open_ports?.length ?? 0,
+      })),
+    );
+
+    expect(summary.globalRiskScore).toBe("HIGH");
+    expect(summary.criticalHosts).toBe(1);
+  });
 });

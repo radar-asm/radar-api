@@ -1,37 +1,7 @@
+import { normalizeDate } from "../../helpers/normalizeDate";
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type { GrantedRole, PlanTier, TenantRow, TenantType } from "../types";
 
-const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
-const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
-function isTenantType(value: unknown): value is TenantType {
-  return typeof value === "string" && (TENANT_TYPES as readonly string[]).includes(value);
-}
-
-function isPlanTier(value: unknown): value is PlanTier {
-  return typeof value === "string" && (PLAN_TIERS as readonly string[]).includes(value);
-}
-
-function parseTenantRow(row: QueryRow): TenantRow {
-  if (
-    typeof row.id !== "number" ||
-    typeof row.name !== "string" ||
-    !isPlanTier(row.plan_tier) ||
-    (row.stripe_customer_id !== null && typeof row.stripe_customer_id !== "string") ||
-    !isTenantType(row.tenant_type) ||
-    !(row.created_at instanceof Date)
-  ) {
-    throw new Error("[REPOSITORY ERROR] Fila inválida en TenantRow");
-  }
-
-  return {
-    id: row.id,
-    name: row.name,
-    plan_tier: row.plan_tier,
-    stripe_customer_id: row.stripe_customer_id,
-    tenant_type: row.tenant_type,
-    created_at: row.created_at,
-  };
-}
 // 1. Interfaz para el resultado crudo de la SQL Query
 interface UserOrganizationRow {
   organization_id: number;
@@ -52,6 +22,40 @@ export interface UserOrganizationDTO {
   last_scan_id: number | null;
 }
 
+const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
+const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
+
+function isTenantType(value: unknown): value is TenantType {
+  return typeof value === "string" && (TENANT_TYPES as readonly string[]).includes(value);
+}
+
+function isPlanTier(value: unknown): value is PlanTier {
+  return typeof value === "string" && (PLAN_TIERS as readonly string[]).includes(value);
+}
+
+function parseTenantRow(row: QueryRow): TenantRow {
+  const normalizedCreatedAt = normalizeDate(row.created_at);
+  if (
+    typeof row.id !== "number" ||
+    typeof row.name !== "string" ||
+    !isPlanTier(row.plan_tier) ||
+    (row.stripe_customer_id !== null && typeof row.stripe_customer_id !== "string") ||
+    !isTenantType(row.tenant_type) ||
+    !normalizedCreatedAt
+  ) {
+    throw new Error("[REPOSITORY ERROR] Fila inválida en TenantRow");
+  }
+
+  return {
+    id: row.id,
+    name: row.name,
+    plan_tier: row.plan_tier,
+    stripe_customer_id: row.stripe_customer_id,
+    tenant_type: row.tenant_type,
+    created_at: normalizedCreatedAt,
+  };
+}
+
 export class PostgresTenantRepository {
   constructor(private db: PostgresDatabase) {}
 
@@ -70,6 +74,62 @@ export class PostgresTenantRepository {
       console.error("[REPOSITORY ERROR] Falló al crear el tenant:", e);
       throw e;
     }
+  }
+
+  /**
+   * Returns the single non-demo tenant used by a self-hosted installation.
+   * The advisory transaction lock prevents concurrent first signups from creating duplicates.
+   */
+  async getOrCreateSelfHostedTenant(name: string): Promise<number> {
+    await this.db
+      .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+      .get("radar:self-hosted:tenant");
+
+    const existing = await this.db
+      .prepare(
+        "SELECT id FROM tenants WHERE COALESCE(is_demo, FALSE) = FALSE ORDER BY id ASC LIMIT 1",
+      )
+      .get<{ id: number }>();
+
+    if (existing) {
+      await this.db
+        .prepare(
+          "UPDATE tenants SET plan_tier = 'premium', tenant_type = 'company_internal' WHERE id = $1",
+        )
+        .run(existing.id);
+      return existing.id;
+    }
+
+    const created = await this.db
+      .prepare(
+        "INSERT INTO tenants (name, tenant_type, plan_tier) VALUES ($1, 'company_internal', 'premium') RETURNING id",
+      )
+      .get<{ id: number }>(name);
+
+    if (!created) throw new Error("No se pudo crear el tenant self-hosted.");
+    return created.id;
+  }
+
+  async isDemoTenant(tenantId: number): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT is_demo AS "isDemo" FROM tenants WHERE id = $1`)
+      .get<{ isDemo: boolean }>(tenantId);
+    return row?.isDemo === true;
+  }
+
+  /** True when the domain belongs to an organization linked to the demo tenant. */
+  async isDemoOrganizationDomain(rootDomain: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(
+        `SELECT EXISTS (
+           SELECT 1 FROM organizations o
+           JOIN tenant_organizations membership ON membership.organization_id = o.id
+           JOIN tenants t ON t.id = membership.tenant_id
+           WHERE o.root_domain = $1 AND t.is_demo = TRUE
+         ) AS "isDemo"`,
+      )
+      .get<{ isDemo: boolean }>(rootDomain);
+    return row?.isDemo === true;
   }
 
   async linkOrganization(
@@ -123,29 +183,37 @@ export class PostgresTenantRepository {
   //   }
   // }
 
-  async getUserOrganizations(tenantId: number, userId: number): Promise<UserOrganizationDTO[]> {
+  async getUserOrganizations(
+    tenantId: number,
+    userId: number,
+    tenantType: TenantType,
+  ): Promise<UserOrganizationDTO[]> {
     const query = `
-    SELECT
-      o.id AS organization_id,
-      o.name AS organization_name,
-      o.root_domain,
-      o.verified,
-      t_org.granted_role,
-      (
-        SELECT s.id
-        FROM scans s
-        WHERE s.organization_id = o.id AND s.tenant_id = $1
-        ORDER BY s.created_at DESC, s.id DESC
-        LIMIT 1
-      ) AS last_scan_id
-    FROM tenant_organizations t_org
-    INNER JOIN organizations o ON t_org.organization_id = o.id
-    WHERE t_org.tenant_id = $2 AND t_org.user_id = $3
-    ORDER BY o.name ASC
-  `;
+      SELECT
+        o.id AS organization_id,
+        o.name AS organization_name,
+        o.root_domain,
+        o.verified,
+        t_org.granted_role,
+        (
+          SELECT s.id
+          FROM scans s
+          WHERE s.organization_id = o.id AND s.tenant_id = t_org.tenant_id
+          ORDER BY s.created_at DESC, s.id DESC
+          LIMIT 1
+        ) AS last_scan_id
+      FROM tenant_organizations t_org
+      INNER JOIN organizations o ON t_org.organization_id = o.id
+      WHERE t_org.user_id = $1
+        AND ($2::boolean OR t_org.tenant_id = $3)
+      ORDER BY o.name ASC
+    `;
 
-    // Casteamos el resultado de SQLite directamente a la interfaz de la fila
-    const rows = await this.db.prepare(query).all<UserOrganizationRow>(tenantId, tenantId, userId);
+    // An auditor belongs to the inviting organizations' tenant_organizations
+    // rows, not to the auditor's own tenant. Its user_id is the stable scope.
+    const rows = await this.db
+      .prepare(query)
+      .all<UserOrganizationRow>(userId, tenantType === "mssp_auditor", tenantId);
 
     return rows.map(
       (row): UserOrganizationDTO => ({

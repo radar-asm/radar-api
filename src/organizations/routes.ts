@@ -1,4 +1,4 @@
-import { Router } from "../composition/router";
+import { READ_ONLY_SAFE, Router } from "../composition/router";
 import { requireOrgRole, requireTenantType } from "../../middlewares/orgrole";
 import createRateLimiter from "../../middlewares/rateLimit";
 import { orgController } from "../composition/container";
@@ -7,6 +7,11 @@ export function createOrganizationRouter(): Router {
   const router = new Router();
 
   const ownerRoleMiddleware = requireOrgRole(["internal_owner"]);
+  const inventoryReadRoleMiddleware = requireOrgRole([
+    "viewer",
+    "internal_owner",
+    "external_auditor",
+  ]);
   const companyInternalOnly = requireTenantType(["company_internal"]);
   const msspAuditorOnly = requireTenantType(["mssp_auditor"]);
   const rateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
@@ -79,6 +84,8 @@ export function createOrganizationRouter(): Router {
       return orgController.validateOrg(req, context);
     },
     true,
+    false,
+    { allowViewer: true },
   );
 
   router.post(
@@ -176,7 +183,7 @@ export function createOrganizationRouter(): Router {
       if (rl) return rl;
       if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
 
-      const result = msspAuditorOnly(req, context);
+      const result = companyInternalOnly(req, context);
       if (result.errorResponse) return result.errorResponse;
 
       return orgController.acceptInvite(req, context);
@@ -191,12 +198,29 @@ export function createOrganizationRouter(): Router {
       if (rl) return rl;
       if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
 
-      const result = msspAuditorOnly(req, context);
+      const result = companyInternalOnly(req, context);
       if (result.errorResponse) return result.errorResponse;
 
       return orgController.rejectInvite(req, context);
     },
     true,
+  );
+
+  router.get(
+    "/api/org/cve-inventory",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+
+      const authorization = await inventoryReadRoleMiddleware(req, context);
+      if (authorization.errorResponse) return authorization.errorResponse;
+
+      return orgController.getCveInventory(req, authorization.newContext);
+    },
+    true,
+    false,
+    READ_ONLY_SAFE,
   );
 
   return router;

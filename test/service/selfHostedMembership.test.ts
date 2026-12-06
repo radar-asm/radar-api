@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { OrganizationService } from "../../src/organizations/service";
 
 describe("OrganizationService self-hosted membership", () => {
-  test("allows adding an existing user from the installation tenant", async () => {
+  test("allows adding an existing user from the installation tenant", () => {
     const calls: unknown[][] = [];
     const repository = {
       addMember: (...args: unknown[]) => {
@@ -24,8 +24,10 @@ describe("OrganizationService self-hosted membership", () => {
     };
     const service = new OrganizationService(repository as never, userService as never, {} as never);
 
-    expect(await service.addMember(41, 99, "viewer", 17, "employee@example.test")).toBe(true);
-    expect(calls).toEqual([[41, 99, 52, "viewer", 17]]);
+    return service.addMember(41, 99, "viewer", 17, "employee@example.test").then((added) => {
+      expect(added).toBe(true);
+      expect(calls).toEqual([[41, 99, 52, "viewer", 17]]);
+    });
   });
 
   test("rejects a user outside the installation tenant before writing membership", async () => {

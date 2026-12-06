@@ -72,9 +72,8 @@ async function cloudWorker({
     throw new Error("Scan worker is not configured");
   }
 
+  const webhookUrl = buildWebhookUrl(publicApiUrl, context.tenantId, targetOrgId);
   const ecsClient = new ECSClient({ region });
-  const webhookUrl = `${publicApiUrl.replace(/\/$/, "")}/api/webhook?tenant_id=${context.tenantId}&org_id=${targetOrgId}`;
-
   const runTaskResponse = await ecsClient.send(
     new RunTaskCommand({
       cluster,
@@ -96,6 +95,7 @@ async function cloudWorker({
               { name: "WEBHOOK_URL", value: webhookUrl },
               { name: "SCAN_ID", value: String(scanId) },
               { name: "IS_OSINT", value: String(isOsint) },
+              { name: "RADAR_WEBHOOK_SECRET", value: getWebhookSecret() },
             ],
           },
         ],
@@ -110,7 +110,22 @@ async function cloudWorker({
     throw new Error("Unable to dispatch scan to worker");
   }
 
-  console.log("[CloudWorker] ECS task launched", {
+  console.info("[CloudWorker] ECS task launched", {
     taskArn: runTaskResponse.tasks[0]?.taskArn,
   });
+}
+
+function buildWebhookUrl(publicApiUrl: string, tenantId: number, organizationId: number): string {
+  const webhookUrl = new URL("/api/webhook", publicApiUrl);
+  webhookUrl.searchParams.set("tenant_id", String(tenantId));
+  webhookUrl.searchParams.set("org_id", String(organizationId));
+  return webhookUrl.toString();
+}
+
+function getWebhookSecret(): string {
+  const secret = process.env.RADAR_WEBHOOK_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("RADAR_WEBHOOK_SECRET must contain at least 32 characters.");
+  }
+  return secret;
 }

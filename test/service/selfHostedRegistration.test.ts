@@ -13,7 +13,7 @@ describe("UserService self-hosted registration", () => {
     let nextUserId = 1;
 
     const db = {
-      transaction: async <T>(callback: () => Promise<T>): Promise<T> => callback(),
+      transaction: <T>(callback: () => Promise<T>): Promise<T> => callback(),
     };
     const tenantRepo = {
       isDemoOrganizationDomain: () => Promise.resolve(false),

@@ -1,5 +1,4 @@
 import { requireAuth } from "../../middlewares/permision";
-import { sanitizeRequest } from "../../middlewares/sanitize";
 import type { AuthContext } from "../types";
 import type { AuthorizationCache } from "../auth/authorizationCache";
 export const ALLOWED_ORIGIN = process.env.FRONTEND_URL || "http://localhost:3000";
@@ -114,9 +113,6 @@ export class Router {
     }
 
     try {
-      // sanitize JSON request bodies before any handler runs
-      req = await sanitizeRequest(req);
-
       let response: Response;
       if (route.requiresAuth || route.requiresPremium) {
         const auth = await requireAuth(req);

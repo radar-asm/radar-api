@@ -43,9 +43,11 @@ function createWebhookRequest(overrides: { signature?: string } = {}): {
   };
 }
 
-function createController(service: Partial<ScanService>): ScanController {
+function createController(
+  service: Pick<ScanService, "enqueueWebhookEvent" | "processPendingWebhookEvents">,
+): ScanController {
   return new ScanController(
-    service as ScanService,
+    service as unknown as ScanService,
     {} as ConstructorParameters<typeof ScanController>[1],
   );
 }
@@ -62,7 +64,7 @@ describe("webhook durable ACK", () => {
       },
       processPendingWebhookEvents: () => {
         processingStarted = true;
-        return new Promise<void>(() => {});
+        return new Promise<void>(() => undefined);
       },
     };
 
@@ -106,7 +108,7 @@ describe("webhook durable ACK", () => {
         enqueueCalled = true;
         return true;
       },
-      processPendingWebhookEvents: async () => {},
+      processPendingWebhookEvents: async () => undefined,
     };
 
     const { request } = createWebhookRequest({ signature: "0".repeat(64) });

@@ -1,5 +1,9 @@
 import type { EventEmitter } from "nodemailer/lib/xoauth2";
-import { cveServiceIterator, type SeverityType, type VulnerabilityRecord } from "../../helpers/cveService";
+import {
+  cveServiceIterator,
+  type SeverityType,
+  type VulnerabilityRecord,
+} from "../../helpers/cveService";
 import { AppError, Errors } from "../../helpers/errorHelper";
 import { toValidDate } from "../../helpers/toValidDate";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
@@ -222,49 +226,56 @@ export class ScanService {
         this.webhookQueueRequested = false;
 
         while (true) {
-          const job = await this.scanRepository.claimNextWebhookEvent();
-          if (!job) break;
+          const claimed = await Promise.all(
+            Array.from({ length: 4 }, () => this.scanRepository.claimNextWebhookEvent()),
+          );
+          const jobs = claimed.filter((job) => job !== null);
+          if (jobs.length === 0) break;
 
-          try {
-            const result = await this.handleWebhook({
-              numericOrgId: job.organizationId,
-              numericScanId: job.scanId,
-              numericTenantId: job.tenantId,
-              body: job.body,
-              scanId: job.scanId,
-            });
-            await this.scanRepository.markWebhookEventProcessed(job.eventId);
-            console.info("[WEBHOOK QUEUE] Event processed", {
-              eventId: job.eventId,
-              result,
-            });
-          } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error);
-            const permanentFailure = error instanceof AppError && error.statusCode < 500;
-            const status = await this.scanRepository.retryWebhookEvent(
-              job.eventId,
-              reason,
-              permanentFailure,
-              5,
-            );
+          await Promise.all(
+            jobs.map(async (job) => {
+              try {
+                const result = await this.handleWebhook({
+                  numericOrgId: job.organizationId,
+                  numericScanId: job.scanId,
+                  numericTenantId: job.tenantId,
+                  body: job.body,
+                  scanId: job.scanId,
+                });
+                await this.scanRepository.markWebhookEventProcessed(job.eventId);
+                console.info("[WEBHOOK QUEUE] Event processed", {
+                  eventId: job.eventId,
+                  result,
+                });
+              } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                const permanentFailure = error instanceof AppError && error.statusCode < 500;
+                const status = await this.scanRepository.retryWebhookEvent(
+                  job.eventId,
+                  reason,
+                  permanentFailure,
+                  5,
+                );
 
-            console.error("[WEBHOOK QUEUE] Event processing failed", {
-              eventId: job.eventId,
-              scanId: job.scanId,
-              attempt: job.attempts,
-              status,
-              reason,
-            });
+                console.error("[WEBHOOK QUEUE] Event processing failed", {
+                  eventId: job.eventId,
+                  scanId: job.scanId,
+                  attempt: job.attempts,
+                  status,
+                  reason,
+                });
 
-            if (status === "failed") {
-              const failureReason = `webhook_event_processing_failed:${job.eventId}`;
-              const marked = await this.scanRepository.markScanFailed(job.scanId, failureReason);
-              if (marked) {
-                const ownerUserId = await this.getScanOwnerUserId(job.scanId).catch(() => null);
-                this.emitScanFailed(job.scanId, job.tenantId, ownerUserId, failureReason);
+                if (status === "failed") {
+                  const failureReason = `webhook_event_processing_failed:${job.eventId}`;
+                  const marked = await this.scanRepository.markScanFailed(job.scanId, failureReason);
+                  if (marked) {
+                    const ownerUserId = await this.getScanOwnerUserId(job.scanId).catch(() => null);
+                    this.emitScanFailed(job.scanId, job.tenantId, ownerUserId, failureReason);
+                  }
+                }
               }
-            }
-          }
+            }),
+          );
         }
       }
     } catch (error) {

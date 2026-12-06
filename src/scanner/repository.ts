@@ -1789,23 +1789,36 @@ export class PostgresScanRepository {
       const job = await this.db
         .prepare(
           `SELECT
-            event_id AS "eventId",
-            tenant_id AS "tenantId",
-            organization_id AS "organizationId",
-            scan_id AS "scanId",
-            payload AS body,
-            attempts
-          FROM webhook_event_receipts
+            current_event.event_id AS "eventId",
+            current_event.tenant_id AS "tenantId",
+            current_event.organization_id AS "organizationId",
+            current_event.scan_id AS "scanId",
+            current_event.payload AS body,
+            current_event.attempts
+          FROM webhook_event_receipts AS current_event
           WHERE (
-            status = 'pending'
-            AND (retry_at IS NULL OR retry_at <= CURRENT_TIMESTAMP)
-          ) OR (
-            status = 'processing'
-            AND locked_until <= CURRENT_TIMESTAMP
+            (
+              current_event.status = 'pending'
+              AND (current_event.retry_at IS NULL OR current_event.retry_at <= CURRENT_TIMESTAMP)
+            ) OR (
+              current_event.status = 'processing'
+              AND current_event.locked_until <= CURRENT_TIMESTAMP
+            )
           )
-          ORDER BY received_at ASC, event_id ASC
+          AND NOT EXISTS (
+            SELECT 1
+            FROM webhook_event_receipts AS earlier_event
+            WHERE earlier_event.scan_id = current_event.scan_id
+              AND earlier_event.queue_order < current_event.queue_order
+              AND earlier_event.status IN ('pending', 'processing')
+              AND (
+                current_event.payload->'payload'->>'host' IS NULL
+                OR earlier_event.payload->'payload'->>'host' = current_event.payload->'payload'->>'host'
+              )
+          )
+          ORDER BY current_event.queue_order ASC
           LIMIT 1
-          FOR UPDATE SKIP LOCKED`,
+          FOR UPDATE OF current_event SKIP LOCKED`,
         )
         .get<{
           eventId: string;

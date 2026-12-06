@@ -90,6 +90,7 @@ describe("Postgres webhook event queue", () => {
     const queueSnapshot = await db
       .prepare(
         `SELECT event_id AS "eventId", queue_order AS "queueOrder", status,
+                payload::text AS payloadJson,
                 payload->'payload'->>'host' AS host
          FROM webhook_event_receipts
          WHERE scan_id = $1

@@ -211,76 +211,62 @@ export class ScanController {
   };
 
   handleWebhook = async (req: Request): Promise<Response> => {
-    let stage = "request";
-    let eventId: string | null = null;
-    let scanId: number | undefined;
     try {
       const url = new URL(req.url);
       const rawBody = await req.text();
       const requestTarget = `${url.pathname}${url.search}`;
-      stage = "signature_verification";
+      const eventId = req.headers.get("X-Radar-Event-Id");
+      console.info("[WEBHOOK] Received", {
+        eventId,
+        requestTarget,
+        bodyBytes: Buffer.byteLength(rawBody),
+        timestampPresent: Boolean(req.headers.get("X-Radar-Timestamp")),
+        signaturePresent: Boolean(req.headers.get("X-Radar-Signature")),
+        secretConfigured: Boolean(process.env.RADAR_WEBHOOK_SECRET),
+      });
       const verification = verifyWebhookSignature({
         timestamp: req.headers.get("X-Radar-Timestamp"),
-        eventId: req.headers.get("X-Radar-Event-Id"),
+        eventId,
         signature: req.headers.get("X-Radar-Signature"),
         requestTarget,
         rawBody,
         secret: process.env.RADAR_WEBHOOK_SECRET,
       });
-      eventId = req.headers.get("X-Radar-Event-Id");
       if (!verification.valid) {
-        console.warn("[WEBHOOK] Signature rejected", {
-          stage,
-          reason: verification.reason,
-          eventId,
-          requestTarget,
-          bodyBytes: Buffer.byteLength(rawBody),
-        });
+        console.warn("[WEBHOOK] Authentication failed", { eventId, requestTarget });
         return new Response("Unauthorized webhook", { status: 401 });
       }
 
-      eventId = verification.eventId;
-      stage = "duplicate_check";
-      if (await this.scanService.hasProcessedWebhookEvent(eventId)) {
-        console.info("[WEBHOOK] Duplicate event acknowledged", { eventId });
+      if (await this.scanService.hasProcessedWebhookEvent(verification.eventId)) {
+        console.info("[WEBHOOK] Duplicate event ignored", { eventId: verification.eventId });
         return new Response("Duplicate webhook ignored", { status: 200 });
       }
 
       const numericTenantId = Number(url.searchParams.get("tenant_id"));
       const numericOrgId = Number(url.searchParams.get("org_id"));
-      stage = "event_parsing";
       const body = parseRadarWebhook(JSON.parse(rawBody));
-      scanId = Number(body.payload?.scanId);
-      const event = body.event;
+      const scanId = body.payload?.scanId;
+      const numericScanId = Number(scanId);
+      console.info("[WEBHOOK] Parsed event", { eventId: verification.eventId, event: body.event, scanId });
 
-      stage = "event_processing";
       const result = await this.scanService.handleWebhook({
         numericOrgId,
-        numericScanId: scanId,
+        numericScanId,
         numericTenantId,
         body,
-        scanId: body.payload?.scanId,
+        scanId,
       });
 
-      stage = "event_recording";
-      await this.scanService.recordProcessedWebhookEvent(eventId);
+      await this.scanService.recordProcessedWebhookEvent(verification.eventId);
+      console.info("[WEBHOOK] Processing result", { eventId: verification.eventId, result });
 
-      console.info("[WEBHOOK] Event processed", { eventId, event, scanId, result });
       if (result === "stale") {
         return new Response("Stale webhook ignored", { status: 200 });
       }
       return new Response("OK", { status: 200 });
     } catch (error) {
-      console.error("[WEBHOOK] Processing failed", {
-        stage,
-        eventId,
-        scanId,
-        errorType: error instanceof Error ? error.name : typeof error,
-      });
-      if (error instanceof AppError) {
-        return createErrorResponse(error);
-      }
-      return createErrorResponse(Errors.InternalError());
+      console.error("[WEBHOOK] Handler error", error instanceof Error ? error.name : typeof error);
+      return this.handleControllerError("handleWebhook", error);
     }
   };
 

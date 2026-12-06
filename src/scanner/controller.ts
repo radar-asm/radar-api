@@ -1,13 +1,13 @@
 import { AppError, ERROR, Errors, createErrorResponse } from "../../helpers/errorHelper";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import { parseRadarWebhook } from "../../helpers/webhookcontract";
-import { verifyWebhookSignature } from "./webhookSignature";
 import { ALLOWED_ORIGIN } from "../composition/router";
 import type { AuthContext } from "../types";
 import { parseScanHostFilters } from "./domain/scanFilters";
 import { StartScanRequestSchema } from "./domain/scanRequest";
 import type { StreamService } from "./domain/services/streamService";
 import { type ScanService } from "./service";
+import { verifyWebhookSignature } from "./webhookSignature";
 
 type ScanHostFilterSet = NonNullable<ReturnType<typeof parseScanHostFilters>["filters"]>;
 
@@ -222,8 +222,9 @@ export class ScanController {
         rawBody,
         secret: process.env.RADAR_WEBHOOK_SECRET,
       });
-
+      const secret = process.env.RADAR_WEBHOOK_SECRET;
       if (!verification.valid) {
+        console.log("[WEBHOOK AUTH]", { rawBody, secret, verification });
         return new Response("Unauthorized webhook", { status: 401 });
       }
 
@@ -252,6 +253,7 @@ export class ScanController {
       }
       return new Response("OK", { status: 200 });
     } catch (error) {
+      console.log("[WEBHOOK ERROR:]", error);
       return this.handleControllerError("handleWebhook", error);
     }
   };

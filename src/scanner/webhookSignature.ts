@@ -12,9 +12,7 @@ export type WebhookSignatureInput = {
   now?: number;
 };
 
-export type WebhookSignatureResult =
-  | { valid: true; eventId: string }
-  | { valid: false };
+export type WebhookSignatureResult = { valid: true; eventId: string } | { valid: false };
 
 export function verifyWebhookSignature({
   timestamp,

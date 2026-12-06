@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 const MAX_CLOCK_SKEW_SECONDS = 300;
 
@@ -12,7 +12,21 @@ export type WebhookSignatureInput = {
   now?: number;
 };
 
-export type WebhookSignatureResult = { valid: true; eventId: string } | { valid: false };
+export type WebhookSignatureFailureReason =
+  | "missing_required_value"
+  | "invalid_event_id"
+  | "invalid_signature_format"
+  | "invalid_timestamp"
+  | "timestamp_out_of_window"
+  | "signature_mismatch";
+
+export type WebhookSignatureResult =
+  | { valid: true; eventId: string }
+  | {
+      valid: false;
+      reason: WebhookSignatureFailureReason;
+      timestampDeltaSeconds?: number;
+    };
 
 export function verifyWebhookSignature({
   timestamp,
@@ -23,45 +37,45 @@ export function verifyWebhookSignature({
   secret,
   now = Date.now(),
 }: WebhookSignatureInput): WebhookSignatureResult {
-  console.log("[VERIFY WEBHOOK SIGNATURE RECIEVED DATA]", {
+  const bodyBytes = Buffer.byteLength(rawBody);
+  const bodySha256 = createHash("sha256").update(rawBody).digest("hex");
+  console.info("[WEBHOOK AUTH] Verification started", {
     timestamp,
     eventId,
-    signature,
+    signaturePresent: Boolean(signature),
+    signatureFormatValid: signature ? /^[0-9a-f]{64}$/i.test(signature) : false,
+    secretConfigured: Boolean(secret),
+    secretLengthValid: Boolean(secret && secret.length >= 32),
     requestTarget,
-    rawBody,
-    secret,
+    bodyBytes,
+    bodySha256,
   });
+
   if (!timestamp || !eventId || !signature || !secret || secret.length < 32) {
-    console.log(
-      "[VERIFY WEBHOOK SIGNATURE BASIC FAIL]",
-      timestamp,
-      eventId,
-      signature,
-      secret,
-      secret?.length,
-    );
-    return { valid: false };
+    return { valid: false, reason: "missing_required_value" };
   }
 
-  if (!/^[0-9a-f-]{36}$/i.test(eventId) || !/^[0-9a-f]{64}$/i.test(signature)) {
-    console.log(
-      "[VERIFY WEBHOOK SIGNATURE REGEX FAIL]",
-      !/^[0-9a-f-]{36}$/i.test(eventId),
-      !/^[0-9a-f]{64}$/i.test(signature),
-    );
-    return { valid: false };
+  if (!/^[0-9a-f-]{36}$/i.test(eventId)) {
+    return { valid: false, reason: "invalid_event_id" };
+  }
+
+  if (!/^[0-9a-f]{64}$/i.test(signature)) {
+    return { valid: false, reason: "invalid_signature_format" };
   }
 
   const timestampSeconds = Number(timestamp);
-  console.log(
-    "[VERIFY WEBHOOK SIGNATURE TIMESTAPS VALIDATION]",
-    !Number.isSafeInteger(timestampSeconds),
-  );
-  if (!Number.isSafeInteger(timestampSeconds)) return { valid: false };
+  if (!Number.isSafeInteger(timestampSeconds)) {
+    return { valid: false, reason: "invalid_timestamp" };
+  }
 
   const currentSeconds = Math.floor(now / 1000);
-  if (Math.abs(currentSeconds - timestampSeconds) > MAX_CLOCK_SKEW_SECONDS) {
-    return { valid: false };
+  const timestampDeltaSeconds = currentSeconds - timestampSeconds;
+  if (Math.abs(timestampDeltaSeconds) > MAX_CLOCK_SKEW_SECONDS) {
+    return {
+      valid: false,
+      reason: "timestamp_out_of_window",
+      timestampDeltaSeconds,
+    };
   }
 
   const signedPayload = `${timestamp}.${eventId}.${requestTarget}.${rawBody}`;
@@ -69,8 +83,9 @@ export function verifyWebhookSignature({
   const received = Buffer.from(signature, "hex");
 
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
-    return { valid: false };
+    return { valid: false, reason: "signature_mismatch" };
   }
 
+  console.info("[WEBHOOK AUTH] Signature accepted", { eventId, timestampDeltaSeconds });
   return { valid: true, eventId };
 }

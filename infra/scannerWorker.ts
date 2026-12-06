@@ -115,11 +115,18 @@ async function cloudWorker({
   });
 }
 
-export default async function dispatchWorker(params: WorkerParams): Promise<void> {
-  const provider = getWorkerProvider();
-  if (provider === "ecs") {
-    await runEcsWorker(params);
-    return;
+
+function buildWebhookUrl(publicApiUrl: string, tenantId: number, organizationId: number): string {
+  const webhookUrl = new URL("/api/webhook", publicApiUrl);
+  webhookUrl.searchParams.set("tenant_id", String(tenantId));
+  webhookUrl.searchParams.set("org_id", String(organizationId));
+  return webhookUrl.toString();
+}
+
+function getWebhookSecret(): string {
+  const secret = process.env.RADAR_WEBHOOK_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("RADAR_WEBHOOK_SECRET must contain at least 32 characters.");
   }
-  await runLocalDockerWorker(params);
+  return secret;
 }

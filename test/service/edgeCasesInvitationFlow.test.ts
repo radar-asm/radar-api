@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import type { EmailService } from "../../helpers/emailService";
 import { requireOrgRole, requireTenantType } from "../../middlewares/orgrole";
 import { OrganizationController } from "../../src/organizations/controller";
 import type { PostgresOrganizationRepository } from "../../src/organizations/repository";
@@ -102,9 +101,6 @@ test("Edge case: internal owner may invite external email from another org", asy
       findInvitationByToken: (): Promise<null> => Promise.resolve(null),
     } as unknown as PostgresOrganizationRepository,
     {} as unknown as UserService,
-    {
-      sendInvitationEmail: (): Promise<void> => Promise.resolve(),
-    } as unknown as EmailService,
   );
 
   const controller = new OrganizationController(service, {} as unknown as UserService);

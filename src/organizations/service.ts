@@ -3,7 +3,6 @@ import { type PostgresOrganizationRepository } from "./repository";
 import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
-import type { EmailService } from "../../helpers/emailService";
 import type { CveInventoryQuery, CveInventoryResponse } from "./cveInventory.types";
 import type { AuthorizationCache } from "../auth/authorizationCache";
 
@@ -11,7 +10,6 @@ export class OrganizationService {
   constructor(
     private repo: PostgresOrganizationRepository,
     private userService: UserService,
-    private emailService: EmailService,
     private authorizationCache?: AuthorizationCache,
   ) {}
 
@@ -141,7 +139,7 @@ export class OrganizationService {
    *
    * @description
    * - QUÉ: Representa una autorización pendiente de aceptación para una dirección de email.
-   * - CÓMO: Genera un token con vencimiento, persiste su rol y origen, y envía el correo de forma no bloqueante.
+   * - CÓMO: Genera un token con vencimiento, persiste su rol y origen y devuelve el token para compartirlo manualmente.
    * - PARA QUÉ: Permite incorporar usuarios externos sin exigir que pertenezcan previamente al tenant.
    */
   async createInvitation(
@@ -170,24 +168,7 @@ export class OrganizationService {
     }
 
     const numericId = Number(id);
-    const acceptUrl = `${process.env.FRONTEND_URL || `http://localhost:${3000}`}/api/org/invite/accept?token=${token}`;
-
-    try {
-      // 2. Intentamos enviar el correo
-      await this.emailService.sendInvitationEmail(normalizedEmail, token, acceptUrl);
-
-      return { id: numericId, token };
-    } catch (emailError) {
-      console.error(
-        "[CreateInvitation] Error enviando email de invitación, borrando registro huérfano...",
-        emailError,
-      );
-
-      // Si el correo falla, borramos la invitación para que no quede fantasma
-      await this.revokeInvitationByToken(token, tenantId, organizationId);
-
-      throw Errors.InternalError("Failed to send invitation email. Please try again.");
-    }
+    return { id: numericId, token };
   }
 
   async listPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {

@@ -58,9 +58,9 @@ describe("webhook durable ACK", () => {
     let queuedInput: unknown;
     let processingStarted = false;
     const service = {
-      enqueueWebhookEvent: async (input: unknown) => {
+      enqueueWebhookEvent: (input: unknown) => {
         queuedInput = input;
-        return true;
+        return Promise.resolve(true);
       },
       processPendingWebhookEvents: () => {
         processingStarted = true;
@@ -77,7 +77,11 @@ describe("webhook durable ACK", () => {
       tenantId: 7,
       organizationId: 9,
       scanId: 13,
-      body: { event: "host:discovered", status: "processing", payload: { scanId: 13, host: "app.example.test" } },
+      body: {
+        event: "host:discovered",
+        status: "processing",
+        payload: { scanId: 13, host: "app.example.test" },
+      },
     });
     expect(processingStarted).toBe(true);
   });
@@ -86,7 +90,7 @@ describe("webhook durable ACK", () => {
     process.env.RADAR_WEBHOOK_SECRET = secret;
     let processingStarted = false;
     const service = {
-      enqueueWebhookEvent: async () => false,
+      enqueueWebhookEvent: () => Promise.resolve(false),
       processPendingWebhookEvents: () => {
         processingStarted = true;
         return Promise.resolve();
@@ -104,11 +108,11 @@ describe("webhook durable ACK", () => {
     process.env.RADAR_WEBHOOK_SECRET = secret;
     let enqueueCalled = false;
     const service = {
-      enqueueWebhookEvent: async () => {
+      enqueueWebhookEvent: () => {
         enqueueCalled = true;
-        return true;
+        return Promise.resolve(true);
       },
-      processPendingWebhookEvents: async () => undefined,
+      processPendingWebhookEvents: () => Promise.resolve(),
     };
 
     const { request } = createWebhookRequest({ signature: "0".repeat(64) });

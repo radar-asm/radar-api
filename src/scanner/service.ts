@@ -267,7 +267,10 @@ export class ScanService {
 
                 if (status === "failed") {
                   const failureReason = `webhook_event_processing_failed:${job.eventId}`;
-                  const marked = await this.scanRepository.markScanFailed(job.scanId, failureReason);
+                  const marked = await this.scanRepository.markScanFailed(
+                    job.scanId,
+                    failureReason,
+                  );
                   if (marked) {
                     const ownerUserId = await this.getScanOwnerUserId(job.scanId).catch(() => null);
                     this.emitScanFailed(job.scanId, job.tenantId, ownerUserId, failureReason);
@@ -1398,5 +1401,4 @@ export class ScanService {
     );
     return "processed";
   }
-
 }

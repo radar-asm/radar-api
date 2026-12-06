@@ -131,7 +131,9 @@ export class UserController {
       return createErrorResponse(Errors.BadRequest("Invalid userId."));
     }
     if (id !== context.userId) {
-      return createErrorResponse(Errors.UnauthorizedRole("You can only access your own user profile."));
+      return createErrorResponse(
+        Errors.UnauthorizedRole("You can only access your own user profile."),
+      );
     }
 
     try {

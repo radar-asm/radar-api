@@ -45,13 +45,17 @@ describe("self-hosted tenant and organization ownership", () => {
 
   test("concurrent organization claims grant exactly one internal_owner", async () => {
     const tenant = await db
-      .prepare("INSERT INTO tenants (name, tenant_type, plan_tier) VALUES ($1, 'company_internal', 'premium') RETURNING id")
+      .prepare(
+        "INSERT INTO tenants (name, tenant_type, plan_tier) VALUES ($1, 'company_internal', 'premium') RETURNING id",
+      )
       .get<{ id: number }>(`Owner claim test ${crypto.randomUUID()}`);
     if (!tenant) throw new Error("No se pudo crear el tenant de prueba.");
 
     const domain = `claim-${crypto.randomUUID()}.example`;
     const organization = await db
-      .prepare("INSERT INTO organizations (name, root_domain, verified) VALUES ($1, $2, 0) RETURNING id")
+      .prepare(
+        "INSERT INTO organizations (name, root_domain, verified) VALUES ($1, $2, 0) RETURNING id",
+      )
       .get<{ id: number }>(domain, domain);
     if (!organization) throw new Error("No se pudo crear la organización de prueba.");
 
@@ -72,9 +76,7 @@ describe("self-hosted tenant and organization ownership", () => {
       .run(tenant.id, organization.id, Number(userIds[0]), Number(userIds[1]));
 
     const claims = await Promise.all(
-      userIds.map((userId) =>
-        organizationRepo.claimOwnership(domain, tenant.id, Number(userId)),
-      ),
+      userIds.map((userId) => organizationRepo.claimOwnership(domain, tenant.id, Number(userId))),
     );
 
     expect(claims.filter(Boolean)).toHaveLength(1);

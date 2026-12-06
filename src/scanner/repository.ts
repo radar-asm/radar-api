@@ -286,6 +286,15 @@ export class PostgresScanRepository {
         .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .get(`${numericScanId}:${host}`);
 
+      // Infrastructure is shared by every host that resolves to the same IP.
+      // Serialize writers by its actual conflict key, not only by hostname.
+      const infrastructureIp = target.ip || "0.0.0.0";
+      if (target.asn || target.country) {
+        await this.db
+          .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+          .get(`infrastructure:${numericScanId}:${infrastructureIp}`);
+      }
+
       let wasCreated = false;
       let existing = await this.db
         .prepare(
@@ -419,28 +428,6 @@ export class PostgresScanRepository {
           targetId,
         );
 
-      if (target.asn || target.country) {
-        await this.db
-          .prepare(
-            `
-          INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
-          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
-          ON CONFLICT(scan_id, ip) DO UPDATE SET
-            asn = COALESCE(excluded.asn, infrastructure.asn),
-            asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
-            country = COALESCE(excluded.country, infrastructure.country),
-            last_updated = CURRENT_TIMESTAMP
-        `,
-          )
-          .run(
-            numericScanId,
-            target.ip || "0.0.0.0",
-            target.asn || null,
-            target.asn_owner || null,
-            target.country || null,
-          );
-      }
-
       if (target.open_ports?.length) {
         await this.db.prepare("DELETE FROM ports WHERE target_id = $1").run(targetId);
         for (const port of target.open_ports) {
@@ -485,6 +472,31 @@ export class PostgresScanRepository {
             )
             .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
         }
+      }
+
+      // Infrastructure is shared by (scan_id, ip), unlike target-specific
+      // observations. Acquire its row lock after target, port, stack and CVE writes
+      // so the transaction does not hold the shared IP lock during further writes.
+      if (target.asn || target.country) {
+        await this.db
+          .prepare(
+            `
+          INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, last_updated)
+          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+          ON CONFLICT(scan_id, ip) DO UPDATE SET
+            asn = COALESCE(excluded.asn, infrastructure.asn),
+            asn_owner = COALESCE(excluded.asn_owner, infrastructure.asn_owner),
+            country = COALESCE(excluded.country, infrastructure.country),
+            last_updated = CURRENT_TIMESTAMP
+        `,
+          )
+          .run(
+            numericScanId,
+            target.ip || "0.0.0.0",
+            target.asn || null,
+            target.asn_owner || null,
+            target.country || null,
+          );
       }
 
       return targetId;
@@ -1357,9 +1369,15 @@ export class PostgresScanRepository {
 
   async propagateIpIntelligence(scanId: number, ip: string, data: ASNIntel): Promise<void> {
     const asn = data.as?.match(/^AS\d+/i)?.[0] || data.as || null;
-    await this.db
-      .prepare(
-        `
+    await this.db.transaction(async (): Promise<void> => {
+      // Use the same scan/IP lock as webhook infrastructure UPSERTs.
+      await this.db
+        .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .get(`infrastructure:${scanId}:${ip}`);
+
+      await this.db
+        .prepare(
+          `
       INSERT INTO infrastructure (
         scan_id, ip, asn, asn_owner, org, country, asname, region, hosting, iscloud, isproxy,
         reverse, ip_api_enriched, ip_api_enriched_at
@@ -1371,21 +1389,22 @@ export class PostgresScanRepository {
         reverse = EXCLUDED.reverse, ip_api_enriched = 1,
         ip_api_enriched_at = CURRENT_TIMESTAMP, last_updated = CURRENT_TIMESTAMP
     `,
-      )
-      .run(
-        scanId,
-        ip,
-        asn,
-        data.as || data.asname || null,
-        data.org || null,
-        data.country || null,
-        data.asname || null,
-        data.regionName || null,
-        data.hosting !== null ? (data.hosting ? 1 : 0) : null,
-        data.hosting === true || data.isCloud === true ? 1 : data.isCloud === null ? null : 0,
-        data.proxy !== null ? (data.proxy ? 1 : 0) : null,
-        data.reverse || null,
-      );
+        )
+        .run(
+          scanId,
+          ip,
+          asn,
+          data.as || data.asname || null,
+          data.org || null,
+          data.country || null,
+          data.asname || null,
+          data.regionName || null,
+          data.hosting !== null ? (data.hosting ? 1 : 0) : null,
+          data.hosting === true || data.isCloud === true ? 1 : data.isCloud === null ? null : 0,
+          data.proxy !== null ? (data.proxy ? 1 : 0) : null,
+          data.reverse || null,
+        );
+    });
   }
 
   async getRecentScansHistory(

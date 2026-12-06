@@ -1,8 +1,15 @@
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { Errors } from "../helpers/errorHelper";
 import type { AuthContext } from "../src/types";
+import localScannerWorker from "./localScannerWorker";
+import { getScanWorkerProvider } from "./scanWorkerConfig";
 
-type WorkerParams = {
+function assertNever(value: never): never {
+  void value;
+  throw new Error("Invalid scan worker provider state.");
+}
+
+type ScanWorkerInput = {
   body: { target?: string; isOsintMode?: boolean };
   isOsint: boolean;
   context: AuthContext;
@@ -10,96 +17,31 @@ type WorkerParams = {
   scanId: number;
 };
 
-type WorkerProvider = "local" | "ecs";
+export default async function dispatchScanWorker(input: ScanWorkerInput): Promise<void> {
+  const provider = getScanWorkerProvider();
 
-function getWorkerProvider(): WorkerProvider {
-  const provider = process.env.SCAN_WORKER_PROVIDER || "local";
-  if (provider !== "local" && provider !== "ecs") {
-    throw new Error("SCAN_WORKER_PROVIDER must be either 'local' or 'ecs'");
+  switch (provider) {
+    case "local":
+      await localScannerWorker(input);
+      return;
+    case "ecs":
+      await cloudWorker(input);
+      return;
+    default:
+      return assertNever(provider);
   }
-  return provider;
 }
 
-function getWebhookSecret(): string {
-  const secret = process.env.RADAR_WEBHOOK_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error("RADAR_WEBHOOK_SECRET must contain at least 32 characters");
-  }
-  return secret;
-}
-
-function buildWebhookUrl(baseUrl: string, tenantId: number, organizationId: number): string {
-  const url = new URL("/api/webhook", baseUrl);
-  url.searchParams.set("tenant_id", String(tenantId));
-  url.searchParams.set("org_id", String(organizationId));
-  return url.toString();
-}
-
-async function runLocalDockerWorker({
+async function cloudWorker({
   body,
   isOsint,
   context,
   targetOrgId,
   scanId,
-}: WorkerParams): Promise<void> {
-  if (!body.target) throw Errors.InvalidDomain();
-
-  const dockerNetwork = process.env.RADAR_DOCKER_NETWORK || "radar-network";
-  const workerImage = process.env.RADAR_WORKER_IMAGE || "chmod351/radar:latest";
-  const internalApiUrl = process.env.RADAR_INTERNAL_API_URL || "http://radar-api:8080";
-  const webhookUrl = buildWebhookUrl(internalApiUrl, context.tenantId, targetOrgId);
-  const secret = getWebhookSecret();
-  const containerName = `radar-worker-scan-${scanId}`;
-
-  const command = [
-    "docker",
-    "run",
-    "--detach",
-    "--rm",
-    "--name",
-    containerName,
-    "--network",
-    dockerNetwork,
-    "--env",
-    `WEBHOOK_URL=${webhookUrl}`,
-    "--env",
-    `SCAN_ID=${scanId}`,
-    "--env",
-    `IS_OSINT=${isOsint}`,
-    "--env",
-    `RADAR_WEBHOOK_SECRET=${secret}`,
-    workerImage,
-    "run",
-    "src/app/use-cases/index.ts",
-    body.target.trim().toLowerCase(),
-  ];
-
-  const process = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
-  const [exitCode, stdout, stderr] = await Promise.all([
-    process.exited,
-    new Response(process.stdout).text(),
-    new Response(process.stderr).text(),
-  ]);
-
-  if (exitCode !== 0) {
-    console.error("[LocalWorker] Docker launch failed", { exitCode, stderr });
-    throw new Error("Unable to dispatch scan to local Docker worker");
+}: ScanWorkerInput): Promise<void> {
+  if (!body.target) {
+    throw Errors.InvalidDomain();
   }
-
-  console.info("[LocalWorker] Worker container launched", {
-    containerName,
-    containerId: stdout.trim(),
-  });
-}
-
-async function runEcsWorker({
-  body,
-  isOsint,
-  context,
-  targetOrgId,
-  scanId,
-}: WorkerParams): Promise<void> {
-  if (!body.target) throw Errors.InvalidDomain();
 
   const publicApiUrl = process.env.PUBLIC_API_URL;
   const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;

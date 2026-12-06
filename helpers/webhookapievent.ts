@@ -19,7 +19,7 @@ export function sendToApiProccessedData(body: RadarWebhookRequest): {
   console.warn("[PAYLOAD Id:]", payload.id);
 
   const scoringTarget: AnalyzedTarget = webhooknormalizer(payload);
-  const priorityCalculated = calculatePriority(scoringTarget);
+  const priorityCalculated: number = calculatePriority(scoringTarget);
   const statusCalculated: 0 | 1 = calculateStatus(scoringTarget);
 
   const { serverInfo, techSummary } = getServerInfo(

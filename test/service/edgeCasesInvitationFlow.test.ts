@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { EmailService } from "../../helpers/emailService";
-import { requireOrgRole } from "../../middlewares/orgrole";
+import { requireOrgRole, requireTenantType } from "../../middlewares/orgrole";
 import { OrganizationController } from "../../src/organizations/controller";
 import type { PostgresOrganizationRepository } from "../../src/organizations/repository";
 import { OrganizationService } from "../../src/organizations/service";
@@ -165,4 +165,50 @@ test("Edge case: owner from Org_B cannot list or revoke Org_A invites", async ()
   } as unknown as AuthContext);
   expect(resultRevoke.errorResponse).toBeDefined();
   expect(resultRevoke.errorResponse?.status).toBe(403);
+});
+
+test("Self-hosted company_internal users can accept and reject organization invitations", (): void => {
+  const companyInternalOnly = requireTenantType(["company_internal"]);
+  const context: AuthContext = {
+    userId: 17,
+    tenantId: 41,
+    role: "user",
+    planTier: "premium",
+    userStatus: "active",
+    tenant_type: "company_internal",
+  };
+
+  const acceptance = companyInternalOnly(
+    getRequest("http://localhost/api/org/invite/accept?token=invite-123"),
+    context,
+  );
+  const rejection = companyInternalOnly(
+    jsonRequest({ token: "invite-123" }, "http://localhost/api/org/invite/reject"),
+    context,
+  );
+
+  expect(acceptance.errorResponse).toBeUndefined();
+  expect(acceptance.newContext).toEqual(context);
+  expect(rejection.errorResponse).toBeUndefined();
+  expect(rejection.newContext).toEqual(context);
+});
+
+test("Self-hosted invitation tenant gate rejects MSSP tenants", (): void => {
+  const companyInternalOnly = requireTenantType(["company_internal"]);
+  const context: AuthContext = {
+    userId: 18,
+    tenantId: 42,
+    role: "user",
+    planTier: "premium",
+    userStatus: "active",
+    tenant_type: "mssp_auditor",
+  };
+
+  const result = companyInternalOnly(
+    getRequest("http://localhost/api/org/invite/accept?token=invite-123"),
+    context,
+  );
+
+  expect(result.errorResponse?.status).toBe(403);
+  expect(result.newContext).toBeUndefined();
 });

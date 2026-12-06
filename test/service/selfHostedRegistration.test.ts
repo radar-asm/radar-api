@@ -4,30 +4,36 @@ import type { GrantedRole } from "../../src/types";
 
 describe("UserService self-hosted registration", () => {
   test("registers every new user in the same tenant as a viewer", async () => {
-    const memberships: Array<{ tenantId: number; organizationId: number; userId: number; role: GrantedRole }> = [];
+    const memberships: Array<{
+      tenantId: number;
+      organizationId: number;
+      userId: number;
+      role: GrantedRole;
+    }> = [];
     let nextUserId = 1;
 
     const db = {
       transaction: async <T>(callback: () => Promise<T>): Promise<T> => callback(),
     };
     const tenantRepo = {
-      isDemoOrganizationDomain: async () => false,
-      getOrCreateSelfHostedTenant: async () => 41,
-      linkOrganization: async (
+      isDemoOrganizationDomain: () => Promise.resolve(false),
+      getOrCreateSelfHostedTenant: () => Promise.resolve(41),
+      linkOrganization: (
         tenantId: number,
         organizationId: number,
         userId: number,
         role: GrantedRole,
       ) => {
         memberships.push({ tenantId, organizationId, userId, role });
+        return Promise.resolve();
       },
     };
     const userRepo = {
-      findUserByEmail: async () => undefined,
-      createNewUser: async () => nextUserId++,
+      findUserByEmail: () => Promise.resolve(undefined),
+      createNewUser: () => Promise.resolve(nextUserId++),
     };
     const organizationRepo = {
-      findOrCreate: async () => 99,
+      findOrCreate: () => Promise.resolve(99),
     };
 
     const service = new UserService(

@@ -1,9 +1,6 @@
 import { AuthorizationCache } from "../auth/authorizationCache";
 import { db } from "../../infra/db";
 import { apiEvents, streamService } from "../../infra/events";
-import { DemoController } from "../demo/controller";
-import { PostgresDemoRepository } from "../demo/repository";
-import { DemoSessionService } from "../demo/service";
 import { DeltaController } from "../delta/deltaController";
 import { PostgresDeltaRepository } from "../delta/deltaRepositorio";
 import { DeltaEngineService } from "../delta/deltaService";
@@ -48,7 +45,3 @@ export const scanService = new ScanService(
   apiEvents,
 );
 export const scanController = new ScanController(scanService, streamService);
-
-export const demoController = new DemoController(
-  new DemoSessionService(new PostgresDemoRepository(db)),
-);

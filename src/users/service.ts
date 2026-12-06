@@ -102,11 +102,6 @@ export class UserService {
     if (!tenant) {
       throw Errors.InternalError();
     }
-    // The demo identity is reachable only through the guest session endpoint.
-    if (await this.tenantRepo.isDemoTenant(tenant.id)) {
-      throw Errors.InvalidCredentials();
-    }
-
     if (user.status !== "active") {
       throw Errors.UnauthorizedRole("Please confirm your email to sign in.");
     }

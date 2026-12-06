@@ -115,7 +115,6 @@ async function cloudWorker({
   });
 }
 
-
 function buildWebhookUrl(publicApiUrl: string, tenantId: number, organizationId: number): string {
   const webhookUrl = new URL("/api/webhook", publicApiUrl);
   webhookUrl.searchParams.set("tenant_id", String(tenantId));

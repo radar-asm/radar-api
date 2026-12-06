@@ -1864,6 +1864,13 @@ export class PostgresScanRepository {
         WHERE event_id = $1`,
       )
       .run(eventId);
+    await this.db
+      .prepare(
+        `DELETE FROM webhook_event_receipts
+        WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'
+          AND status IN ('processed', 'failed')`,
+      )
+      .run();
   }
 
   async retryWebhookEvent(

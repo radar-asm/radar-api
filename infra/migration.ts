@@ -61,6 +61,8 @@ export class DatabaseMigrator {
         ALTER TABLE webhook_event_receipts ADD COLUMN IF NOT EXISTS processed_at TIMESTAMP;
         CREATE INDEX IF NOT EXISTS idx_webhook_event_receipts_received_at
           ON webhook_event_receipts (received_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_webhook_event_queue_order
+          ON webhook_event_receipts (queue_order);
         CREATE INDEX IF NOT EXISTS idx_webhook_event_queue_ready
           ON webhook_event_receipts (status, retry_at, queue_order)
           WHERE status IN ('pending', 'processing');

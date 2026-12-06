@@ -66,6 +66,9 @@ export class DatabaseMigrator {
         CREATE INDEX IF NOT EXISTS idx_webhook_event_queue_ready
           ON webhook_event_receipts (status, retry_at, queue_order)
           WHERE status IN ('pending', 'processing');
+        CREATE INDEX IF NOT EXISTS idx_webhook_event_scan_order
+          ON webhook_event_receipts (scan_id, queue_order)
+          WHERE status IN ('pending', 'processing');
 
         -- Tenant público de demo (sesiones de invitado de solo lectura). Como máximo uno.
         ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;

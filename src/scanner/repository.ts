@@ -286,7 +286,7 @@ export class PostgresScanRepository {
         await this.db
           .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
           .get(`${numericScanId}:${host}`);
-  
+
         // Infrastructure is shared by every host that resolves to the same IP.
         // Serialize writers by its actual conflict key, not only by hostname.
         const infrastructureIp = target.ip || "0.0.0.0";
@@ -295,7 +295,7 @@ export class PostgresScanRepository {
             .prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .get(`infrastructure:${numericScanId}:${infrastructureIp}`);
         }
-  
+
         let wasCreated = false;
         let existing = await this.db
           .prepare(
@@ -310,7 +310,7 @@ export class PostgresScanRepository {
             numericScanId,
             host,
           );
-  
+
         if (!existing) {
           existing = await this.db
             .prepare(
@@ -334,11 +334,11 @@ export class PostgresScanRepository {
             );
           wasCreated = true;
         }
-  
+
         if (!existing) {
           throw new Error(`Could not create target ${host} for scan ${numericScanId}`);
         }
-  
+
         // La fase nunca retrocede. Dentro de una misma fase, "complete" es terminal:
         // un webhook parcial/duplicado que llegue tarde no puede degradar el resultado.
         // El primer webhook también debe persistir sus campos aunque ya llegue completo.
@@ -349,9 +349,9 @@ export class PostgresScanRepository {
         ) {
           return false;
         }
-  
+
         const targetId = existing.id;
-  
+
         if (hasWhois && rootDomain) {
           const whois = target.whois;
           await this.db
@@ -379,12 +379,12 @@ export class PostgresScanRepository {
               typeof whois?.emails === "string" ? whois.emails : JSON.stringify(whois?.emails || []),
             );
         }
-  
+
         const hstsVal = target.http_intel?.security?.hsts;
         const cspVal = target.http_intel?.security?.csp;
         const xfoVal = target.http_intel?.security?.xfo;
         const nosniffVal = target.http_intel?.security?.nosniff;
-  
+
         await this.db
           .prepare(
             `
@@ -428,7 +428,7 @@ export class PostgresScanRepository {
             evidenceJson,
             targetId,
           );
-  
+
         if (target.open_ports?.length) {
           await this.db.prepare("DELETE FROM ports WHERE target_id = $1").run(targetId);
           for (const port of target.open_ports) {
@@ -449,7 +449,7 @@ export class PostgresScanRepository {
               );
           }
         }
-  
+
         if (target.http_stack?.length) {
           await this.db.prepare("DELETE FROM http_stack WHERE target_id = $1").run(targetId);
           for (const technology of target.http_stack) {
@@ -458,11 +458,11 @@ export class PostgresScanRepository {
               .run(targetId, technology.name, technology.version || null);
           }
         }
-  
+
         if (target.vulnerabilities && target.vulnerabilities.length > 0) {
           // Limpiamos las vulnerabilidades anteriores de este target para evitar duplicados en re-análisis
           await this.db.prepare("DELETE FROM vulnerabilities WHERE target_id = $1").run(targetId);
-  
+
           for (const vuln of target.vulnerabilities) {
             await this.db
               .prepare(
@@ -474,7 +474,7 @@ export class PostgresScanRepository {
               .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
           }
         }
-  
+
         // Infrastructure is shared by (scan_id, ip), unlike target-specific
         // observations. Acquire its row lock after target, port, stack and CVE writes
         // so the transaction does not hold the shared IP lock during further writes.
@@ -499,9 +499,9 @@ export class PostgresScanRepository {
               target.country || null,
             );
         }
-  
+
         return targetId;
-        }),
+      }),
     );
   }
 
@@ -550,8 +550,8 @@ export class PostgresScanRepository {
             );
           inserted += result.changes;
         }
-          return inserted;
-        });
+        return inserted;
+      });
     });
   }
 

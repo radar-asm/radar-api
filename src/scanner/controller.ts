@@ -277,7 +277,10 @@ export class ScanController {
         scanId,
         errorType: error instanceof Error ? error.name : typeof error,
       });
-      return this.handleControllerError("handleWebhook", error);
+      if (error instanceof AppError) {
+        return createErrorResponse(error);
+      }
+      return createErrorResponse(Errors.InternalError());
     }
   };
 

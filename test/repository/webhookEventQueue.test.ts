@@ -42,7 +42,7 @@ describe("Postgres webhook event queue", () => {
         ? { scanId, id: 0, host }
         : {
             scanId,
-            status: "completed",
+            status: event === "scan:heartbeat" ? "running" : "completed",
             total_stages_executed: 2,
             total_subdomains_found: 2,
           },
@@ -133,8 +133,9 @@ describe("Postgres webhook event queue", () => {
     expect(await repository.enqueueWebhookEvent(input)).toBe(false);
   });
 
-  test("preserves same-host order and waits for pending hosts before scan:finished", async () => {
+  test("preserves host order, lets heartbeats pass, and gates terminal events", async () => {
     const discovered = await enqueue("host:discovered", "app.example.test");
+    const heartbeat = await enqueue("scan:heartbeat");
     const updated = await enqueue("host:updated", "app.example.test");
     const otherHost = await enqueue("host:discovered", "api.example.test");
     const finished = await enqueue("scan:finished");
@@ -143,18 +144,22 @@ describe("Postgres webhook event queue", () => {
     expect(first?.eventId).toBe(discovered);
 
     const second = await repository.claimNextWebhookEvent();
-    expect(second?.eventId).toBe(otherHost);
+    expect(second?.eventId).toBe(heartbeat);
+
+    const third = await repository.claimNextWebhookEvent();
+    expect(third?.eventId).toBe(otherHost);
 
     expect(await repository.claimNextWebhookEvent()).toBeNull();
 
+    await repository.markWebhookEventProcessed(heartbeat);
     await repository.markWebhookEventProcessed(discovered);
-    const third = await repository.claimNextWebhookEvent();
-    expect(third?.eventId).toBe(updated);
+
+    const fourth = await repository.claimNextWebhookEvent();
+    expect(fourth?.eventId).toBe(updated);
 
     await repository.markWebhookEventProcessed(updated);
-    expect(await repository.claimNextWebhookEvent()).toBeNull();
-
     await repository.markWebhookEventProcessed(otherHost);
+
     const terminal = await repository.claimNextWebhookEvent();
     expect(terminal?.eventId).toBe(finished);
     expect(terminal?.body.event).toBe("scan:finished");

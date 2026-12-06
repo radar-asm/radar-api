@@ -1799,16 +1799,20 @@ export class PostgresScanRepository {
               AND current_event.locked_until <= CURRENT_TIMESTAMP
             )
           )
-          AND NOT EXISTS (
-            SELECT 1
-            FROM webhook_event_receipts AS earlier_event
-            WHERE earlier_event.scan_id = current_event.scan_id
-              AND earlier_event.queue_order < current_event.queue_order
-              AND earlier_event.status IN ('pending', 'processing')
-              AND (
-                current_event.payload->'payload'->>'host' IS NULL
-                OR earlier_event.payload->'payload'->>'host' = current_event.payload->'payload'->>'host'
-              )
+          AND (
+            current_event.payload->>'event' = 'scan:heartbeat'
+            OR NOT EXISTS (
+              SELECT 1
+              FROM webhook_event_receipts AS earlier_event
+              WHERE earlier_event.scan_id = current_event.scan_id
+                AND earlier_event.queue_order < current_event.queue_order
+                AND earlier_event.status IN ('pending', 'processing')
+                AND earlier_event.payload->>'event' <> 'scan:heartbeat'
+                AND (
+                  current_event.payload->'payload'->>'host' IS NULL
+                  OR earlier_event.payload->'payload'->>'host' = current_event.payload->'payload'->>'host'
+                )
+            )
           )
           ORDER BY current_event.queue_order ASC
           LIMIT 1

@@ -1750,7 +1750,7 @@ export class PostgresScanRepository {
 
     return rows.map((r): string => parseWebserverRow(r));
   }
- 
+
   async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
     const receipt = await this.db
       .prepare("SELECT event_id FROM webhook_event_receipts WHERE event_id = $1")
@@ -1765,7 +1765,9 @@ export class PostgresScanRepository {
       )
       .run(eventId);
     await this.db
-      .prepare("DELETE FROM webhook_event_receipts WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'")
+      .prepare(
+        "DELETE FROM webhook_event_receipts WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'",
+      )
       .run();
   }
 }

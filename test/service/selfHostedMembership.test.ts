@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { OrganizationService } from "../../src/organizations/service";
 
 describe("OrganizationService self-hosted membership", () => {
-  test("allows adding an existing user from the installation tenant", async () => {
+  test("allows adding an existing user from the installation tenant", () => {
     const calls: unknown[][] = [];
     const repository = {
       addMember: (...args: unknown[]) => {

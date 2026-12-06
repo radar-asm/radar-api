@@ -247,7 +247,11 @@ export class ScanController {
       const body = parseRadarWebhook(JSON.parse(rawBody));
       const scanId = body.payload?.scanId;
       const numericScanId = Number(scanId);
-      console.info("[WEBHOOK] Parsed event", { eventId: verification.eventId, event: body.event, scanId });
+      console.info("[WEBHOOK] Parsed event", {
+        eventId: verification.eventId,
+        event: body.event,
+        scanId,
+      });
 
       const result = await this.scanService.handleWebhook({
         numericOrgId,

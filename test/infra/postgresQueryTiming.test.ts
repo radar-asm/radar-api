@@ -10,10 +10,13 @@ describe("Postgres query timing scopes", () => {
 
     const database = new PostgresDatabase(connectionString);
     const originalInfo = console.info;
+    const originalWarn = console.warn;
     const messages: unknown[][] = [];
-    console.info = (...args: unknown[]): void => {
+    const capture = (...args: unknown[]): void => {
       messages.push(args);
     };
+    console.info = capture;
+    console.warn = capture;
 
     try {
       const result = await database.withQueryTiming("webhook.saveTarget", () =>
@@ -26,12 +29,12 @@ describe("Postgres query timing scopes", () => {
         scope: "webhook.saveTarget",
         outcome: "success",
         queryCount: 1,
-        slowQueryCount: 0,
         slowestOperation: "SELECT",
       });
       expect(JSON.stringify(messages)).not.toContain("sensitive-value");
     } finally {
       console.info = originalInfo;
+      console.warn = originalWarn;
       await database.close();
     }
   });

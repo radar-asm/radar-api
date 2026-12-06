@@ -376,7 +376,9 @@ export class PostgresScanRepository {
               whois?.expirationDate || "",
               JSON.stringify(whois?.nameServers || []),
               whoisRaw || "",
-              typeof whois?.emails === "string" ? whois.emails : JSON.stringify(whois?.emails || []),
+              typeof whois?.emails === "string"
+                ? whois.emails
+                : JSON.stringify(whois?.emails || []),
             );
         }
 
@@ -471,7 +473,13 @@ export class PostgresScanRepository {
               VALUES ($1, $2, $3, $4, $5)
             `,
               )
-              .run(targetId, vuln.cve_id, vuln.severity, vuln.score ?? null, vuln.description || "");
+              .run(
+                targetId,
+                vuln.cve_id,
+                vuln.severity,
+                vuln.score ?? null,
+                vuln.description || "",
+              );
           }
         }
 

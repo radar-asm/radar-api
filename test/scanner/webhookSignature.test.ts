@@ -10,7 +10,11 @@ const rawBody = JSON.stringify({
   payload: { scanId: 42 },
 });
 
-function createHeaders(timestamp = String(Math.floor(Date.now() / 1000))): { timestamp: string; eventId: string; signature: string } {
+function createHeaders(timestamp = String(Math.floor(Date.now() / 1000))): {
+  timestamp: string;
+  eventId: string;
+  signature: string;
+} {
   const eventId = randomUUID();
   const signature = createHmac("sha256", secret)
     .update(`${timestamp}.${eventId}.${requestTarget}.${rawBody}`)

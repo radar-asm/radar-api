@@ -32,10 +32,6 @@ export class UserService {
     if (userExists) {
       throw Errors.BadRequest("An account with this email already exists");
     }
-    // The demo organization must stay exclusive to the demo tenant.
-    if (await this.tenantRepo.isDemoOrganizationDomain(domainRoot)) {
-      throw Errors.BadRequest("This domain is reserved for the public demo.");
-    }
     const hashedPassword = await Bun.password.hash(password, {
       algorithm: "bcrypt",
       cost: 10,
@@ -105,11 +101,6 @@ export class UserService {
     if (!tenant) {
       throw Errors.InternalError();
     }
-    // The demo identity is reachable only through the guest session endpoint.
-    if (await this.tenantRepo.isDemoTenant(tenant.id)) {
-      throw Errors.InvalidCredentials();
-    }
-
     if (user.status !== "active") {
       throw Errors.UnauthorizedRole("Please confirm your email to sign in.");
     }

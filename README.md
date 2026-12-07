@@ -27,6 +27,8 @@ Set the following values in `.env` for a local development session:
 ```dotenv
 PORT=8080
 DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/radar?sslmode=disable
+JWT_SECRET=replace-with-a-long-random-secret
+JWT_SESSION_DURATION_SECONDS=7200
 FRONTEND_URL=http://localhost:3000
 PUBLIC_API_URL=http://localhost:8080
 SCAN_WORKER_PROVIDER=local
@@ -58,14 +60,16 @@ On startup, the API connects to PostgreSQL and applies pending database migratio
 | Variable | Required / default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | Required | PostgreSQL connection string. Startup fails if it is absent; migrations run on startup. |
+| `JWT_SECRET` | Required | Secret used to sign and verify user session tokens. |
+| `JWT_SESSION_DURATION_SECONDS` | `7200` | Lifetime of authenticated sessions, in seconds. |
 | `PORT` | `8080` | HTTP port used by Bun. |
 | `FRONTEND_URL` | `http://localhost:3000` | Allowed browser origin for API CORS. |
 | `PUBLIC_API_URL` | Required for ECS scans; otherwise falls back to local URL in startup log | Publicly reachable API base URL, used to construct the worker webhook callback. |
 | `SCAN_WORKER_PROVIDER` | `ecs` in application code; set `local` for local Docker execution | Selects local Docker worker or ECS/Fargate dispatch. |
-| `SCAN_WORKER_IMAGE` | Worker image in the self-host example; Compose currently sets it to `chmod351/radar:latest` | Image used by local worker configuration. |
+| `SCAN_WORKER_IMAGE` | `chmod351/radar:latest` in local worker configuration | Docker image used to execute scans. |
 | `SCAN_WORKER_NETWORK` | `radar_net` | Docker network shared with the local worker. |
 | `SELF_HOST_API_URL` | `http://radar-api:8080` in the self-host example | API URL the local worker uses for callbacks. |
-| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` in the self-host example | Docker socket location for local worker dispatch. |
+| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | Docker daemon socket used by local worker dispatch. |
 | `RADAR_WEBHOOK_SECRET` | Required for authenticated worker callbacks; at least 32 characters | Shared secret used to sign/verify scan webhook messages. |
 | `AWS_REGION` or `AWS_DEFAULT_REGION` | Required for ECS provider | AWS region for ECS task dispatch. |
 | `ECS_CLUSTER` | Required for ECS provider | ECS cluster in which scan tasks are launched. |
@@ -75,7 +79,7 @@ On startup, the API connects to PostgreSQL and applies pending database migratio
 | `ECS_SECURITY_GROUPS` | Required for ECS provider | Comma-separated security group IDs for task networking. |
 | `ECS_ASSIGN_PUBLIC_IP` | `ENABLED` | Whether the Fargate task receives a public IP; accepts `ENABLED` or `DISABLED`. |
 
-The checked-in `.env.selfhost.example` is a starter for worker/self-host configuration, not a complete development environment: add `DATABASE_URL` and any deployment-specific URLs yourself. Never commit real credentials or webhook secrets.
+The checked-in `.env.selfhost.example` is a starter for worker/self-host configuration, not a complete development environment: add `DATABASE_URL`, `JWT_SECRET`, and the URLs/secrets appropriate to your deployment. Never commit real credentials or webhook secrets.
 
 ### Docker Compose
 
@@ -87,13 +91,13 @@ Radar API exposes the following product capabilities:
 
 - Scan orchestration and scan lifecycle tracking.
 - Live scan progress/events for the dashboard.
-- Asset inventory and detailed target views.
+- Asset inventory, scan snapshots, and detailed target views.
 - Scan summaries, last/current scan views, and scan history.
 - Historical delta and custom scan-to-scan comparisons (Premium).
 - Grouping assets by IP and viewing hosts that share an IP.
 - Contextual asset criticality and priority classification.
 - Vulnerability intelligence and organization-level CVE inventory.
-- IP and infrastructure enrichment, including geographic context.
+- IP and infrastructure enrichment, including IP geolocation.
 - PDF scan report generation and download.
 - User authentication, tenant isolation, organization membership, invitations, and role-based access.
 
@@ -104,6 +108,6 @@ The API owns scan authorization, organization context, scan records, and result 
 - **Local:** the API starts the Radar worker through Docker. The worker must share a Docker network with the API and be able to reach the callback URL.
 - **ECS/Fargate:** the API calls AWS ECS `RunTask` using the configured cluster, task definition, container, subnets, security groups, and region.
 
-The worker performs the scan and sends its results and lifecycle events back to `POST /api/webhook`. The callback URL includes the tenant and organization context. The API validates the shared `RADAR_WEBHOOK_SECRET`, processes the events, updates scan/asset data, and exposes the completed results to the dashboard.
+The worker performs the scan and sends its results and lifecycle events back to `POST /api/webhook`. The callback URL includes the tenant and organization context. The API validates the shared `RADAR_WEBHOOK_SECRET`, processes the events, updates scan/asset data, computes scan deltas, and exposes the completed results to the dashboard.
 
 For ECS, configure the API's AWS credentials/permissions through the deployment's IAM role or credential provider and grant it permission to launch the task and pass the task role. The Fargate task must have network access to `PUBLIC_API_URL`.

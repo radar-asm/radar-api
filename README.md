@@ -57,27 +57,27 @@ On startup, the API connects to PostgreSQL and applies pending database migratio
 
 ### Environment variables
 
-| Variable | Required / default | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | Required | PostgreSQL connection string. Startup fails if it is absent; migrations run on startup. |
-| `JWT_SECRET` | Required | Secret used to sign and verify user session tokens. |
-| `JWT_SESSION_DURATION_SECONDS` | `7200` | Lifetime of authenticated sessions, in seconds. |
-| `PORT` | `8080` | HTTP port used by Bun. |
-| `FRONTEND_URL` | `http://localhost:3000` | Allowed browser origin for API CORS. |
-| `PUBLIC_API_URL` | Required for ECS scans; otherwise falls back to local URL in startup log | Publicly reachable API base URL, used to construct the worker webhook callback. |
-| `SCAN_WORKER_PROVIDER` | `ecs` in application code; set `local` for local Docker execution | Selects local Docker worker or ECS/Fargate dispatch. |
-| `SCAN_WORKER_IMAGE` | `chmod351/radar:latest` in local worker configuration | Docker image used to execute scans. |
-| `SCAN_WORKER_NETWORK` | `radar_net` | Docker network shared with the local worker. |
-| `SELF_HOST_API_URL` | `http://radar-api:8080` in the self-host example | API URL the local worker uses for callbacks. |
-| `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | Docker daemon socket used by local worker dispatch. |
-| `RADAR_WEBHOOK_SECRET` | Required for authenticated worker callbacks; at least 32 characters | Shared secret used to sign/verify scan webhook messages. |
-| `AWS_REGION` or `AWS_DEFAULT_REGION` | Required for ECS provider | AWS region for ECS task dispatch. |
-| `ECS_CLUSTER` | Required for ECS provider | ECS cluster in which scan tasks are launched. |
-| `ECS_TASK_DEFINITION` | Required for ECS provider | Fargate task definition used for scans. |
-| `ECS_CONTAINER_NAME` | Required for ECS provider | Container name receiving scan command and runtime environment. |
-| `ECS_SUBNETS` | Required for ECS provider | Comma-separated subnet IDs for task networking. |
-| `ECS_SECURITY_GROUPS` | Required for ECS provider | Comma-separated security group IDs for task networking. |
-| `ECS_ASSIGN_PUBLIC_IP` | `ENABLED` | Whether the Fargate task receives a public IP; accepts `ENABLED` or `DISABLED`. |
+| Variable                             | Required / default                                                       | Purpose                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                       | Required                                                                 | PostgreSQL connection string. Startup fails if it is absent; migrations run on startup. |
+| `JWT_SECRET`                         | Required                                                                 | Secret used to sign and verify user session tokens.                                     |
+| `JWT_SESSION_DURATION_SECONDS`       | `7200`                                                                   | Lifetime of authenticated sessions, in seconds.                                         |
+| `PORT`                               | `8080`                                                                   | HTTP port used by Bun.                                                                  |
+| `FRONTEND_URL`                       | `http://localhost:3000`                                                  | Allowed browser origin for API CORS.                                                    |
+| `PUBLIC_API_URL`                     | Required for ECS scans; otherwise falls back to local URL in startup log | Publicly reachable API base URL, used to construct the worker webhook callback.         |
+| `SCAN_WORKER_PROVIDER`               | `ecs` in application code; set `local` for local Docker execution        | Selects local Docker worker or ECS/Fargate dispatch.                                    |
+| `SCAN_WORKER_IMAGE`                  | `chmod351/radar:latest` in local worker configuration                    | Docker image used to execute scans.                                                     |
+| `SCAN_WORKER_NETWORK`                | `radar_net`                                                              | Docker network shared with the local worker.                                            |
+| `SELF_HOST_API_URL`                  | `http://radar-api:8080` in the self-host example                         | API URL the local worker uses for callbacks.                                            |
+| `DOCKER_SOCKET_PATH`                 | `/var/run/docker.sock`                                                   | Docker daemon socket used by local worker dispatch.                                     |
+| `RADAR_WEBHOOK_SECRET`               | Required for authenticated worker callbacks; at least 32 characters      | Shared secret used to sign/verify scan webhook messages.                                |
+| `AWS_REGION` or `AWS_DEFAULT_REGION` | Required for ECS provider                                                | AWS region for ECS task dispatch.                                                       |
+| `ECS_CLUSTER`                        | Required for ECS provider                                                | ECS cluster in which scan tasks are launched.                                           |
+| `ECS_TASK_DEFINITION`                | Required for ECS provider                                                | Fargate task definition used for scans.                                                 |
+| `ECS_CONTAINER_NAME`                 | Required for ECS provider                                                | Container name receiving scan command and runtime environment.                          |
+| `ECS_SUBNETS`                        | Required for ECS provider                                                | Comma-separated subnet IDs for task networking.                                         |
+| `ECS_SECURITY_GROUPS`                | Required for ECS provider                                                | Comma-separated security group IDs for task networking.                                 |
+| `ECS_ASSIGN_PUBLIC_IP`               | `ENABLED`                                                                | Whether the Fargate task receives a public IP; accepts `ENABLED` or `DISABLED`.         |
 
 The checked-in `.env.selfhost.example` is a starter for worker/self-host configuration, not a complete development environment: add `DATABASE_URL`, `JWT_SECRET`, and the URLs/secrets appropriate to your deployment. Never commit real credentials or webhook secrets.
 

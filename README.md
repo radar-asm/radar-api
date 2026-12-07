@@ -4,6 +4,8 @@ Radar API is the backend service of **Radar**, an external attack-surface monito
 
 The API is the system's control and data boundary: it manages accounts and organization access, scan lifecycle and history, asset intelligence, risk prioritization, vulnerability inventory, and report delivery. It supports local development and deployments where scan execution is delegated to a local Docker worker or an AWS ECS/Fargate task.
 
+[![Architecture diagram of radar-asm/radar-api](https://gitdiagram.com/radar-asm/radar-api/diagram.png)](https://gitdiagram.com/radar-asm/radar-api?utm_source=readme&utm_medium=picture)
+
 ## Run locally
 
 ### Requirements

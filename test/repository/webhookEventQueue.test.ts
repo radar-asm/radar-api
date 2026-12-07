@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { PostgresDatabase } from "../../infra/postgres";
 import { PostgresScanRepository } from "../../src/scanner/repository";
 import type { RadarWebhookRequest } from "../../src/types";
@@ -10,7 +10,7 @@ describe("Postgres webhook event queue", () => {
   let eventIds: string[];
   let scanId: number;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) {
       throw new Error("DATABASE_URL es obligatorio para los tests de la cola webhook.");
@@ -20,6 +20,8 @@ describe("Postgres webhook event queue", () => {
     repository = new PostgresScanRepository(db);
     eventIds = [];
     scanId = 1_500_000_000 + Math.floor(Math.random() * 100_000_000);
+
+    await db.prepare("DELETE FROM webhook_event_receipts").run();
   });
 
   afterEach(async () => {

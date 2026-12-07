@@ -1,10 +1,10 @@
 import type { EventEmitter } from "nodemailer/lib/xoauth2";
-import cveService, {
+import {
   cveServiceIterator,
   type SeverityType,
   type VulnerabilityRecord,
 } from "../../helpers/cveService";
-import { Errors } from "../../helpers/errorHelper";
+import { AppError, Errors } from "../../helpers/errorHelper";
 import { toValidDate } from "../../helpers/toValidDate";
 import { sendToApiProccessedData } from "../../helpers/webhookapievent";
 import dispatchScanWorker from "../../infra/scannerWorker";
@@ -168,6 +168,8 @@ export class ScanService {
   private recoveryTimer: NodeJS.Timeout | null = null;
   private recoveryCycleRunning = false;
   private recoveryStartupGraceUntil = 0;
+  private webhookQueueRunning = false;
+  private webhookQueueRequested = false;
 
   constructor(
     private scanRepository: PostgresScanRepository,
@@ -188,8 +190,10 @@ export class ScanService {
       `[SCAN RECOVERY] Activado. Intervalo: ${intervalMs}ms; gracia inicial: ${startupGraceMs}ms; timeout sin actividad: ${this.readPositiveIntegerEnv("SCAN_STALE_TIMEOUT_MINUTES", 45)} minutos.`,
     );
 
+    void this.processPendingWebhookEvents();
     void this.runScanRecoveryCycle();
     this.recoveryTimer = setInterval((): void => {
+      void this.processPendingWebhookEvents();
       void this.runScanRecoveryCycle();
     }, intervalMs);
     this.recoveryTimer.unref?.();
@@ -199,6 +203,91 @@ export class ScanService {
     if (this.recoveryTimer) {
       clearInterval(this.recoveryTimer);
       this.recoveryTimer = null;
+    }
+  }
+
+  async enqueueWebhookEvent(input: {
+    eventId: string;
+    tenantId: number;
+    organizationId: number;
+    scanId: number;
+    body: RadarWebhookRequest;
+  }): Promise<boolean> {
+    return this.scanRepository.enqueueWebhookEvent(input);
+  }
+
+  async processPendingWebhookEvents(): Promise<void> {
+    this.webhookQueueRequested = true;
+    if (this.webhookQueueRunning) return;
+
+    this.webhookQueueRunning = true;
+    try {
+      while (this.webhookQueueRequested) {
+        this.webhookQueueRequested = false;
+
+        while (true) {
+          const claimed = await Promise.all(
+            Array.from({ length: 4 }, () => this.scanRepository.claimNextWebhookEvent()),
+          );
+          const jobs = claimed.filter((job) => job !== null);
+          if (jobs.length === 0) break;
+
+          await Promise.all(
+            jobs.map(async (job) => {
+              try {
+                const result = await this.handleWebhook({
+                  numericOrgId: job.organizationId,
+                  numericScanId: job.scanId,
+                  numericTenantId: job.tenantId,
+                  body: job.body,
+                  scanId: job.scanId,
+                });
+                await this.scanRepository.markWebhookEventProcessed(job.eventId);
+                console.info("[WEBHOOK QUEUE] Event processed", {
+                  eventId: job.eventId,
+                  result,
+                });
+              } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                const permanentFailure = error instanceof AppError && error.statusCode < 500;
+                const status = await this.scanRepository.retryWebhookEvent(
+                  job.eventId,
+                  reason,
+                  permanentFailure,
+                  5,
+                );
+
+                console.error("[WEBHOOK QUEUE] Event processing failed", {
+                  eventId: job.eventId,
+                  scanId: job.scanId,
+                  attempt: job.attempts,
+                  status,
+                  reason,
+                });
+
+                if (status === "failed") {
+                  const failureReason = `webhook_event_processing_failed:${job.eventId}`;
+                  const marked = await this.scanRepository.markScanFailed(
+                    job.scanId,
+                    failureReason,
+                  );
+                  if (marked) {
+                    const ownerUserId = await this.getScanOwnerUserId(job.scanId).catch(() => null);
+                    this.emitScanFailed(job.scanId, job.tenantId, ownerUserId, failureReason);
+                  }
+                }
+              }
+            }),
+          );
+        }
+      }
+    } catch (error) {
+      console.error("[WEBHOOK QUEUE] Error processing pending events:", error);
+    } finally {
+      this.webhookQueueRunning = false;
+      if (this.webhookQueueRequested) {
+        void this.processPendingWebhookEvents();
+      }
     }
   }
 
@@ -1274,12 +1363,6 @@ export class ScanService {
 
     const ownerUserId = await this.getScanOwnerUserId(Number(payload.scanId));
 
-    let foundVulnerabilities: VulnerabilityRecord[] = [];
-    if (scoringTarget.webserver) {
-      foundVulnerabilities = await cveService(scoringTarget.webserver, this.scanRepository);
-    }
-
-    scoringTarget.vulnerabilities = foundVulnerabilities;
     const savedResults = await this.saveWebhookTarget(payload.scanId, scoringTarget, {
       priority: priorityCalculated,
       appStatus: statusCalculated,
@@ -1306,7 +1389,7 @@ export class ScanService {
           ...enrichedResponse.payload.http_intel,
           attempts: scoringTarget.http_intel?.attempts || [],
         },
-        vulnerabilities: foundVulnerabilities,
+        vulnerabilities: scoringTarget.vulnerabilities ?? [],
         id: savedResults,
       },
       analysisState: scoringTarget.analysis_state ?? "partial",
@@ -1317,13 +1400,5 @@ export class ScanService {
       `[STREAM-TRACE 1] Webhook recibido. ScanId: ${payload.scanId} | OwnerUserId: ${ownerUserId} | TenantId: ${numericTenantId}`,
     );
     return "processed";
-  }
-
-  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
-    return this.scanRepository.hasProcessedWebhookEvent(eventId);
-  }
-
-  async recordProcessedWebhookEvent(eventId: string): Promise<void> {
-    await this.scanRepository.recordProcessedWebhookEvent(eventId);
   }
 }

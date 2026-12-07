@@ -69,7 +69,7 @@ describe("self-hosted organization auditor scan access", () => {
       .run(tenantId, organizationId, auditorId);
     await db
       .prepare(
-        "INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) VALUES ($1, $2, $3, 'viewer')",
+        "INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) VALUES ($1, $2, $3, 'banned')",
       )
       .run(tenantId, otherOrganizationId, auditorId);
 
@@ -124,7 +124,7 @@ describe("self-hosted organization auditor scan access", () => {
     ).toBeNull();
   });
 
-  test("returns only organizations where the user has an owner or auditor membership", async () => {
+  test("returns only organizations where the user has an owner, auditor or viewer membership", async () => {
     const organizations = await scanRepository.getLatestCompletedOrganizationsForUser(
       tenantId,
       auditorId,
@@ -147,12 +147,41 @@ describe("self-hosted organization auditor scan access", () => {
     ).toBeNull();
   });
 
-  test("does not expose target details in an organization where the user is only a viewer", async () => {
+  test("does not expose target details in an organization where the user is banned", async () => {
     const otherTarget = await db
       .prepare("INSERT INTO targets (scan_id, host, ip) VALUES ($1, $2, $3) RETURNING id")
       .get<{ id: number }>(otherScanId, "app.unrelated.example", "203.0.113.11");
     if (!otherTarget) throw new Error("No se pudo crear el target secundario.");
     expect(await scanRepository.getTargetBaseInfo(otherTarget.id, tenantId, auditorId)).toBeNull();
+  });
+
+  test("allows viewers to read scans and host details in their organization", async () => {
+    const viewerId = Number(
+      await new PostgresUserRepository(db).createNewUser({
+        tenant_id: tenantId,
+        email: `viewer-${crypto.randomUUID()}@example.test`,
+        password_hash: "test-hash",
+      }),
+    );
+    await db
+      .prepare(
+        "INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) VALUES ($1, $2, $3, 'viewer')",
+      )
+      .run(tenantId, organizationId, viewerId);
+
+    expect(await scanRepository.getAccessibleScanTenantId(latestScanId, tenantId, viewerId)).toBe(
+      tenantId,
+    );
+    expect(
+      (await scanRepository.findLastScanByOrganizationId(organizationId, tenantId, viewerId))
+        ?.scanId,
+    ).toBe(latestScanId);
+    expect((await scanRepository.getTargetBaseInfo(targetId, tenantId, viewerId))?.host).toBe(
+      "app.audited.example",
+    );
+    expect(
+      await scanRepository.getAccessibleScanTenantId(otherScanId, tenantId, viewerId),
+    ).toBeNull();
   });
 
   test("retains target-based dashboard lookup for auditors", async () => {

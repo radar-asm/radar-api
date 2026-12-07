@@ -237,37 +237,43 @@ export class ScanController {
         return new Response("Unauthorized webhook", { status: 401 });
       }
 
-      if (await this.scanService.hasProcessedWebhookEvent(verification.eventId)) {
-        console.info("[WEBHOOK] Duplicate event ignored", { eventId: verification.eventId });
-        return new Response("Duplicate webhook ignored", { status: 200 });
-      }
-
       const numericTenantId = Number(url.searchParams.get("tenant_id"));
       const numericOrgId = Number(url.searchParams.get("org_id"));
       const body = parseRadarWebhook(JSON.parse(rawBody));
-      const scanId = body.payload?.scanId;
-      const numericScanId = Number(scanId);
+      const numericScanId = Number(body.payload.scanId);
+      if (
+        !Number.isSafeInteger(numericTenantId) ||
+        numericTenantId <= 0 ||
+        !Number.isSafeInteger(numericOrgId) ||
+        numericOrgId <= 0 ||
+        !Number.isSafeInteger(numericScanId) ||
+        numericScanId <= 0
+      ) {
+        return new Response("Invalid webhook context", { status: 400 });
+      }
+
       console.info("[WEBHOOK] Parsed event", {
         eventId: verification.eventId,
         event: body.event,
-        scanId,
+        scanId: numericScanId,
       });
 
-      const result = await this.scanService.handleWebhook({
-        numericOrgId,
-        numericScanId,
-        numericTenantId,
+      const queued = await this.scanService.enqueueWebhookEvent({
+        eventId: verification.eventId,
+        tenantId: numericTenantId,
+        organizationId: numericOrgId,
+        scanId: numericScanId,
         body,
-        scanId,
       });
 
-      await this.scanService.recordProcessedWebhookEvent(verification.eventId);
-      console.info("[WEBHOOK] Processing result", { eventId: verification.eventId, result });
-
-      if (result === "stale") {
-        return new Response("Stale webhook ignored", { status: 200 });
+      if (!queued) {
+        console.info("[WEBHOOK] Duplicate event ignored", { eventId: verification.eventId });
+        void this.scanService.processPendingWebhookEvents();
+        return new Response("Duplicate webhook ignored", { status: 200 });
       }
-      return new Response("OK", { status: 200 });
+
+      void this.scanService.processPendingWebhookEvents();
+      return new Response("Accepted", { status: 202 });
     } catch (error) {
       console.error("[WEBHOOK] Handler error", error instanceof Error ? error.name : typeof error);
       return this.handleControllerError("handleWebhook", error);

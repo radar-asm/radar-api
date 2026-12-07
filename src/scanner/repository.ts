@@ -583,7 +583,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $4
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $1
-              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+              AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
       GROUP BY s.id, tn.tenant_type
@@ -667,7 +667,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $2
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $3
-              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+              AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
       ORDER BY s.created_at DESC, s.id DESC LIMIT 1
@@ -704,7 +704,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $2
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $3
-              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+              AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
@@ -735,7 +735,7 @@ export class PostgresScanRepository {
                WHERE membership.tenant_id = $2
                  AND membership.organization_id = s.organization_id
                  AND membership.user_id = $3
-                 AND membership.granted_role IN ('internal_owner', 'external_auditor')
+                 AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
              )
            )
          LIMIT 1`,
@@ -997,7 +997,7 @@ export class PostgresScanRepository {
            ON membership.tenant_id = $1
            AND membership.organization_id = s.organization_id
            AND membership.user_id = $2
-           AND membership.granted_role IN ('internal_owner', 'external_auditor')
+           AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
          WHERE s.tenant_id = $1
            AND s.status = 'completed' AND s.organization_id IS NOT NULL
          )
@@ -1217,7 +1217,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $4
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $5
-              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+              AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
       ORDER BY s.created_at DESC, s.id DESC LIMIT 1
@@ -1438,7 +1438,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $2
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $3
-              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+              AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
       GROUP BY s.id, s.created_at ORDER BY s.created_at DESC LIMIT $4
@@ -1471,7 +1471,7 @@ export class PostgresScanRepository {
           WHERE membership.tenant_id = $2
             AND membership.organization_id = s.organization_id
             AND membership.user_id = $3
-            AND membership.granted_role IN ('internal_owner', 'external_auditor')
+            AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
         )
       ) LIMIT 1
     `,
@@ -1610,7 +1610,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $3
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $4
-              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+              AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
       ORDER BY sc.created_at DESC LIMIT $5
@@ -1639,7 +1639,7 @@ export class PostgresScanRepository {
             WHERE membership.tenant_id = $4
               AND membership.organization_id = s.organization_id
               AND membership.user_id = $5
-              AND membership.granted_role IN ('internal_owner', 'external_auditor')
+              AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
       GROUP BY t.host LIMIT $6

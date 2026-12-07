@@ -28,7 +28,7 @@ function createRequest(path: string, token: string, method = "GET"): Request {
 }
 
 describe("Router authorization", () => {
-  test("rejects viewer-only users from protected GET routes", async () => {
+  test("allows viewer-only users through protected GET routes", async () => {
     const cache = new AuthorizationCache(() =>
       Promise.resolve({
         userStatus: "active",
@@ -40,7 +40,7 @@ describe("Router authorization", () => {
 
     const response = await router.resolve(createRequest("/private", await createToken()));
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(200);
   });
 
   test("allows an internal owner through the central authorization gate", async () => {

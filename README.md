@@ -106,7 +106,7 @@ Radar API exposes the following product capabilities:
 - Live scan progress/events for the dashboard.
 - Asset inventory, scan snapshots, and detailed target views.
 - Scan summaries, last/current scan views, and scan history.
-- Historical delta and custom scan-to-scan comparisons (Premium).
+- Historical delta and custom scan-to-scan comparisons.
 - Grouping assets by IP and viewing hosts that share an IP.
 - Contextual asset criticality and priority classification.
 - Vulnerability intelligence and organization-level CVE inventory.

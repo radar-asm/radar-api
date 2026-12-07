@@ -51,6 +51,19 @@ Start the API:
 bun run dev
 ```
 
+test
+
+```bash
+docker start radar-api-test-postgres
+docker logs --tail 80 radar-api-test-postgres
+docker exec radar-api-test-postgres \
+  pg_isready -U postgres -d radar_test
+bun -e 'import { db, initializeDatabase } from "./infra/db"; await initializeDatabase(); await db.close();'
+bun run test
+or
+bun test --timeout 15000
+```
+
 On startup, the API connects to PostgreSQL and applies pending database migrations. The service listens on port `8080` by default. Set `PORT` to change it.
 
 **Local worker connectivity:** the worker runs in a container and must be able to reach the API at `SELF_HOST_API_URL`. Use an address reachable from that container, not `localhost` (which refers to the worker container itself). The API mounts the Docker socket when launched through the repository's Compose configuration.

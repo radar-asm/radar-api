@@ -151,7 +151,8 @@ export class Router {
           const hasApplicationAccess = authorization.memberships.some(
             (membership) =>
               membership.grantedRole === "internal_owner" ||
-              membership.grantedRole === "external_auditor",
+              membership.grantedRole === "external_auditor" ||
+              membership.grantedRole === "viewer",
           );
 
           const hasViewerMembership = authorization.memberships.some(

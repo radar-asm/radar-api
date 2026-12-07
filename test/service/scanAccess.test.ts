@@ -6,7 +6,7 @@ import { PostgresScanRepository } from "../../src/scanner/repository";
 import { ScanService } from "../../src/scanner/service";
 
 describe("scan access and auditor organization history", (): void => {
-  test("lists at most five latest completed scans for organizations where the user is owner or auditor", async (): Promise<void> => {
+  test("lists at most five latest completed scans for organizations where the user is owner, auditor or viewer", async (): Promise<void> => {
     let capturedQuery = "";
     let capturedParameters: unknown[] = [];
     const expected = [
@@ -36,7 +36,7 @@ describe("scan access and auditor organization history", (): void => {
     expect(capturedQuery).toContain("s.tenant_id = $1");
     expect(capturedQuery).toContain("membership.tenant_id = $1");
     expect(capturedQuery).toContain(
-      "membership.granted_role IN ('internal_owner', 'external_auditor')",
+      "membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')",
     );
     expect(capturedQuery).toContain("s.status = 'completed'");
     expect(capturedQuery).toContain("PARTITION BY s.organization_id");
@@ -46,7 +46,7 @@ describe("scan access and auditor organization history", (): void => {
     expect(result).toEqual(expected);
   });
 
-  test("resolves a scan tenant for its creator, an internal owner, or an external auditor", async (): Promise<void> => {
+  test("resolves a scan tenant for its creator, an internal owner, an external auditor, or a viewer", async (): Promise<void> => {
     let capturedQuery = "";
     let capturedParameters: unknown[] = [];
     const database = {
@@ -67,7 +67,7 @@ describe("scan access and auditor organization history", (): void => {
     expect(capturedQuery).toContain("s.tenant_id = $2 AND s.user_id = $3");
     expect(capturedQuery).toContain("membership.tenant_id = $2");
     expect(capturedQuery).toContain(
-      "membership.granted_role IN ('internal_owner', 'external_auditor')",
+      "membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')",
     );
     expect(capturedParameters).toEqual([81, 7, 42]);
     expect(scanTenantId).toBe(9);
@@ -94,7 +94,7 @@ describe("scan access and auditor organization history", (): void => {
     expect(capturedQuery).toContain("s.status = 'completed'");
     expect(capturedQuery).toContain("s.tenant_id = $2 AND s.user_id = $3");
     expect(capturedQuery).toContain(
-      "membership.granted_role IN ('internal_owner', 'external_auditor')",
+      "membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')",
     );
     expect(capturedQuery).toContain("LIMIT $4");
     expect(capturedParameters).toEqual(["example.com", 7, 42, 5]);

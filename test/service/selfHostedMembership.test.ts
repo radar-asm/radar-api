@@ -22,7 +22,7 @@ describe("OrganizationService self-hosted membership", () => {
           tenant_type: "company_internal",
         }),
     };
-    const service = new OrganizationService(repository as never, userService as never, {} as never);
+    const service = new OrganizationService(repository as never, userService as never);
 
     return service.addMember(41, 99, "viewer", 17, "employee@example.test").then((added) => {
       expect(added).toBe(true);
@@ -50,7 +50,7 @@ describe("OrganizationService self-hosted membership", () => {
           tenant_type: "company_internal",
         }),
     };
-    const service = new OrganizationService(repository as never, userService as never, {} as never);
+    const service = new OrganizationService(repository as never, userService as never);
 
     let rejection: unknown;
     try {

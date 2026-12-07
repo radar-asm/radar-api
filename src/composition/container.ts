@@ -1,10 +1,6 @@
-import { emailService } from "../../helpers/emailService";
 import { AuthorizationCache } from "../auth/authorizationCache";
 import { db } from "../../infra/db";
 import { apiEvents, streamService } from "../../infra/events";
-import { DemoController } from "../demo/controller";
-import { PostgresDemoRepository } from "../demo/repository";
-import { DemoSessionService } from "../demo/service";
 import { DeltaController } from "../delta/deltaController";
 import { PostgresDeltaRepository } from "../delta/deltaRepositorio";
 import { DeltaEngineService } from "../delta/deltaService";
@@ -29,12 +25,7 @@ export const authorizationCache = new AuthorizationCache((userId, tenantId) =>
   orgRepository.getAuthorizationState(userId, tenantId),
 );
 export const userService = new UserService(db, tenantRepository, userRepository, orgRepository);
-const orgService = new OrganizationService(
-  orgRepository,
-  userService,
-  emailService,
-  authorizationCache,
-);
+const orgService = new OrganizationService(orgRepository, userService, authorizationCache);
 export const userController = new UserController(userService);
 export const orgController = new OrganizationController(orgService, userService);
 
@@ -54,7 +45,3 @@ export const scanService = new ScanService(
   apiEvents,
 );
 export const scanController = new ScanController(scanService, streamService);
-
-export const demoController = new DemoController(
-  new DemoSessionService(new PostgresDemoRepository(db)),
-);

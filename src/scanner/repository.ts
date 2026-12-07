@@ -14,6 +14,7 @@ import type {
   HostDetailInfans,
   INFRA_TYPE,
   OpenPort,
+  RadarWebhookRequest,
   WhoisIntel,
 } from "../types";
 import { EMPTY_SCAN_HOST_FILTERS, type ScanHostFilters } from "./domain/scanFilters";
@@ -838,7 +839,7 @@ export class PostgresScanRepository {
              last_activity_at = CURRENT_TIMESTAMP
          WHERE id = $1 AND status = 'running'`,
       )
-      .run(scanId, JSON.stringify(payload));
+      .run(scanId, payload);
     return result.changes > 0;
   }
 
@@ -1751,23 +1752,158 @@ export class PostgresScanRepository {
     return rows.map((r): string => parseWebserverRow(r));
   }
 
-  async hasProcessedWebhookEvent(eventId: string): Promise<boolean> {
-    const receipt = await this.db
-      .prepare("SELECT event_id FROM webhook_event_receipts WHERE event_id = $1")
-      .get<{ event_id: string }>(eventId);
-    return receipt !== undefined;
+  async enqueueWebhookEvent(input: {
+    eventId: string;
+    tenantId: number;
+    organizationId: number;
+    scanId: number;
+    body: RadarWebhookRequest;
+  }): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `INSERT INTO webhook_event_receipts (
+          event_id, tenant_id, organization_id, scan_id, payload, status
+        ) VALUES ($1, $2, $3, $4, $5::jsonb, 'pending')
+        ON CONFLICT (event_id) DO NOTHING`,
+      )
+      .run(input.eventId, input.tenantId, input.organizationId, input.scanId, input.body);
+
+    return result.changes > 0;
   }
 
-  async recordProcessedWebhookEvent(eventId: string): Promise<void> {
+  async claimNextWebhookEvent(): Promise<{
+    eventId: string;
+    tenantId: number;
+    organizationId: number;
+    scanId: number;
+    body: RadarWebhookRequest;
+    attempts: number;
+  } | null> {
+    return this.db.transaction(async () => {
+      const job = await this.db
+        .prepare(
+          `SELECT
+            current_event.event_id AS "eventId",
+            current_event.tenant_id AS "tenantId",
+            current_event.organization_id AS "organizationId",
+            current_event.scan_id AS "scanId",
+            current_event.payload AS body,
+            current_event.attempts
+          FROM webhook_event_receipts AS current_event
+          WHERE (
+            (
+              current_event.status = 'pending'
+              AND (current_event.retry_at IS NULL OR current_event.retry_at <= CURRENT_TIMESTAMP)
+            ) OR (
+              current_event.status = 'processing'
+              AND current_event.locked_until <= CURRENT_TIMESTAMP
+            )
+          )
+          AND (
+            current_event.payload->>'event' = 'scan:heartbeat'
+            OR NOT EXISTS (
+              SELECT 1
+              FROM webhook_event_receipts AS earlier_event
+              WHERE earlier_event.scan_id = current_event.scan_id
+                AND earlier_event.queue_order < current_event.queue_order
+                AND earlier_event.status IN ('pending', 'processing')
+                AND earlier_event.payload->>'event' <> 'scan:heartbeat'
+                AND (
+                  current_event.payload->'payload'->>'host' IS NULL
+                  OR earlier_event.payload->'payload'->>'host' = current_event.payload->'payload'->>'host'
+                )
+            )
+          )
+          ORDER BY current_event.queue_order ASC
+          LIMIT 1
+          FOR UPDATE OF current_event SKIP LOCKED`,
+        )
+        .get<{
+          eventId: string;
+          tenantId: number;
+          organizationId: number;
+          scanId: number;
+          body: RadarWebhookRequest | string;
+          attempts: number;
+        }>();
+
+      if (!job) return null;
+
+      await this.db
+        .prepare(
+          `UPDATE webhook_event_receipts
+          SET status = 'processing',
+              attempts = attempts + 1,
+              locked_until = CURRENT_TIMESTAMP + INTERVAL '2 minutes'
+          WHERE event_id = $1`,
+        )
+        .run(job.eventId);
+
+      const body =
+        typeof job.body === "string" ? (JSON.parse(job.body) as RadarWebhookRequest) : job.body;
+
+      return {
+        ...job,
+        body,
+        attempts: job.attempts + 1,
+      };
+    });
+  }
+
+  async markWebhookEventProcessed(eventId: string): Promise<void> {
     await this.db
       .prepare(
-        "INSERT INTO webhook_event_receipts (event_id) VALUES ($1) ON CONFLICT (event_id) DO NOTHING",
+        `UPDATE webhook_event_receipts
+        SET status = 'processed',
+            processed_at = CURRENT_TIMESTAMP,
+            retry_at = NULL,
+            locked_until = NULL,
+            last_error = NULL
+        WHERE event_id = $1`,
       )
       .run(eventId);
     await this.db
       .prepare(
-        "DELETE FROM webhook_event_receipts WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'",
+        `DELETE FROM webhook_event_receipts
+        WHERE received_at < CURRENT_TIMESTAMP - INTERVAL '1 day'
+          AND status IN ('processed', 'failed')`,
       )
       .run();
+  }
+
+  async retryWebhookEvent(
+    eventId: string,
+    error: string,
+    permanentFailure: boolean,
+    maxAttempts: number,
+  ): Promise<"pending" | "failed"> {
+    const row = await this.db
+      .prepare(
+        `UPDATE webhook_event_receipts
+        SET status = CASE
+              WHEN $2 OR attempts >= $3 THEN 'failed'
+              ELSE 'pending'
+            END,
+            retry_at = CASE
+              WHEN $2 OR attempts >= $3 THEN NULL
+              ELSE CURRENT_TIMESTAMP + (LEAST(30, POWER(2, attempts)) * INTERVAL '1 second')
+            END,
+            locked_until = NULL,
+            last_error = $4,
+            processed_at = CASE
+              WHEN $2 OR attempts >= $3 THEN CURRENT_TIMESTAMP
+              ELSE NULL
+            END
+        WHERE event_id = $1
+        RETURNING status`,
+      )
+      .get<{ status: "pending" | "failed" }>(
+        eventId,
+        permanentFailure,
+        maxAttempts,
+        error.slice(0, 1000),
+      );
+
+    return row?.status ?? "failed";
   }
 }

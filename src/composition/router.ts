@@ -139,10 +139,7 @@ export class Router {
             (membership) => membership.grantedRole === "viewer",
           );
 
-          if (
-            !hasApplicationAccess &&
-            !(route.allowViewer && hasViewerMembership)
-          ) {
+          if (!hasApplicationAccess && !(route.allowViewer && hasViewerMembership)) {
             return new Response(
               JSON.stringify({
                 error: "No autorizado",

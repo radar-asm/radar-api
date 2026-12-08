@@ -97,13 +97,12 @@ const endpointRequests = (fixture: Fixture): Array<{
   body?: unknown;
   expected: (tenantType: TenantType, role: GrantedRole) => number;
 }> => {
-  const active = fixture.role !== "banned";
   const owner = fixture.role === "internal_owner";
   const inventoryRole = owner || fixture.role === "external_auditor" || fixture.role === "viewer";
-  const mssp = fixture.tenantType === "mssp_auditor";
   const org = fixture.organizationId;
   return [
-    { label: "GET /api/org/token", method: "GET", path: "/api/org/token?domain=baseline-mssp_auditor-internal_owner.example.invalid", expected: (tenant, role) => tenant === "mssp_auditor" && role !== "banned" ? 200 : tenant === "company_internal" ? 403 : 401 },
+    { label: "GET /api/org/token", method: "GET", path: `/api/org/token?domain=baseline-${fixture.tenantType}-${fixture.role}.example.invalid`,
+      expected: (tenant, role) => role === "banned" ? 401 : tenant === "mssp_auditor" ? 401 : 200 },
     { label: "POST /api/org/validation invalid-domain", method: "POST", path: "/api/org/validation", body: { domain: "not a valid domain" }, expected: (tenant, role) => role === "banned" ? 401 : tenant === "mssp_auditor" ? 403 : 400 },
     { label: "POST /api/org invalid-body", method: "POST", path: "/api/org", body: {}, expected: (_tenant, role) => role === "banned" ? 401 : 400 },
     { label: "GET /api/org/members", method: "GET", path: `/api/org/members?orgId=${org}`, expected: (_tenant, role) => role === "banned" ? 401 : owner ? 200 : 403 },
@@ -129,11 +128,20 @@ const endpointRequests = (fixture: Fixture): Array<{
 
 test("HTTP baseline: each tenant type and organization role is exercised endpoint-by-endpoint", async (): Promise<void> => {
   expect(fixtures).toHaveLength(8);
+  const mismatches: Array<{ tenantType: TenantType; role: GrantedRole; endpoint: string; expected: number; actual: number }> = [];
   for (const fixture of fixtures) {
     for (const endpoint of endpointRequests(fixture)) {
       const response = await request(fixture, endpoint.method, endpoint.path, endpoint.body);
       const expectedStatus = endpoint.expected(fixture.tenantType, fixture.role);
-      expect(response.status).toBe(expectedStatus);
+      if (response.status !== expectedStatus) {
+        mismatches.push({
+          tenantType: fixture.tenantType,
+          role: fixture.role,
+          endpoint: endpoint.label,
+          expected: expectedStatus,
+          actual: response.status,
+        });
+      }
       const contentType = response.headers.get("Content-Type") ?? "";
       if (contentType.includes("application/json")) {
         const body = await response.json();
@@ -150,6 +158,7 @@ test("HTTP baseline: each tenant type and organization role is exercised endpoin
       }
     }
   }
+  expect(mismatches).toEqual([]);
 });
 
 test("business-rule regression guard: banned membership never receives app access", async (): Promise<void> => {

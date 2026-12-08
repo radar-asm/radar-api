@@ -319,6 +319,37 @@ test("HTTP baseline: migrated tenant origins and organization roles are exercise
   expect(mismatches).toEqual([]);
 });
 
+test("organization validation claims the first owner without a verification token", async (): Promise<void> => {
+  const viewerFixtures = fixtures.filter((fixture) => fixture.role === "viewer");
+  expect(viewerFixtures).toHaveLength(2);
+
+  for (const fixture of viewerFixtures) {
+    const domain = `claim-${crypto.randomUUID().replaceAll("-", "")}.com`;
+    try {
+      const response = await request(fixture, "POST", "/api/org/validation", { domain });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        message: "The organization was validated",
+        domain,
+      });
+
+      const organization = await db
+        .prepare("SELECT id, verified, verification_token FROM organizations WHERE root_domain = $1")
+        .get<{ id: number; verified: number; verification_token: string | null }>(domain);
+      expect(organization).toBeDefined();
+      expect(organization?.verified).toBe(1);
+      expect(organization?.verification_token).toBeNull();
+
+      const membership = await db
+        .prepare("SELECT granted_role FROM tenant_organizations WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3")
+        .get<{ granted_role: string }>(fixture.tenantId, organization?.id, fixture.userId);
+      expect(membership?.granted_role).toBe("internal_owner");
+    } finally {
+      await db.prepare("DELETE FROM organizations WHERE root_domain = $1").run(domain);
+    }
+  }
+});
+
 test("legacy MSSP tenant rows migrate without losing users or memberships", async (): Promise<void> => {
   const legacyFixtures = fixtures.filter((fixture) => fixture.sourceTenantType === "mssp_auditor");
   expect(legacyFixtures).toHaveLength(4);

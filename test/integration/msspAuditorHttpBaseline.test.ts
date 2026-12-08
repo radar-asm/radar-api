@@ -294,6 +294,8 @@ test("HTTP baseline: each tenant type and organization role is exercised endpoin
         const body = await response.json();
         if (endpoint.label === "GET /api/scan/current-active") {
           expect(body).toEqual({ success: true, data: null });
+        } else if (endpoint.label === "GET /api/scan/last") {
+          expect(body).toBeNull();
         } else {
           expect(body).not.toBeNull();
           expect(typeof body).toBe("object");

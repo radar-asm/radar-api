@@ -14,25 +14,6 @@ function isValidUserStatus(value: unknown): value is UserStatus {
   return value === "active" || value === "unverified" || value === "suspended";
 }
 
-/**
- * Resolves whether a verified session token is read-only.
- *
- * Guest (demo) tokens must carry `sessionKind: "guest"` and `readOnly: true`; any other
- * combination for a guest token is rejected so a malformed token can never widen access.
- * Regular sessions omit both claims.
- */
-function resolveReadOnlyClaim(sessionKind: unknown, readOnly: unknown): boolean {
-  if (sessionKind === undefined) {
-    if (readOnly !== undefined && typeof readOnly !== "boolean") {
-      throw new Error("Invalid readOnly claim");
-    }
-    return readOnly === true;
-  }
-  if (sessionKind !== "guest") throw new Error("Invalid sessionKind claim");
-  if (readOnly !== true) throw new Error("Guest sessions must be read-only");
-  return true;
-}
-
 export async function requireAuth(req: Request): Promise<{
   context?: {
     userId: number;
@@ -41,7 +22,6 @@ export async function requireAuth(req: Request): Promise<{
     tenant_type: TenantType;
     planTier: "free" | "premium";
     userStatus: UserStatus;
-    readOnly: boolean;
   };
   errorResponse?: Response;
 }> {
@@ -62,6 +42,9 @@ export async function requireAuth(req: Request): Promise<{
     const { payload } = await jwtVerify(token, JWT_SECRET);
     if (payload.purpose !== "session") {
       throw new Error("Invalid token purpose");
+    }
+    if (payload.sessionKind !== undefined || payload.readOnly !== undefined) {
+      throw new Error("Legacy guest sessions are not supported");
     }
 
     const tenant_type = payload.tenant_type as TenantType;
@@ -87,7 +70,6 @@ export async function requireAuth(req: Request): Promise<{
       console.log("[requireAuth: no es valido plantier]:", planTier);
       throw new Error("Invalid planTier claim");
     }
-    const readOnly = resolveReadOnlyClaim(payload.sessionKind, payload.readOnly);
 
     return {
       context: {
@@ -98,7 +80,6 @@ export async function requireAuth(req: Request): Promise<{
         // The router replaces this placeholder with the current database value.
         userStatus: isValidUserStatus(userStatus) ? userStatus : "active",
         tenant_type,
-        readOnly,
       },
     };
   } catch (e) {

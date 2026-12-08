@@ -53,10 +53,7 @@ async function createFixture(tenantType: TenantType, role: GrantedRole): Promise
     )
     .get<{
       id: number;
-    }>(
-      tenant.id,
-      `baseline-${tenantType}-${role}-${crypto.randomUUID()}@example.invalid`,
-    );
+    }>(tenant.id, `baseline-${tenantType}-${role}-${crypto.randomUUID()}@example.invalid`);
   if (!user) throw new Error("Fixture user insert returned no row");
 
   const domain = `baseline-${tenantType}-${role}.example.invalid`;

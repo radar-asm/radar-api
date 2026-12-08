@@ -334,14 +334,18 @@ test("organization validation claims the first owner without a verification toke
       });
 
       const organization = await db
-        .prepare("SELECT id, verified, verification_token FROM organizations WHERE root_domain = $1")
+        .prepare(
+          "SELECT id, verified, verification_token FROM organizations WHERE root_domain = $1",
+        )
         .get<{ id: number; verified: number; verification_token: string | null }>(domain);
       expect(organization).toBeDefined();
       expect(organization?.verified).toBe(1);
       expect(organization?.verification_token).toBeNull();
 
       const membership = await db
-        .prepare("SELECT granted_role FROM tenant_organizations WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3")
+        .prepare(
+          "SELECT granted_role FROM tenant_organizations WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3",
+        )
         .get<{ granted_role: string }>(fixture.tenantId, organization?.id, fixture.userId);
       expect(membership?.granted_role).toBe("internal_owner");
     } finally {

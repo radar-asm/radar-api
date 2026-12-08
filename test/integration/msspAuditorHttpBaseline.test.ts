@@ -270,8 +270,12 @@ test("HTTP baseline: each tenant type and organization role is exercised endpoin
       const contentType = response.headers.get("Content-Type") ?? "";
       if (contentType.includes("application/json")) {
         const body = await response.json();
-        expect(body).not.toBeNull();
-        expect(typeof body).toBe("object");
+        if (endpoint.label === "GET /api/scan/current-active") {
+          expect(body).toBeNull();
+        } else {
+          expect(body).not.toBeNull();
+          expect(typeof body).toBe("object");
+        }
       } else {
         await response.body?.cancel();
       }

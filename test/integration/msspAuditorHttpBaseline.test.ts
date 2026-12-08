@@ -319,6 +319,15 @@ test("HTTP baseline: migrated tenant origins and organization roles are exercise
   expect(mismatches).toEqual([]);
 });
 
+test("disabled organization token route returns 404 without authentication", async (): Promise<void> => {
+  const response = await router.resolve(
+    new Request("http://localhost/api/org/token?domain=example.com"),
+  );
+
+  expect(response.status).toBe(404);
+  expect(await response.text()).toBe("Not Found");
+});
+
 test("organization validation claims the first owner without a verification token", async (): Promise<void> => {
   const viewerFixtures = fixtures.filter((fixture) => fixture.role === "viewer");
   expect(viewerFixtures).toHaveLength(2);

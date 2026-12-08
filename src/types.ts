@@ -263,22 +263,6 @@ export interface OrganizationMemberRole {
   orgDomain: string;
   organizationId: number;
 }
-export type InvitationRole = "viewer" | "internal_owner" | "external_auditor";
-export type InvitationStatus = "PENDING" | "ACCEPTED" | "EXPIRED";
-export interface InvitationRow {
-  id: number;
-  tenant_id: number;
-  organization_id: number;
-  email: string;
-  token: string;
-  role: InvitationRole;
-  invited_by: number | null;
-  status: InvitationStatus;
-  accepted: number;
-  accepted_by: number | null;
-  expires_at: string | null;
-  created_at: string;
-}
 export interface UserOrganizationMembership {
   organization_id: number;
   root_domain: string;

@@ -159,10 +159,7 @@ export class PostgresTenantRepository {
   //   }
   // }
 
-  async getUserOrganizations(
-    tenantId: number,
-    userId: number,
-  ): Promise<UserOrganizationDTO[]> {
+  async getUserOrganizations(tenantId: number, userId: number): Promise<UserOrganizationDTO[]> {
     const query = `
       SELECT
         o.id AS organization_id,
@@ -184,9 +181,7 @@ export class PostgresTenantRepository {
       ORDER BY o.name ASC
     `;
 
-    const rows = await this.db
-      .prepare(query)
-      .all<UserOrganizationRow>(userId, tenantId);
+    const rows = await this.db.prepare(query).all<UserOrganizationRow>(userId, tenantId);
 
     return rows.map(
       (row): UserOrganizationDTO => ({

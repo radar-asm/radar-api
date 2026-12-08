@@ -51,7 +51,6 @@ describe("ScanService.startScan permissions", (): void => {
             role: "user",
             planTier: "free",
             userStatus: "active",
-            tenant_type: "mssp_auditor",
           },
           "example.com",
           { target: "https://example.com" },

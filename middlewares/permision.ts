@@ -13,6 +13,7 @@ function isValidUserRole(value: unknown): value is UserRole {
 function isValidUserStatus(value: unknown): value is UserStatus {
   return value === "active" || value === "unverified" || value === "suspended";
 }
+
 export async function requireAuth(req: Request): Promise<{
   context?: {
     userId: number;

@@ -137,11 +137,7 @@ export class PostgresOrganizationRepository {
     if (existing) {
       return existing.id;
     }
-    // Si es nueva, usamos el nombre del dominio como nombre temporal de la orga
-    await this.createToken(domain);
-    const created = await this.findByDomain(domain);
-    if (!created) throw new Error("No se pudo crear la organización");
-    return created.id;
+    return this.createUnverifiedOrg(domain);
   }
 
   async findUserOrganizationByDomain(

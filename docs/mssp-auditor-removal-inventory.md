@@ -1,65 +1,68 @@
-# `mssp_auditor` tenant type: removal inventory
+# Retiro del tenant `mssp_auditor`
 
-This PR documents the current scope only. It does not remove `mssp_auditor` or change runtime
-behavior. A later implementation must first add a contract test that creates an
-`mssp_auditor` tenant/user and traces the actual request and authorization paths.
+Esta etapa elimina el comportamiento MSSP del runtime y normaliza los tenants existentes a `company_internal`. No elimina el tipo legacy del esquema PostgreSQL ni el almacenamiento de tokens de verificación.
 
-## Domain inventory
+## Modelo de tenant y migración de datos
 
-### Database schema and migrations
+- `src/types.ts`: el único tipo admitido por el runtime es `company_internal`.
+- `src/users/controller.ts`: el alta ya no requiere un tipo de tenant; si el cliente envía `tenantType`, solo acepta `company_internal`.
+- `src/users/service.ts`: el registro crea siempre el tenant self-hosted.
+- `src/users/repository.ts` y `src/tenants/repository.ts`: los parsers solo aceptan `company_internal`.
+- `infra/migration.ts`: cada inicialización ejecuta una conversión idempotente de los registros `mssp_auditor` existentes a `company_internal`.
+- `infra/schema.ts`: se conserva el CHECK que acepta ambos valores legacy. No se elimina ni se modifica la columna `tenants.tenant_type`.
+- `middlewares/permision.ts`: el contexto de autorización deja de depender del claim `tenant_type`. Los JWT antiguos que todavía lo contengan siguen siendo verificables porque ese claim se ignora; los nuevos JWT ya no lo emiten.
+- `src/seed.ts`: deja de crear tenants MSSP y sus memberships cross-tenant.
 
-- `infra/schema.ts`: `tenants.tenant_type` has a CHECK constraint allowing
-  `company_internal` and `mssp_auditor`.
-- `infra/migration.ts`: tenant-type schema changes must be handled through the migrator.
-- `infra/seed.ts`: creates MSSP tenants and auditor fixtures. These are test/seed dependencies,
-  not production onboarding. They must be updated only after the fixture contract is understood.
+La migración cambia únicamente `tenants.tenant_type`. Conserva los IDs de tenant, usuarios, organizaciones, memberships, scans y sus relaciones. El test de integración crea filas legacy y verifica que el usuario y el rol de membresía permanezcan asociados después de ejecutar el migrador.
 
-### Shared types and validation
+## Aislamiento de organizaciones
 
-- `src/types.ts`: `TenantType` union; `TenantRow`, `UserRow`, `UserSessionPayload`, and
-  `AuthContext` carry tenant type.
-- `src/users/controller.ts`: signup request accepts tenant-type input.
-- `src/users/service.ts`: registration currently ignores the supplied type and creates/uses the
-  self-hosted `company_internal` tenant.
-- `src/users/repository.ts` and `src/tenants/repository.ts`: validate and parse tenant type values.
-- `middlewares/orgrole.ts`: `requireTenantType` enforces tenant-type-specific routes.
+- `PostgresTenantRepository.getUserOrganizations` consulta siempre por `user_id` y `tenant_id`.
+- `PostgresUserRepository.getUserSessionData` construye `associatedDomains` únicamente con memberships del tenant del usuario.
+- Se elimina la excepción que permitía a un tenant `mssp_auditor` consultar memberships pertenecientes a otros tenants.
+- Se conserva `external_auditor` como rol de membresía de una organización. No es el tipo de tenant retirado.
 
-### Organization and onboarding behavior
+## Verificación de organizaciones y tokens legacy
 
-- `src/organizations/routes.ts`: `GET /api/org/token` is gated to `mssp_auditor`;
-  `POST /api/org/validation` is gated to `company_internal`.
-- `src/organizations/controller.ts` and `src/organizations/service.ts`: organization lookup,
-  token-related legacy behavior, and ownership validation need to be traced with an MSSP fixture.
-- The first self-host ownership claim and creation of additional workspaces are business behavior
-  that must remain available after tenant-type removal.
+### Acceso HTTP
 
-### Organization membership and scan authorization
+- `GET /api/org/token` permanece declarado en el router como ruta deshabilitada: devuelve 404 incluso sin autenticación y no invoca el controller.
+- Se conserva el código legacy del controller y del service que consulta y genera tokens. No queda expuesto por una ruta HTTP.
+- `organizations.verification_token` permanece en PostgreSQL y en los tipos/repositorios.
+- La ruta de validación ya no tiene un gate por tipo de tenant.
 
-- `src/tenants/repository.ts`: `getUserOrganizations` has a tenant-type-dependent query branch.
-  The MSSP branch can look across tenants; the self-host branch scopes membership to the user's
-  tenant.
-- Scanner access uses organization membership and granted roles. `external_auditor` is a
-  membership role, distinct from the `mssp_auditor` tenant type.
-- `tenant_organizations`, workspace membership, `internal_owner`, `viewer`, and
-  `external_auditor` must not be removed merely because the tenant type is removed.
+### Flujo activo
 
-## Required implementation sequence
+- `POST /api/org` usa `findOrCreate`, que ahora crea organizaciones mediante `createUnverifiedOrg` sin generar `verification_token`.
+- `POST /api/org/validation` tampoco depende del endpoint de tokens: normaliza el dominio, obtiene o crea la organización y llama a `validateOwnership`.
+- `claimOwnership` no lee ni compara un token DNS/HTTP. Si todavía no existe un `internal_owner`, el primer miembro autorizado que reclama pasa a ser owner; una vez que existe, solo ese mismo usuario y tenant pueden repetir el reclamo.
+- El router mantiene el acceso necesario para el primer reclamo, incluyendo usuarios con rol `viewer`. No se restringe a owners preexistentes porque eso impediría inicializar la propiedad de una organización nueva.
 
-1. Add an integration/contract test with a persisted `mssp_auditor` tenant and user. Trace signup,
-   JWT/session claims, organization queries, route gates, scan access, and repository query scope.
-2. Inventory the observed paths and update this document with test evidence.
-3. Apply a compatibility patch that makes self-host behavior explicit while the schema still accepts
-   the legacy tenant type. Verify that existing `company_internal` users continue to work.
-4. Remove `mssp_auditor` from the SQL CHECK constraint and migrate existing tenant rows to the
-   supported self-host type. Do not remove the schema reference before this data migration is defined.
-5. Remove the type from the TypeScript interface/union and strengthen boundary validation with Zod.
-6. Remove remaining `mssp_auditor` branches, route gates, seed fixtures, and tests only after the
-   compatibility patch and schema migration are verified.
+La generación de tokens, los métodos legacy y la columna quedan aislados para una posible limpieza posterior. Las organizaciones creadas por el flujo actual quedan con `verification_token = NULL`; las filas antiguas y sus tokens no se borran.
 
-## Explicitly out of scope
+## Contrato HTTP cubierto
 
-- Removing organization/workspace membership.
-- Removing the `external_auditor` organization role.
-- Changing ownership-claim behavior in the same patch.
-- Deleting tenant isolation or `tenant_id` from queries.
-- Removing invitation routes or demo mode; those are separate PRs.
+Los tests usan ocho fixtures: cuatro tenants legacy `mssp_auditor` y cuatro `company_internal`, cada grupo con `internal_owner`, `external_auditor`, `viewer` y `banned`. Los fixtures legacy se insertan antes de volver a ejecutar el migrador.
+
+- `GET /api/org/token`: 404 para todos los fixtures; además, una petición sin JWT devuelve 404. La ruta está declarada pero deshabilitada.
+- `POST /api/org/validation` con dominio inválido: 400 para los usuarios activos con acceso a la aplicación; 401 para `banned`.
+- Un test HTTP exitoso valida el reclamo inicial desde una membresía `viewer`: devuelve 200, marca la organización como verificada, promueve la membresía a `internal_owner` y confirma que `verification_token` permanece en `NULL`.
+- La matriz conserva las verificaciones de roles para members, CVE inventory, user, scans y delta.
+- La prueba de migración comprueba que los tenants legacy pasan a `company_internal` y que usuarios y memberships mantienen sus IDs y roles.
+- La creación normal de una organización comprueba que no se genera un token y que la organización queda inicialmente sin verificar.
+- El POST de scan usa un body inválido y comprueba que no se inserta ningún scan.
+
+No se ejecutan escaneos ni se generan PDFs.
+
+## Elementos protegidos
+
+- La columna `tenants.tenant_type` y el CHECK de PostgreSQL, incluido el valor legacy `mssp_auditor`.
+- La columna `organizations.verification_token` y los métodos legacy de token.
+- Los roles `internal_owner`, `external_auditor`, `viewer` y `banned`.
+- El reclamo inicial de ownership y la regla de un único owner por organización.
+- El aislamiento por `tenant_id` en membership, sesiones y acceso a scans.
+- Las invitaciones y el retiro del modo demo, que son cambios separados.
+
+## Evidencia CI
+
+GitHub Actions run 601: **success**. PostgreSQL inicializó correctamente; 231 tests pasaron, 0 fallaron, en 47 archivos. ESLint y Prettier pasaron. No se ejecutaron escaneos ni se generaron PDFs.

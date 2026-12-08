@@ -1,7 +1,7 @@
 import { isEmail } from "validator";
 import { AppError, Errors, createErrorResponse } from "../../helpers/errorHelper";
 import { JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
-import type { AuthContext, TenantType } from "../types";
+import type { AuthContext } from "../types";
 import { type UserService } from "./service";
 
 export class UserController {
@@ -10,15 +10,15 @@ export class UserController {
   register = async (req: Request): Promise<Response> => {
     const body = (await req.json()) as {
       email: string;
-      tenantType: TenantType;
+      tenantType?: string;
       password: string;
       companyName: string;
     };
 
-    if (!body.password || !body.email || !body.tenantType) {
+    if (!body.password || !body.email) {
       return createErrorResponse(
         "MISSING_REQUIRED_FIELDS",
-        "Email, password, and tenantType are required.",
+        "Email and password are required.",
         400,
       );
     }
@@ -32,7 +32,7 @@ export class UserController {
     if (body.password.length < 8) {
       return createErrorResponse("PASSWORD_TOO_SHORT", "PASSWORD_TOO_SHORT", 400);
     }
-    if (body.tenantType !== "company_internal" && body.tenantType !== "mssp_auditor") {
+    if (body.tenantType !== undefined && body.tenantType !== "company_internal") {
       return createErrorResponse(
         "INVALID_TENANT_TYPE",
         "The provided tenantType is not supported.",
@@ -59,7 +59,6 @@ export class UserController {
         email: cleanEmail,
         password: body.password,
         companyName: tenantName,
-        tenantType: body.tenantType,
         domainRoot: domainRoot,
       });
 
@@ -186,7 +185,6 @@ export class UserController {
       const organizations = await this.userService.getTenantOrganizations(
         context.tenantId,
         context.userId,
-        context.tenant_type,
       );
       return Response.json({ data: organizations }, { status: 200 });
     } catch (error) {

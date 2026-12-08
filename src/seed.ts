@@ -18,15 +18,7 @@ async function runSeed(): Promise<void> {
     `,
       )
       .get<{ id: number }>();
-    const tenantMssp = await db
-      .prepare(
-        `
-      INSERT INTO tenants (name, tenant_type, plan_tier)
-      VALUES ('CyberSec MSSP Ltd', 'mssp_auditor', 'premium') RETURNING id
-    `,
-      )
-      .get<{ id: number }>();
-    if (!tenantCompany || !tenantMssp) throw new Error("No se pudieron crear tenants de seed");
+    if (!tenantCompany) throw new Error("No se pudo crear el tenant de seed");
 
     const orgAcme = await db
       .prepare(
@@ -116,8 +108,7 @@ async function runSeed(): Promise<void> {
     const platformAdminId = await addUser(tenantCompany.id, "admin@platform.com", "platform_admin");
     const ownerAcmeId = await addUser(tenantCompany.id, "owner@acme.com");
     const employeeAcmeId = await addUser(tenantCompany.id, "employee@acme.com");
-    const auditorAloneId = await addUser(tenantMssp.id, "auditor-alone@mssp.com");
-    const auditorGuestId = await addUser(tenantMssp.id, "auditor-guest@mssp.com");
+    const auditorAcmeId = await addUser(tenantCompany.id, "auditor@acme.com");
     const tenantInitech = await db
       .prepare(
         `
@@ -128,7 +119,6 @@ async function runSeed(): Promise<void> {
       .get<{ id: number }>();
     if (!tenantInitech) throw new Error("No se pudo crear tenant Initech");
     const ownerInitechId = await addUser(tenantInitech.id, "owner@initech.com");
-    const auditorMultiId = await addUser(tenantMssp.id, "multi-auditor@mssp.com");
     const ownerNmapId = await addUser(tenantCompany.id, "owner@nmap.org");
     const employeeNmapId = await addUser(tenantCompany.id, "employee@nmap.org");
 
@@ -150,10 +140,8 @@ async function runSeed(): Promise<void> {
     };
     await link(tenantCompany.id, orgAcme.id, ownerAcmeId, "internal_owner");
     await link(tenantCompany.id, orgAcme.id, employeeAcmeId, "viewer");
-    await link(tenantMssp.id, orgAcme.id, auditorGuestId, "external_auditor", ownerAcmeId);
+    await link(tenantCompany.id, orgAcme.id, auditorAcmeId, "external_auditor", ownerAcmeId);
     await link(tenantInitech.id, orgInitech.id, ownerInitechId, "internal_owner");
-    await link(tenantMssp.id, orgAcme.id, auditorMultiId, "external_auditor", ownerAcmeId);
-    await link(tenantMssp.id, orgInitech.id, auditorMultiId, "external_auditor", ownerInitechId);
     await link(tenantCompany.id, orgNmap.id, ownerNmapId, "internal_owner");
     await link(tenantCompany.id, orgNmap.id, employeeNmapId, "viewer");
 
@@ -253,7 +241,6 @@ async function runSeed(): Promise<void> {
         .run(targetId, port, service, version);
     }
     void platformAdminId;
-    void auditorAloneId;
   });
 
   console.log("Seed PostgreSQL creado. Password universal: Password123!");

@@ -208,7 +208,7 @@ export interface RadarWebhookRequest {
 // 5. DOMINIO DE TENANTS, USUARIOS Y AUTH
 // ==========================================
 
-export type TenantType = "company_internal" | "mssp_auditor";
+export type TenantType = "company_internal";
 export type GrantedRole = "internal_owner" | "external_auditor" | "viewer" | "banned";
 export type PlanTier = "free" | "premium";
 export type UserStatus = "active" | "unverified" | "suspended";
@@ -276,7 +276,6 @@ export type AuthContext = {
   role: UserRole;
   planTier: PlanTier;
   userStatus: UserStatus;
-  tenant_type: TenantType;
 };
 
 export type OrgAuthContext = AuthContext & {

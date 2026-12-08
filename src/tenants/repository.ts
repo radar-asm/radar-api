@@ -77,7 +77,7 @@ export class PostgresTenantRepository {
   }
 
   /**
-   * Returns the single non-demo tenant used by a self-hosted installation.
+   * Returns the single tenant used by a self-hosted installation.
    * The advisory transaction lock prevents concurrent first signups from creating duplicates.
    */
   async getOrCreateSelfHostedTenant(name: string): Promise<number> {
@@ -87,7 +87,7 @@ export class PostgresTenantRepository {
 
     const existing = await this.db
       .prepare(
-        "SELECT id FROM tenants WHERE COALESCE(is_demo, FALSE) = FALSE ORDER BY id ASC LIMIT 1",
+        "SELECT id FROM tenants ORDER BY id ASC LIMIT 1",
       )
       .get<{ id: number }>();
 

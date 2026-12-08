@@ -121,17 +121,19 @@ const endpointRequests = (fixture: Fixture): Array<{
   const org = fixture.organizationId;
   return [
     { label: "GET /api/org/token", method: "GET", path: `/api/org/token?domain=baseline-${fixture.tenantType}-${fixture.role}.example.invalid`,
-      expected: (tenant, role) => role === "banned" ? 401 : tenant === "mssp_auditor" ? 401 : 200 },
+      expected: (tenant, role) => statusForTenant(role, tenant, 401, 200) },
     {
       label: "POST /api/org/validation invalid-domain",
       method: "POST",
-      path: "/api/org/validation", body: { domain: "not a valid domain" },
+      path: "/api/org/validation",
+      body: { domain: "not a valid domain" },
       expected: (tenant, role) => statusForTenant(role, tenant, 403, 400),
     },
     {
       label: "POST /api/org invalid-body",
       method: "POST",
-      path: "/api/org", body: {},
+      path: "/api/org",
+      body: {},
       expected: (_tenant, role) => statusForRole(role, 400),
     },
     {
@@ -143,13 +145,15 @@ const endpointRequests = (fixture: Fixture): Array<{
     {
       label: "POST /api/org/member/add invalid-body",
       method: "POST",
-      path: "/api/org/member/add", body: {},
+      path: "/api/org/member/add",
+      body: {},
       expected: (_tenant, role) => statusForOwner(role, 400, 403),
     },
     {
       label: "POST /api/org/member/update invalid-body",
       method: "POST",
-      path: "/api/org/member/update", body: {},
+      path: "/api/org/member/update",
+      body: {},
       expected: (_tenant, role) => statusForOwner(role, 400, 403),
     },
     {
@@ -179,7 +183,8 @@ const endpointRequests = (fixture: Fixture): Array<{
     {
       label: "POST /api/scan invalid-body (must not start scan)",
       method: "POST",
-      path: "/api/scan", body: {},
+      path: "/api/scan",
+      body: {},
       expected: (_tenant, role) => statusForRole(role, 400),
     },
     {
@@ -239,7 +244,8 @@ const endpointRequests = (fixture: Fixture): Array<{
     {
       label: "POST /api/delta invalid-query",
       method: "POST",
-      path: "/api/delta", body: {},
+      path: "/api/delta",
+      body: {},
       expected: (_tenant, role) => statusForRole(role, 400),
     },
   ];

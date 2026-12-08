@@ -32,11 +32,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Temporary Prettier diagnostic
-        run: |
-          bunx eslint middlewares/permision.ts --fix
-          git diff -- middlewares/permision.ts
-
       - name: Run ESLint
         run: bun run lint
 

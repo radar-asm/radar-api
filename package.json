@@ -33,7 +33,8 @@
     "format:check": "prettier --check \"**/*.{ts,json,md}\"",
     "test": "bun test",
     "verify": "bun run typecheck && bun run lint && bun run format:check && bun run duplication && bun run deadcode && bun test",
-    "prepare": "if [ \"$NODE_ENV\" != \"production\" ] && [ -d .git ]; then husky; fi"
+    "prepare": "if [ \"$NODE_ENV\" != \"production\" ] && [ -d .git ]; then husky; fi",
+    "test:webhook-replay": "bun run scripts/replay-scan-webhooks.ts"
   },
   "peerDependencies": {
     "typescript": "^5"

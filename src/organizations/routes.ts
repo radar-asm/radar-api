@@ -14,10 +14,7 @@ export function createOrganizationRouter(): Router {
   ]);
   const rateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
 
-  router.get(
-    "/api/org/token",
-    (): Response => new Response("Not Found", { status: 404 }),
-  );
+  router.get("/api/org/token", (): Response => new Response("Not Found", { status: 404 }));
 
   router.post(
     "/api/org",

@@ -65,4 +65,4 @@ No se ejecutan escaneos ni se generan PDFs.
 
 ## Evidencia CI
 
-Última verificación completa antes de esta actualización de ruta: GitHub Actions run 589, **success** (230 tests en 47 archivos; ESLint y Prettier pasaron). La nueva aserción de ruta deshabilitada queda pendiente de CI en el siguiente commit. No se ejecutan escaneos ni se generan PDFs.
+GitHub Actions run 601: **success**. PostgreSQL inicializó correctamente; 231 tests pasaron, 0 fallaron, en 47 archivos. ESLint y Prettier pasaron. No se ejecutaron escaneos ni se generaron PDFs.

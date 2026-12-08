@@ -16,6 +16,25 @@ type Fixture = {
 };
 
 const fixtures: Fixture[] = [];
+
+function statusForRole(role: GrantedRole, activeStatus: number): number {
+  return role === "banned" ? 401 : activeStatus;
+}
+
+function statusForOwner(role: GrantedRole, ownerStatus: number, otherStatus: number): number {
+  if (role === "banned") return 401;
+  return role === "internal_owner" ? ownerStatus : otherStatus;
+}
+
+function statusForTenant(
+  role: GrantedRole,
+  tenantType: TenantType,
+  msspStatus: number,
+  companyStatus: number,
+): number {
+  if (role === "banned") return 401;
+  return tenantType === "mssp_auditor" ? msspStatus : companyStatus;
+}
 const router = orchestratorRouter();
 
 async function createFixture(tenantType: TenantType, role: GrantedRole): Promise<Fixture> {
@@ -107,25 +126,25 @@ const endpointRequests = (fixture: Fixture): Array<{
       label: "POST /api/org/validation invalid-domain",
       method: "POST",
       path: "/api/org/validation", body: { domain: "not a valid domain" },
-      expected: (tenant, role) => role === "banned" ? 401 : tenant === "mssp_auditor" ? 403 : 400,
+      expected: (tenant, role) => statusForTenant(role, tenant, 403, 400),
     },
     {
       label: "POST /api/org invalid-body",
       method: "POST",
       path: "/api/org", body: {},
-      expected: (_tenant, role) => role === "banned" ? 401 : 400,
+      expected: (_tenant, role) => statusForRole(role, 400),
     },
     {
       label: "GET /api/org/members",
       method: "GET",
       path: `/api/org/members?orgId=${org}`,
-      expected: (_tenant, role) => role === "banned" ? 401 : owner ? 200 : 403,
+      expected: (_tenant, role) => statusForOwner(role, 200, 403),
     },
     {
       label: "POST /api/org/member/add invalid-body",
       method: "POST",
       path: "/api/org/member/add", body: {},
-      expected: (_tenant, role) => role === "banned" ? 401 : owner ? 400 : 403,
+      expected: (_tenant, role) => statusForOwner(role, 400, 403),
     },
     {
       label: "POST /api/org/member/update invalid-body",
@@ -137,13 +156,13 @@ const endpointRequests = (fixture: Fixture): Array<{
       label: "GET /api/org/cve-inventory invalid-query",
       method: "GET",
       path: `/api/org/cve-inventory?orgId=${org}&page=0`,
-      expected: (_tenant, role) => role === "banned" ? 401 : inventoryRole ? 400 : 403,
+      expected: (_tenant, role) => statusForRole(role, inventoryRole ? 400 : 403),
     },
     {
       label: "GET /api/user",
       method: "GET",
       path: "/api/user",
-      expected: (_tenant, role) => role === "banned" ? 401 : 200,
+      expected: (_tenant, role) => statusForRole(role, 200),
     },
     {
       label: "GET /api/my-organizations",
@@ -209,7 +228,7 @@ const endpointRequests = (fixture: Fixture): Array<{
       label: "GET /api/scan non-existent scan",
       method: "GET",
       path: "/api/scan?scanId=2147483000",
-      expected: (_tenant, role) => role === "banned" ? 401 : 404,
+      expected: (_tenant, role) => statusForRole(role, 404),
     },
     {
       label: "GET /api/delta/historic invalid-query",
@@ -228,7 +247,13 @@ const endpointRequests = (fixture: Fixture): Array<{
 
 test("HTTP baseline: each tenant type and organization role is exercised endpoint-by-endpoint", async (): Promise<void> => {
   expect(fixtures).toHaveLength(8);
-  const mismatches: Array<{ tenantType: TenantType; role: GrantedRole; endpoint: string; expected: number; actual: number }> = [];
+  const mismatches: Array<{
+    tenantType: TenantType;
+    role: GrantedRole;
+    endpoint: string;
+    expected: number;
+    actual: number;
+  }> = [];
   for (const fixture of fixtures) {
     for (const endpoint of endpointRequests(fixture)) {
       const response = await request(fixture, endpoint.method, endpoint.path, endpoint.body);

@@ -42,7 +42,6 @@ function isGrantedRole(value: unknown): value is GrantedRole {
   return typeof value == "string" && (GRANTED_ROLE as readonly string[]).includes(value);
 }
 
-
 function parseOrganizationRow(row: QueryRow): OrganizationRow {
   if (
     typeof row.id !== "number" ||
@@ -377,7 +376,6 @@ export class PostgresOrganizationRepository {
     return rows;
   }
 
-  // Invitations
   async createUnverifiedOrg(domain: string): Promise<number> {
     const insertSql = `
       INSERT INTO organizations (name, root_domain, verified)

@@ -13,4 +13,3 @@ export const JWT_SESSION_EXPIRATION_SECONDS =
     : 7200;
 
 export const JWT_SECRET = jwtSecret;
-

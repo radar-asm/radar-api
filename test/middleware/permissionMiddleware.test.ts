@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { SignJWT } from "jose";
 import { isPremium, requireAuth } from "../../middlewares/permision"; // Ajustá la ruta
 import { JWT_SECRET } from "../../src/auth";
@@ -50,6 +50,39 @@ describe("Middleware: Authentication & Premium Guard (requireAuth / isPremium)",
 
       expect(res.errorResponse).toBeDefined();
       expect(res.errorResponse?.status).toBe(401);
+    });
+
+    test("No debe escribir en los logs el token ni sus claims", async () => {
+      const logSpy = spyOn(console, "log");
+      const errorSpy = spyOn(console, "error");
+      try {
+        const validToken = await createTestToken(validPayload);
+        const expiredToken = await createTestToken(validPayload, "-1s");
+
+        await requireAuth(
+          new Request("https://api.radar.com/data", {
+            headers: { authorization: `Bearer ${validToken}` },
+          }),
+        );
+        await requireAuth(
+          new Request("https://api.radar.com/data", {
+            headers: { authorization: `Bearer ${expiredToken}` },
+          }),
+        );
+
+        const logged = [...logSpy.mock.calls, ...errorSpy.mock.calls]
+          .flat()
+          .map((arg) => (typeof arg === "string" ? arg : Bun.inspect(arg)))
+          .join("\n");
+
+        expect(logged).not.toContain(validToken);
+        expect(logged).not.toContain(expiredToken);
+        expect(logged).not.toContain("tenantId");
+        expect(logged).not.toContain("planTier");
+      } finally {
+        logSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
     });
 
     test("Debe rechazar tokens que no sean de propósito 'session'", async () => {

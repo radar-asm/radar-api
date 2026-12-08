@@ -1,9 +1,6 @@
 import type { PostgresDatabase, QueryRow } from "../../infra/postgres";
 import type {
   GrantedRole,
-  InvitationRole,
-  InvitationRow,
-  InvitationStatus,
   MemberDTO,
   OrganizationMemberRole,
   OrganizationRow,
@@ -35,13 +32,6 @@ function parseUserOrganizationByDomain(row: QueryRow): UserOrganizationMembershi
     granted_role: row.granted_role,
   };
 }
-const INVITATION_ROLES: readonly InvitationRole[] = [
-  "viewer",
-  "internal_owner",
-  "external_auditor",
-];
-
-const INVITATION_STATUSES: readonly InvitationStatus[] = ["PENDING", "ACCEPTED", "EXPIRED"];
 const GRANTED_ROLE: readonly GrantedRole[] = [
   "banned",
   "external_auditor",
@@ -52,47 +42,6 @@ function isGrantedRole(value: unknown): value is GrantedRole {
   return typeof value == "string" && (GRANTED_ROLE as readonly string[]).includes(value);
 }
 
-function isInvitationRole(value: unknown): value is InvitationRole {
-  return typeof value === "string" && (INVITATION_ROLES as readonly string[]).includes(value);
-}
-
-function isInvitationStatus(value: unknown): value is InvitationStatus {
-  return typeof value === "string" && (INVITATION_STATUSES as readonly string[]).includes(value);
-}
-
-function parseInvitationRow(row: QueryRow): InvitationRow {
-  if (
-    typeof row.id !== "number" ||
-    typeof row.tenant_id !== "number" ||
-    typeof row.organization_id !== "number" ||
-    typeof row.email !== "string" ||
-    typeof row.token !== "string" ||
-    !isInvitationRole(row.role) ||
-    (row.invited_by !== null && typeof row.invited_by !== "number") ||
-    !isInvitationStatus(row.status) ||
-    typeof row.accepted !== "number" ||
-    (row.accepted_by !== null && typeof row.accepted_by !== "number") ||
-    (row.expires_at !== null && typeof row.expires_at !== "string") ||
-    typeof row.created_at !== "string"
-  ) {
-    throw new Error("[REPOSITORY ERROR] Fila inválida en InvitationRow");
-  }
-
-  return {
-    id: row.id,
-    tenant_id: row.tenant_id,
-    organization_id: row.organization_id,
-    email: row.email,
-    token: row.token,
-    role: row.role,
-    invited_by: row.invited_by,
-    status: row.status,
-    accepted: row.accepted,
-    accepted_by: row.accepted_by,
-    expires_at: row.expires_at,
-    created_at: row.created_at,
-  };
-}
 
 function parseOrganizationRow(row: QueryRow): OrganizationRow {
   if (
@@ -223,50 +172,6 @@ export class PostgresOrganizationRepository {
 
   // 1. Vincular un Tenant como dueño/miembro de una Organización
   // 1. Vincular un Tenant como dueño/miembro de una Organización
-  async linkTenant(
-    tenantId: number,
-    organizationId: number,
-    userId: number,
-    role: string = "internal_owner",
-    invitedByUserId?: number | null,
-  ): Promise<void> {
-    await this.db.transaction(async (): Promise<void> => {
-      await this.db
-        .prepare("SELECT id FROM organizations WHERE id = $1 FOR UPDATE")
-        .get(organizationId);
-
-      if (role === "internal_owner") {
-        const existingOwner = await this.db
-          .prepare(
-            `SELECT user_id FROM tenant_organizations
-             WHERE organization_id = $1 AND granted_role = 'internal_owner'
-               AND NOT (tenant_id = $2 AND user_id = $3)
-             LIMIT 1`,
-          )
-          .get<{ user_id: number }>(organizationId, tenantId, userId);
-        if (existingOwner) return;
-      }
-
-      const sql = `
-        INSERT INTO tenant_organizations (
-          tenant_id, organization_id, user_id, granted_role, invited_by
-        )
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (tenant_id, organization_id, user_id)
-        DO UPDATE SET
-          granted_role = excluded.granted_role,
-          invited_by = COALESCE(excluded.invited_by, tenant_organizations.invited_by)
-      `;
-      await this.db
-        .prepare(sql)
-        .run(tenantId, organizationId, userId, role, invitedByUserId ?? null);
-    });
-  }
-
-  /**
-   * Claims organization ownership once. Locking the organization row serializes
-   * competing claims so only one membership can become internal_owner.
-   */
   async claimOwnership(domain: string, tenantId: number, userId: number): Promise<boolean> {
     return this.db.transaction(async (): Promise<boolean> => {
       const organization = await this.db
@@ -473,74 +378,6 @@ export class PostgresOrganizationRepository {
   }
 
   // Invitations
-  async createInvitation(
-    tenantId: number,
-    organizationId: number,
-    email: string,
-    token: string,
-    role: string,
-    invitedByUserId: number,
-    expiresAt: string | null,
-  ): Promise<number | null> {
-    const normalizedEmail = email.trim().toLowerCase();
-    return this.db.transaction(async (): Promise<number | null> => {
-      const lockKey = `${tenantId}:${organizationId}:${normalizedEmail}`;
-      await this.db.prepare("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))").get(lockKey);
-
-      const pending = await this.db
-        .prepare(
-          `SELECT id FROM invitations
-           WHERE tenant_id = $1 AND organization_id = $2
-             AND LOWER(BTRIM(email)) = $3 AND status = 'PENDING'
-           LIMIT 1`,
-        )
-        .get<{ id: number }>(tenantId, organizationId, normalizedEmail);
-      if (pending) return null;
-
-      const sql = `
-      INSERT INTO invitations (
-        tenant_id, organization_id, email, token, role, invited_by, status, expires_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', $7)
-      RETURNING id
-    `;
-      const res = await this.db.prepare(sql).get<{
-        id: number;
-      }>(tenantId, organizationId, normalizedEmail, token, role, invitedByUserId, expiresAt);
-      if (!res) throw new Error("PostgreSQL no devolvió el ID de la invitación");
-      return res.id;
-    });
-  }
-
-  async findInvitationByToken(token: string): Promise<InvitationRow | null> {
-    const sql = `SELECT * FROM invitations WHERE token = $1 LIMIT 1`;
-    const row = await this.db.prepare(sql).get(token);
-    if (!row) return null;
-    return parseInvitationRow(row);
-  }
-
-  async findPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {
-    const sql = `SELECT * FROM invitations WHERE tenant_id = $1 AND organization_id = $2 AND status = 'PENDING'`;
-    const rows = await this.db.prepare(sql).all<InvitationRow>(tenantId, organizationId);
-    return rows;
-  }
-
-  async markInvitationAccepted(invitationId: number, acceptedByUserId: number): Promise<boolean> {
-    const sql = `UPDATE invitations SET status = 'ACCEPTED', accepted = 1, accepted_by = $1 WHERE id = $2 AND status = 'PENDING'`;
-    const res = await this.db.prepare(sql).run(acceptedByUserId, invitationId);
-    return res.changes > 0;
-  }
-
-  async markInvitationRejected(invitationId: number): Promise<boolean> {
-    const sql = `UPDATE invitations SET status = 'REJECTED' WHERE id = $1 AND status = 'PENDING'`;
-    const res = await this.db.prepare(sql).run(invitationId);
-    return res.changes > 0;
-  }
-
-  async revokeInvitation(invitationId: number): Promise<boolean> {
-    const sql = `UPDATE invitations SET status = 'REVOKED' WHERE id = $1 AND status = 'PENDING'`;
-    const res = await this.db.prepare(sql).run(invitationId);
-    return res.changes > 0;
-  }
   async createUnverifiedOrg(domain: string): Promise<number> {
     const insertSql = `
       INSERT INTO organizations (name, root_domain, verified)

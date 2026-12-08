@@ -9,12 +9,6 @@ export type ControllerHandler = (
 ) => Promise<Response> | Response;
 
 export type RouteOptions = {
-  /**
-   * Marks an authenticated route as safe for read-only (guest/demo) sessions.
-   * Routes are denied to read-only sessions unless they opt in, so a new mutating
-   * route can never be reached by a guest by accident.
-   */
-  allowReadOnly?: boolean;
   /** Allows a viewer-only account to attempt the initial organization ownership claim. */
   allowViewer?: boolean;
 };
@@ -23,14 +17,8 @@ type RouteDefinition = {
   handler: ControllerHandler;
   requiresAuth?: boolean;
   requiresPremium?: boolean;
-  allowReadOnly?: boolean;
   allowViewer?: boolean;
 };
-
-const readOnlyDeniedBody = JSON.stringify({
-  error: "READ_ONLY_SESSION",
-  message: "This is a read-only demo session. Create an account to perform this action.",
-});
 
 export class Router {
   constructor(private readonly authorizationCache?: AuthorizationCache) {}
@@ -49,7 +37,6 @@ export class Router {
       handler,
       requiresAuth,
       requiresPremium,
-      allowReadOnly: options.allowReadOnly === true,
       allowViewer: options.allowViewer === true,
     });
   }
@@ -65,7 +52,6 @@ export class Router {
       handler,
       requiresAuth,
       requiresPremium,
-      allowReadOnly: options.allowReadOnly === true,
       allowViewer: options.allowViewer === true,
     });
   }
@@ -125,12 +111,6 @@ export class Router {
             headers,
           });
         }
-        if (auth.context.readOnly && !route.allowReadOnly) {
-          return new Response(readOnlyDeniedBody, {
-            status: 403,
-            headers: { ...headers, "Content-Type": "application/json" },
-          });
-        }
         if (this.authorizationCache) {
           const authorization = await this.authorizationCache.get(
             auth.context.userId,
@@ -160,7 +140,6 @@ export class Router {
           );
 
           if (
-            !auth.context.readOnly &&
             !hasApplicationAccess &&
             !(route.allowViewer && hasViewerMembership)
           ) {
@@ -202,5 +181,3 @@ export class Router {
   }
 }
 
-/** Route option for authenticated routes that only read data and are safe for guest sessions. */
-export const READ_ONLY_SAFE: RouteOptions = Object.freeze({ allowReadOnly: true });

@@ -23,7 +23,7 @@ export interface UserOrganizationDTO {
 }
 
 const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
-const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
+const TENANT_TYPES: readonly TenantType[] = ["company_internal"];
 
 function isTenantType(value: unknown): value is TenantType {
   return typeof value === "string" && (TENANT_TYPES as readonly string[]).includes(value);
@@ -162,7 +162,6 @@ export class PostgresTenantRepository {
   async getUserOrganizations(
     tenantId: number,
     userId: number,
-    tenantType: TenantType,
   ): Promise<UserOrganizationDTO[]> {
     const query = `
       SELECT
@@ -181,15 +180,13 @@ export class PostgresTenantRepository {
       FROM tenant_organizations t_org
       INNER JOIN organizations o ON t_org.organization_id = o.id
       WHERE t_org.user_id = $1
-        AND ($2::boolean OR t_org.tenant_id = $3)
+        AND t_org.tenant_id = $2
       ORDER BY o.name ASC
     `;
 
-    // An auditor belongs to the inviting organizations' tenant_organizations
-    // rows, not to the auditor's own tenant. Its user_id is the stable scope.
     const rows = await this.db
       .prepare(query)
-      .all<UserOrganizationRow>(userId, tenantType === "mssp_auditor", tenantId);
+      .all<UserOrganizationRow>(userId, tenantId);
 
     return rows.map(
       (row): UserOrganizationDTO => ({

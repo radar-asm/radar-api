@@ -44,13 +44,13 @@ test("self-host tenant lookup does not depend on a demo tenant column", async ()
   const queries: string[] = [];
   const database = {
     prepare: (query: string) => ({
-      get: async (): Promise<{ id: number }> => {
+      get: (): Promise<{ id: number }> => {
         queries.push(query);
-        return { id: 7 };
+        return Promise.resolve({ id: 7 });
       },
-      run: async (): Promise<{ changes: number }> => {
+      run: (): Promise<{ changes: number }> => {
         queries.push(query);
-        return { changes: 1 };
+        return Promise.resolve({ changes: 1 });
       },
     }),
   };

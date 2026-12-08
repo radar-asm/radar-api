@@ -54,14 +54,12 @@ describe("UserService self-hosted registration", () => {
       email: "first@example.test",
       password: "password-1",
       companyName: "example.test Workspace",
-      tenantType: "company_internal",
       domainRoot: "example.test",
     });
     const second = await service.registerUser({
       email: "second@another.test",
       password: "password-2",
       companyName: "another.test Workspace",
-      tenantType: "mssp_auditor",
       domainRoot: "another.test",
     });
 

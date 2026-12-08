@@ -1,9 +1,6 @@
 # `mssp_auditor` tenant type: removal inventory
 
-This PR establishes the pre-migration HTTP contract.
-It does not remove `mssp_auditor` or change runtime behavior.
-Migration is blocked until CI passes and findings are reviewed.
-Requests verify access only; no scan is launched.
+This PR establishes the pre-migration HTTP contract. It does not remove `mssp_auditor` or change runtime behavior. Migration is blocked until CI passes and findings are reviewed. Requests verify access only; no scan is launched.
 
 ## Domain inventory
 
@@ -26,9 +23,7 @@ Requests verify access only; no scan is launched.
 
 ## HTTP endpoint scope
 
-All endpoints below run for each fixture with its own JWT.
-Requests use seeded organization membership for the tested role.
-The scan POST uses invalid input and asserts no scan row is created.
+All endpoints below run for each fixture with its own JWT. Requests use seeded organization membership for the tested role. The scan POST uses invalid input and asserts no scan row is created.
 
 ### Tenant-type gated routes
 
@@ -72,61 +67,42 @@ The scan POST uses invalid input and asserts no scan row is created.
 
 ## Test matrix
 
-Eight isolated users cover both tenant types and all four roles:
-`internal_owner`, `external_auditor`, `viewer`, and `banned`.
-Every endpoint is requested separately for each fixture.
-Assertions cover exact status, response contract and state changes.
-Banned users must not receive application access.
+Eight isolated users cover both tenant types and all four roles: `internal_owner`, `external_auditor`, `viewer`, and `banned`. Every endpoint is requested separately for each fixture. Assertions cover exact status, response contract and state changes. Banned users must not receive application access.
 
 ## Empirical HTTP baseline (CI)
 
-CI run 541 passed at commit `bb605130fc040feb45d669b292e297da81a6403f`.
-The run executed 227 tests across 47 files: 227 passed, 0 failed.
-ESLint and Prettier checks passed.
+CI run 541 passed at commit `bb605130fc040feb45d669b292e297da81a6403f`. The run executed 227 tests across 47 files: 227 passed, 0 failed. ESLint and Prettier checks passed.
 
-All status results below were asserted by the eight-fixture matrix.
-Unless noted, the same result applied to both tenant types.
+All status results below were asserted by the eight-fixture matrix. Unless noted, the same result applied to both tenant types.
 
 ### Tenant-type routes
 
-- `GET /api/org/token`: active MSSP roles 401; active company roles 200;
-  banned users 401. This is the observed inverted-gate defect.
-- `POST /api/org/validation`: active MSSP roles 403; active company roles 400;
-  banned users 401. The company response is invalid-input validation.
+- `GET /api/org/token`: active MSSP roles 401; active company roles 200; banned users 401. This is the observed inverted-gate defect.
+- `POST /api/org/validation`: active MSSP roles 403; active company roles 400; banned users 401. The company response is invalid-input validation.
 
 ### Shared organization routes
 
 - `POST /api/org` with empty body: active roles 404; banned users 401.
-- `GET /api/org/members`: owner 200; external auditor/viewer 403;
-  banned users 401.
-- `POST /api/org/member/add` with valid orgId and otherwise invalid body:
-  owner 400; external auditor/viewer 403; banned 401.
-- `POST /api/org/member/update` with valid orgId and otherwise invalid body:
-  owner 400; external auditor/viewer 403; banned 401.
-- `GET /api/org/cve-inventory` with invalid pagination: owner, external
-  auditor and viewer 400; banned users 401.
+- `GET /api/org/members`: owner 200; external auditor/viewer 403; banned users 401.
+- `POST /api/org/member/add` with valid orgId and otherwise invalid body: owner 400; external auditor/viewer 403; banned 401.
+- `POST /api/org/member/update` with valid orgId and otherwise invalid body: owner 400; external auditor/viewer 403; banned 401.
+- `GET /api/org/cve-inventory` with invalid pagination: owner, external auditor and viewer 400; banned users 401.
 
 ### Shared user, scan-data and delta routes
 
-- `GET /api/user`, `/api/my-organizations`, `/api/events`,
-  `/api/scan/current-active`, `/api/scan/last`, and
-  `/api/scans/my-organizations`: active roles 200; banned 401.
+- `GET /api/user`, `/api/my-organizations`, `/api/events`, `/api/scan/current-active`, `/api/scan/last`, and `/api/scans/my-organizations`: active roles 200; banned 401.
 - `POST /api/scan` with invalid body: active roles 400; banned 401.
-- `/api/scan/host`, `/api/scan/ips`, `/api/scan/ip/hosts`, and
-  `/api/scan/report` with required inputs omitted: active roles 400;
-  banned users 401.
+- `/api/scan/host`, `/api/scan/ips`, `/api/scan/ip/hosts`, and `/api/scan/report` with required inputs omitted: active roles 400; banned users 401.
 - `GET /api/scan?scanId=2147483000`: active roles 404; banned 401.
-- `GET /api/delta/historic` without domain and `POST /api/delta` with
-  invalid body: active roles 400; banned users 401.
+- `GET /api/delta/historic` without domain and `POST /api/delta` with invalid body: active roles 400; banned users 401.
 
 ### Response and state observations
 
 - `/api/scan/current-active` returns `{ success: true, data: null }`.
 - `/api/scan/last` returns JSON `null` when no scan exists.
 - The invalid `POST /api/scan` inserted zero scan rows for every fixture.
-- Requests were given fixture-specific `X-Forwarded-For` values to avoid
-  shared-IP rate-limit interference in this authorization matrix.
-- The endpoint tests cancel the SSE body after the access response.
+- Fixture-specific `X-Forwarded-For` values avoid shared-IP rate-limit interference.
+- SSE response bodies are cancelled after access is verified.
 - The suite does not start a scan or generate a PDF.
 
 ### Authorization defect — migration blocked
@@ -136,8 +112,7 @@ Unless noted, the same result applied to both tenant types.
 - Active company-internal users pass the gate and receive 200.
 - This is a legitimate-user authorization defect, not a test-fixture issue.
 - Runtime correction was intentionally excluded from this baseline PR.
-- Do not migrate or delete `mssp_auditor` until this is corrected and
-  the endpoint is re-tested against both tenant types.
+- Do not migrate or delete `mssp_auditor` until this is corrected and the endpoint is re-tested against both tenant types.
 
 ## CI evidence ledger
 
@@ -147,7 +122,6 @@ Unless noted, the same result applied to both tenant types.
 - HTTP matrix: all endpoint status assertions passed.
 - State delta: invalid scan request created no scan rows.
 - Migration decision: blocked by the tenant-gate authorization defect.
-
 
 ## Required migration sequence
 

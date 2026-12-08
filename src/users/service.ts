@@ -107,7 +107,8 @@ export class UserService {
       tenantId: user.tenant_id,
       email: user.email,
       role: user.role,
-      planTier: tenant?.plan_tier,
+      tenant_type: tenant.tenant_type,
+      planTier: tenant.plan_tier,
       userStatus: user.status,
       purpose: "session",
     })

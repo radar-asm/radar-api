@@ -3,7 +3,7 @@ import { UserService } from "../../src/users/service";
 import type { GrantedRole } from "../../src/types";
 
 describe("UserService self-hosted registration", () => {
-  test("registers every new user in the same tenant as a viewer", async () => {
+  test("promotes the first registered user to internal owner and keeps later users as viewers", async () => {
     const memberships: Array<{
       tenantId: number;
       organizationId: number;
@@ -32,6 +32,7 @@ describe("UserService self-hosted registration", () => {
     };
     const userRepo = {
       findUserByEmail: () => Promise.resolve(undefined),
+      countUsersByTenant: () => Promise.resolve(nextUserId - 1),
       createNewUser: () => Promise.resolve(nextUserId++),
     };
     const organizationRepo = {
@@ -69,7 +70,7 @@ describe("UserService self-hosted registration", () => {
     expect(second.tenantId).toBe(41);
     expect(memberships).toHaveLength(2);
     expect(memberships.map((membership) => membership.tenantId)).toEqual([41, 41]);
-    expect(memberships.map((membership) => membership.role)).toEqual(["viewer", "viewer"]);
+    expect(memberships.map((membership) => membership.role)).toEqual(["internal_owner", "viewer"]);
     expect(memberships.map((membership) => membership.organizationId)).toEqual([99, 99]);
     expect(organizationCreationCount).toBe(1);
   });

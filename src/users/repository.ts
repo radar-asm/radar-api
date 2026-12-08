@@ -129,6 +129,13 @@ function parseUserSessionPayload(row: QueryRow): UserSessionPayload {
 export class PostgresUserRepository {
   constructor(private db: PostgresDatabase) {}
 
+  async countUsersByTenant(tenantId: number): Promise<number> {
+    const result = await this.db
+      .prepare("SELECT COUNT(*)::int AS count FROM users WHERE tenant_id = $1")
+      .get<{ count: number }>(tenantId);
+    return result?.count ?? 0;
+  }
+
   private normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
   }

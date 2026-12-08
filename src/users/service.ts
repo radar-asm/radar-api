@@ -39,6 +39,7 @@ export class UserService {
 
     return this.db.transaction(async (): Promise<{ tenantId: number; orgId: number | null }> => {
       const tenantId = await this.tenantRepo.getOrCreateSelfHostedTenant(companyName);
+      const existingUserCount = await this.userRepo.countUsersByTenant(tenantId);
       const userId = Number(
         await this.userRepo.createNewUser({
           tenant_id: tenantId,
@@ -49,7 +50,12 @@ export class UserService {
 
       const existingOrganizationId = await this.orgRepo.findOrganizationForTenant(tenantId);
       const orgId = existingOrganizationId ?? (await this.orgRepo.findOrCreate(domainRoot));
-      await this.tenantRepo.linkOrganization(tenantId, orgId, userId, "viewer");
+      await this.tenantRepo.linkOrganization(
+        tenantId,
+        orgId,
+        userId,
+        existingUserCount === 0 ? "internal_owner" : "viewer",
+      );
 
       return { tenantId, orgId };
     });

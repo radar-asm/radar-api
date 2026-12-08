@@ -26,7 +26,7 @@ La migración cambia únicamente `tenants.tenant_type`. Conserva los IDs de tena
 
 ### Acceso HTTP
 
-- `GET /api/org/token` deja de estar registrado en el router. Toda solicitud devuelve 404 y no llega al controller.
+- `GET /api/org/token` permanece declarado en el router como ruta deshabilitada: devuelve 404 incluso sin autenticación y no invoca el controller.
 - Se conserva el código legacy del controller y del service que consulta y genera tokens. No queda expuesto por una ruta HTTP.
 - `organizations.verification_token` permanece en PostgreSQL y en los tipos/repositorios.
 - La ruta de validación ya no tiene un gate por tipo de tenant.
@@ -44,7 +44,7 @@ La generación de tokens, los métodos legacy y la columna quedan aislados para 
 
 Los tests usan ocho fixtures: cuatro tenants legacy `mssp_auditor` y cuatro `company_internal`, cada grupo con `internal_owner`, `external_auditor`, `viewer` y `banned`. Los fixtures legacy se insertan antes de volver a ejecutar el migrador.
 
-- `GET /api/org/token`: 404 para todos los fixtures porque la ruta ya no está registrada.
+- `GET /api/org/token`: 404 para todos los fixtures; además, una petición sin JWT devuelve 404. La ruta está declarada pero deshabilitada.
 - `POST /api/org/validation` con dominio inválido: 400 para los usuarios activos con acceso a la aplicación; 401 para `banned`.
 - Un test HTTP exitoso valida el reclamo inicial desde una membresía `viewer`: devuelve 200, marca la organización como verificada, promueve la membresía a `internal_owner` y confirma que `verification_token` permanece en `NULL`.
 - La matriz conserva las verificaciones de roles para members, CVE inventory, user, scans y delta.
@@ -65,4 +65,4 @@ No se ejecutan escaneos ni se generan PDFs.
 
 ## Evidencia CI
 
-GitHub Actions run 587: **success**. PostgreSQL inicializó correctamente; 230 tests pasaron, 0 fallaron, en 47 archivos. ESLint y Prettier pasaron. No se ejecutaron escaneos ni se generaron PDFs.
+Última verificación completa antes de esta actualización de ruta: GitHub Actions run 589, **success** (230 tests en 47 archivos; ESLint y Prettier pasaron). La nueva aserción de ruta deshabilitada queda pendiente de CI en el siguiente commit. No se ejecutan escaneos ni se generan PDFs.

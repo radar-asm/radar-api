@@ -132,14 +132,9 @@ export function createOrganizationRouter(): Router {
   // Invitar auditor externo (Solo el owner de la Org puede disparar la invitación)
 
 
-
-  // revoco la invitacion enviada
-
-
   // TAREA 1: Solo un MSSP_AUDITOR puede aceptar la invitación de acceso externo
 
   // rechaza invitacion
-
 
   router.get(
     "/api/org/cve-inventory",

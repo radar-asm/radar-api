@@ -34,7 +34,7 @@ jobs:
 
       - name: Temporary Prettier diagnostic
         run: |
-          bunx prettier --write middlewares/permision.ts
+          bunx eslint middlewares/permision.ts --fix
           git diff -- middlewares/permision.ts
 
       - name: Run ESLint

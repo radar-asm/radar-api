@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { jwtVerify } from "jose";
+import { JWT_SECRET } from "../../src/auth";
 import { UserService } from "../../src/users/service";
 import type { GrantedRole } from "../../src/types";
 
@@ -70,5 +72,43 @@ describe("UserService self-hosted registration", () => {
     expect(memberships.map((membership) => membership.role)).toEqual(["viewer", "viewer"]);
     expect(memberships.map((membership) => membership.organizationId)).toEqual([99, 99]);
     expect(organizationCreationCount).toBe(1);
+  });
+
+  test("includes the tenant type in signed session claims for the frontend contract", async () => {
+    const password = "password-123";
+    const passwordHash = await Bun.password.hash(password, {
+      algorithm: "bcrypt",
+      cost: 10,
+    });
+    const user = {
+      id: 7,
+      tenant_id: 41,
+      email: "owner@example.test",
+      password_hash: passwordHash,
+      role: "user" as const,
+      status: "active" as const,
+      tenant_type: "company_internal" as const,
+    };
+    const tenant = {
+      id: 41,
+      name: "example.test Workspace",
+      plan_tier: "premium" as const,
+      stripe_customer_id: null,
+      tenant_type: "company_internal" as const,
+      created_at: new Date(),
+    };
+    const service = new UserService(
+      {} as never,
+      { getTenantById: () => Promise.resolve(tenant) } as never,
+      { findUserByEmail: () => Promise.resolve(user) } as never,
+      {} as never,
+    );
+
+    const result = await service.login(user.email, password);
+    const { payload } = await jwtVerify(result.jwt, JWT_SECRET);
+
+    expect(payload.tenant_type).toBe("company_internal");
+    expect(payload.purpose).toBe("session");
+    expect(payload.tenantId).toBe(tenant.id);
   });
 });

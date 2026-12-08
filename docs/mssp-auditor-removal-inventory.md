@@ -10,7 +10,7 @@ Esta etapa elimina el comportamiento MSSP del runtime y normaliza los tenants ex
 - `src/users/repository.ts` y `src/tenants/repository.ts`: los parsers solo aceptan `company_internal`.
 - `infra/migration.ts`: cada inicialización ejecuta una conversión idempotente de los registros `mssp_auditor` existentes a `company_internal`.
 - `infra/schema.ts`: se conserva el CHECK que acepta ambos valores legacy. No se elimina ni se modifica la columna `tenants.tenant_type`.
-- `middlewares/permision.ts`: el contexto de autorización deja de depender del claim `tenant_type`. Los JWT antiguos que todavía lo contengan siguen siendo verificables porque ese claim se ignora; los nuevos JWT ya no lo emiten.
+- `middlewares/permision.ts`: el contexto de autorización deja de depender del claim `tenant_type` y lo ignora al resolver permisos. `UserService.login` conserva el claim `tenant_type` en el JWT firmado para mantener compatibilidad con `SessionClaimsSchema` del frontend; su valor procede del tenant persistido y en este runtime es `company_internal`.
 - `src/seed.ts`: deja de crear tenants MSSP y sus memberships cross-tenant.
 
 La migración cambia únicamente `tenants.tenant_type`. Conserva los IDs de tenant, usuarios, organizaciones, memberships, scans y sus relaciones. El test de integración crea filas legacy y verifica que el usuario y el rol de membresía permanezcan asociados después de ejecutar el migrador.
@@ -65,4 +65,4 @@ No se ejecutan escaneos ni se generan PDFs.
 
 ## Evidencia CI
 
-GitHub Actions run 601: **success**. PostgreSQL inicializó correctamente; 231 tests pasaron, 0 fallaron, en 47 archivos. ESLint y Prettier pasaron. No se ejecutaron escaneos ni se generaron PDFs.
+GitHub Actions run 610: **success**. PostgreSQL inicializó correctamente; 232 tests pasaron, 0 fallaron, en 47 archivos. ESLint y Prettier pasaron. El JWT conserva `tenant_type` para el contrato de sesión frontend. No se ejecutaron escaneos ni se generaron PDFs.

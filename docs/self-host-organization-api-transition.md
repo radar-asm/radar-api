@@ -58,5 +58,6 @@ Do not remove the latter as a duplicate without checking its caller and intended
 ## Scope boundary
 
 This change removes invitation endpoints and their directly associated controller, service, repository,
-and test behavior. It does not remove workspace membership management, organization ownership,
-tenant-scoped scan access, or the organization role model.
+test behavior, and invitation persistence table. The migration drops the legacy `invitations` table.
+It does not remove workspace membership management, organization ownership, tenant-scoped scan access,
+or the organization role model.

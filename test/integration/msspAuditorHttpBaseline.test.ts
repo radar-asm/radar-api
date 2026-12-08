@@ -31,7 +31,10 @@ function statusForOwner(role: GrantedRole, ownerStatus: number, otherStatus: num
 
 const router = orchestratorRouter();
 
-async function createFixture(sourceTenantType: SourceTenantType, role: GrantedRole): Promise<Fixture> {
+async function createFixture(
+  sourceTenantType: SourceTenantType,
+  role: GrantedRole,
+): Promise<Fixture> {
   const tenant = await db
     .prepare(
       "INSERT INTO tenants (name, tenant_type, plan_tier) VALUES ($1, $2, 'premium') RETURNING id",
@@ -72,7 +75,14 @@ async function createFixture(sourceTenantType: SourceTenantType, role: GrantedRo
     .setExpirationTime("5m")
     .sign(JWT_SECRET);
 
-  const fixture = { tenantId: tenant.id, userId: user.id, organizationId, sourceTenantType, role, token };
+  const fixture = {
+    tenantId: tenant.id,
+    userId: user.id,
+    organizationId,
+    sourceTenantType,
+    role,
+    token,
+  };
   fixtures.push(fixture);
   return fixture;
 }
@@ -325,7 +335,9 @@ test("legacy MSSP tenant rows migrate without losing users or memberships", asyn
     expect(user?.tenant_id).toBe(fixture.tenantId);
 
     const membership = await db
-      .prepare("SELECT granted_role FROM tenant_organizations WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3")
+      .prepare(
+        "SELECT granted_role FROM tenant_organizations WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3",
+      )
       .get<{ granted_role: string }>(fixture.tenantId, fixture.organizationId, fixture.userId);
     expect(membership?.granted_role).toBe(fixture.role);
   }

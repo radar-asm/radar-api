@@ -16,7 +16,7 @@ export function createOrganizationRouter(): Router {
 
   router.get(
     "/api/org/token",
-    async (): Promise<Response> => new Response("Not Found", { status: 404 }),
+    (): Response => new Response("Not Found", { status: 404 }),
   );
 
   router.post(

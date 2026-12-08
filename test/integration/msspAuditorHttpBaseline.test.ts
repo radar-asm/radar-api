@@ -39,19 +39,32 @@ const router = orchestratorRouter();
 
 async function createFixture(tenantType: TenantType, role: GrantedRole): Promise<Fixture> {
   const tenant = await db
-    .prepare("INSERT INTO tenants (name, tenant_type, plan_tier) VALUES ($1, $2, 'premium') RETURNING id")
-    .get<{ id: number }>(`baseline-${tenantType}-${role}`, tenantType);
+    .prepare(
+      "INSERT INTO tenants (name, tenant_type, plan_tier) VALUES ($1, $2, 'premium') RETURNING id",
+    )
+    .get<{
+      id: number;
+    }>(`baseline-${tenantType}-${role}`, tenantType);
   if (!tenant) throw new Error("Fixture tenant insert returned no row");
 
   const user = await db
-    .prepare("INSERT INTO users (tenant_id, email, password_hash, role, status) VALUES ($1, $2, 'baseline-hash', 'user', 'active') RETURNING id")
-    .get<{ id: number }>(tenant.id, `baseline-${tenantType}-${role}-${crypto.randomUUID()}@example.invalid`);
+    .prepare(
+      "INSERT INTO users (tenant_id, email, password_hash, role, status) VALUES ($1, $2, 'baseline-hash', 'user', 'active') RETURNING id",
+    )
+    .get<{
+      id: number;
+    }>(
+      tenant.id,
+      `baseline-${tenantType}-${role}-${crypto.randomUUID()}@example.invalid`,
+    );
   if (!user) throw new Error("Fixture user insert returned no row");
 
   const domain = `baseline-${tenantType}-${role}.example.invalid`;
   const organizationId = await orgRepository.create(domain, domain, `baseline-token-${tenant.id}`);
   await db
-    .prepare("INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) VALUES ($1, $2, $3, $4)")
+    .prepare(
+      "INSERT INTO tenant_organizations (tenant_id, organization_id, user_id, granted_role) VALUES ($1, $2, $3, $4)",
+    )
     .run(tenant.id, organizationId, user.id, role);
 
   authorizationCache.invalidateUser(user.id, tenant.id);
@@ -109,7 +122,9 @@ afterAll(async (): Promise<void> => {
   }
 });
 
-const endpointRequests = (fixture: Fixture): Array<{
+const endpointRequests = (
+  fixture: Fixture,
+): Array<{
   label: string;
   method: string;
   path: string;
@@ -120,8 +135,12 @@ const endpointRequests = (fixture: Fixture): Array<{
   const inventoryRole = owner || fixture.role === "external_auditor" || fixture.role === "viewer";
   const org = fixture.organizationId;
   return [
-    { label: "GET /api/org/token", method: "GET", path: `/api/org/token?domain=baseline-${fixture.tenantType}-${fixture.role}.example.invalid`,
-      expected: (tenant, role) => statusForTenant(role, tenant, 401, 200) },
+    {
+      label: "GET /api/org/token",
+      method: "GET",
+      path: `/api/org/token?domain=baseline-${fixture.tenantType}-${fixture.role}.example.invalid`,
+      expected: (tenant, role) => statusForTenant(role, tenant, 401, 200),
+    },
     {
       label: "POST /api/org/validation invalid-domain",
       method: "POST",

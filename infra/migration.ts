@@ -70,9 +70,9 @@ export class DatabaseMigrator {
           ON webhook_event_receipts (scan_id, queue_order)
           WHERE status IN ('pending', 'processing');
 
-        -- Tenant público de demo (sesiones de invitado de solo lectura). Como máximo uno.
-        ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_single_demo ON tenants (is_demo) WHERE is_demo;
+        -- Remove the legacy public demo tenant marker from existing self-hosted databases.
+        DROP INDEX IF EXISTS idx_tenants_single_demo;
+        ALTER TABLE tenants DROP COLUMN IF EXISTS is_demo;
 
         -- Permitir nulos en los headers de seguridad si ya existían con default 0
         ALTER TABLE targets ALTER COLUMN hsts DROP DEFAULT;

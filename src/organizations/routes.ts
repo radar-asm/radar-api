@@ -25,7 +25,7 @@ export function createOrganizationRouter(): Router {
     true,
   );
 
-  //  Solo company_internal puede dar de alta / validar una Org
+  // The first organization member may claim ownership; subsequent claims must match the existing owner.
   router.post(
     "/api/org/validation",
     async (req: Request, context): Promise<Response> => {

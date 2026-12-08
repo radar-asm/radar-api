@@ -148,7 +148,7 @@ describe("scan access and auditor organization history", (): void => {
       scan: {
         id: 81,
         targetRoot: "example.com",
-        tenantType: "mssp_auditor",
+        tenantType: "company_internal",
         internalOwnerAccess: 0,
       },
     } as never;
@@ -172,8 +172,8 @@ describe("scan access and auditor organization history", (): void => {
       {} as never,
     );
 
-    const creatorResult = await service.generateScanReport(81, 7, 42, "mssp_auditor");
-    const unrelatedResult = await service.generateScanReport(81, 7, 99, "mssp_auditor");
+    const creatorResult = await service.generateScanReport(81, 7, 42);
+    const unrelatedResult = await service.generateScanReport(81, 7, 99);
 
     expect(creatorResult.kind).toBe("ok");
     expect(unrelatedResult.kind).toBe("forbidden");
@@ -208,19 +208,19 @@ describe("scan access and auditor organization history", (): void => {
       {} as never,
     );
 
-    const result = await service.generateScanReport(82, 7, 42, "company_internal");
+    const result = await service.generateScanReport(82, 7, 42);
 
     expect(result.kind).toBe("ok");
   });
 
-  test("allows an internal owner to export an auditor scan in their organization", async (): Promise<void> => {
+  test("allows an internal owner to export a scan in their organization", async (): Promise<void> => {
     let reportTenantId: number | undefined;
     let actorTenantId: number | undefined;
     const report = {
       scan: {
         id: 81,
         targetRoot: "example.com",
-        tenantType: "mssp_auditor",
+        tenantType: "company_internal",
         internalOwnerAccess: 1,
       },
     } as never;
@@ -249,7 +249,7 @@ describe("scan access and auditor organization history", (): void => {
       {} as never,
     );
 
-    const result = await service.generateScanReport(81, 2, 5, "company_internal");
+    const result = await service.generateScanReport(81, 2, 5);
 
     expect(result.kind).toBe("ok");
     expect(reportTenantId).toBe(7);

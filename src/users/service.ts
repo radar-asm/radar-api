@@ -4,7 +4,7 @@ import type { PostgresDatabase } from "../../infra/postgres";
 import { JWT_SECRET, JWT_SESSION_EXPIRATION_SECONDS } from "../auth";
 import { type PostgresOrganizationRepository } from "../organizations/repository";
 import { type PostgresTenantRepository } from "../tenants/repository";
-import type { GrantedRole, TenantRow, TenantType, UserRow, UserSessionPayload } from "../types";
+import type { GrantedRole, TenantRow, UserRow, UserSessionPayload } from "../types";
 import { type PostgresUserRepository } from "./repository";
 
 export class UserService {
@@ -19,13 +19,11 @@ export class UserService {
     email,
     password,
     companyName,
-    tenantType: _tenantType,
     domainRoot,
   }: {
     email: string;
     password: string;
     companyName: string;
-    tenantType: TenantType;
     domainRoot: string;
   }): Promise<{ tenantId: number; orgId: number | null }> {
     const userExists = await this.findUserByEmail(email);
@@ -71,7 +69,6 @@ export class UserService {
   async getTenantOrganizations(
     tenantId: number,
     userId: number,
-    tenantType: TenantType,
   ): Promise<
     Array<{
       organization_id: number;
@@ -82,7 +79,7 @@ export class UserService {
       last_scan_id: number | null;
     }>
   > {
-    return await this.tenantRepo.getUserOrganizations(tenantId, userId, tenantType);
+    return await this.tenantRepo.getUserOrganizations(tenantId, userId);
   }
   async login(
     email: string,
@@ -110,8 +107,8 @@ export class UserService {
       tenantId: user.tenant_id,
       email: user.email,
       role: user.role,
-      tenant_type: tenant?.tenant_type,
-      planTier: tenant?.plan_tier,
+      tenant_type: tenant.tenant_type,
+      planTier: tenant.plan_tier,
       userStatus: user.status,
       purpose: "session",
     })

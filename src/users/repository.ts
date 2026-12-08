@@ -11,7 +11,7 @@ import type {
 
 const USER_ROLES: readonly UserRole[] = ["user", "platform_admin", "support"];
 const USER_STATUSES: readonly UserStatus[] = ["active", "unverified", "suspended"];
-const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
+const TENANT_TYPES: readonly TenantType[] = ["company_internal"];
 const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
 
 function isUserRole(value: unknown): value is UserRole {
@@ -222,7 +222,7 @@ export class PostgresUserRepository {
                   FROM tenant_organizations to_rel
                   JOIN organizations o ON to_rel.organization_id = o.id
                   WHERE to_rel.user_id = u.id
-                    AND (t.tenant_type = 'mssp_auditor' OR to_rel.tenant_id = u.tenant_id)
+                    AND to_rel.tenant_id = u.tenant_id
               ),
               '[]'
           ) AS "associatedDomains"

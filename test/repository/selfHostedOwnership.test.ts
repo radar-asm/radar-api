@@ -43,6 +43,20 @@ describe("self-hosted tenant and organization ownership", () => {
     expect(tenant?.tenant_type).toBe("company_internal");
   });
 
+  test("new organization creation does not generate a verification token", async () => {
+    const domain = `tokenless-${crypto.randomUUID()}.example`;
+    try {
+      const organizationId = await organizationRepo.findOrCreate(domain);
+      const organization = await organizationRepo.findByDomain(domain);
+
+      expect(organization?.id).toBe(organizationId);
+      expect(organization?.verified).toBe(0);
+      expect(organization?.verification_token).toBeNull();
+    } finally {
+      await db.prepare("DELETE FROM organizations WHERE root_domain = $1").run(domain);
+    }
+  });
+
   test("concurrent organization claims grant exactly one internal_owner", async () => {
     const tenant = await db
       .prepare(

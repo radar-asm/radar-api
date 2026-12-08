@@ -1,5 +1,5 @@
 import z from "zod";
-import type { AuthContext, GrantedRole, RequireOrgRoleResult, TenantType } from "../src/types";
+import type { AuthContext, GrantedRole, RequireOrgRoleResult } from "../src/types";
 
 const BodySchema = z.object({
   orgId: z.union([z.string(), z.number()]).optional(),
@@ -12,37 +12,6 @@ type OrgRepository = {
     tenantId: number,
   ): Promise<{ grantedRole: GrantedRole; orgDomain: string; organizationId: number } | null>;
 };
-
-export function requireTenantType(
-  allowedTypes: TenantType[],
-): (
-  req: Request,
-  context: AuthContext | undefined,
-) => { errorResponse?: Response; newContext?: AuthContext } {
-  return (req: Request, context: AuthContext | undefined) => {
-    if (!context || !context.userId) {
-      return {
-        errorResponse: Response.json(
-          { error: "No autenticado", message: "Contexto de usuario inexistente" },
-          { status: 401 },
-        ),
-      };
-    }
-
-    if (!allowedTypes.includes(context.tenant_type)) {
-      return {
-        errorResponse: Response.json(
-          { error: "No tenés permisos globales para realizar esta acción." },
-          { status: 403 },
-        ),
-      };
-    }
-
-    return { newContext: context };
-  };
-}
-
-export const requireCompanyInternal = requireTenantType(["company_internal"]);
 
 /**
  * Construye una política de autorización para una organización concreta.

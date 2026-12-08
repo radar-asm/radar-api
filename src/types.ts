@@ -208,7 +208,7 @@ export interface RadarWebhookRequest {
 // 5. DOMINIO DE TENANTS, USUARIOS Y AUTH
 // ==========================================
 
-export type TenantType = "company_internal" | "mssp_auditor";
+export type TenantType = "company_internal";
 export type GrantedRole = "internal_owner" | "external_auditor" | "viewer" | "banned";
 export type PlanTier = "free" | "premium";
 export type UserStatus = "active" | "unverified" | "suspended";
@@ -263,22 +263,6 @@ export interface OrganizationMemberRole {
   orgDomain: string;
   organizationId: number;
 }
-export type InvitationRole = "viewer" | "internal_owner" | "external_auditor";
-export type InvitationStatus = "PENDING" | "ACCEPTED" | "EXPIRED";
-export interface InvitationRow {
-  id: number;
-  tenant_id: number;
-  organization_id: number;
-  email: string;
-  token: string;
-  role: InvitationRole;
-  invited_by: number | null;
-  status: InvitationStatus;
-  accepted: number;
-  accepted_by: number | null;
-  expires_at: string | null;
-  created_at: string;
-}
 export interface UserOrganizationMembership {
   organization_id: number;
   root_domain: string;
@@ -292,9 +276,6 @@ export type AuthContext = {
   role: UserRole;
   planTier: PlanTier;
   userStatus: UserStatus;
-  tenant_type: TenantType;
-  /** True for public guest (demo) sessions. The router rejects every route not marked read-only safe. */
-  readOnly?: boolean;
 };
 
 export type OrgAuthContext = AuthContext & {
@@ -355,7 +336,6 @@ export interface ValidateOwnershipParams {
   tenantId: number;
   userId: number;
   method: "dns" | "http";
-  demoBypass?: boolean;
 }
 
 interface DnsAnswer {

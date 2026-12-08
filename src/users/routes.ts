@@ -1,5 +1,5 @@
 import { userController } from "../composition/container";
-import { READ_ONLY_SAFE, Router } from "../composition/router";
+import { Router } from "../composition/router";
 
 export function createUserRouter(): Router {
   const router = new Router();
@@ -24,7 +24,6 @@ export function createUserRouter(): Router {
     },
     true,
     false,
-    READ_ONLY_SAFE,
   );
 
   // ==========================================

@@ -7,6 +7,10 @@ export class DatabaseMigrator {
     console.log("[DB] Aplicando esquema PostgreSQL...");
     await this.db.transaction(async (): Promise<void> => {
       await this.db.exec(closedSchemaTables);
+      await this.db.exec(`DROP TABLE IF EXISTS invitations;`);
+      await this.db.exec(`
+        UPDATE tenants SET tenant_type = 'company_internal' WHERE tenant_type = 'mssp_auditor';
+      `);
       await this.db.exec(`
         ALTER TABLE scans ADD COLUMN IF NOT EXISTS user_id INTEGER;
         ALTER TABLE scans ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
@@ -70,9 +74,9 @@ export class DatabaseMigrator {
           ON webhook_event_receipts (scan_id, queue_order)
           WHERE status IN ('pending', 'processing');
 
-        -- Tenant público de demo (sesiones de invitado de solo lectura). Como máximo uno.
-        ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_single_demo ON tenants (is_demo) WHERE is_demo;
+        -- Remove the legacy public demo tenant marker from existing self-hosted databases.
+        DROP INDEX IF EXISTS idx_tenants_single_demo;
+        ALTER TABLE tenants DROP COLUMN IF EXISTS is_demo;
 
         -- Permitir nulos en los headers de seguridad si ya existían con default 0
         ALTER TABLE targets ALTER COLUMN hsts DROP DEFAULT;

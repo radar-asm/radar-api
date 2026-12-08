@@ -428,7 +428,6 @@ export class ScanController {
         scanId,
         context.tenantId,
         context.userId,
-        context.tenant_type,
       );
       if (result.kind === "not_found") {
         return createErrorResponse(ERROR.NOT_FOUND, "Scan not found", 404);

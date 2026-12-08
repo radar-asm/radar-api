@@ -1,6 +1,5 @@
-import type { GrantedRole, InvitationRow, MemberDTO, OrganizationRow } from "../types";
+import type { GrantedRole, MemberDTO, OrganizationRow } from "../types";
 import { type PostgresOrganizationRepository } from "./repository";
-import { ForbiddenError, InvalidStateError, NotFoundError } from "../errors";
 import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
 import type { CveInventoryQuery, CveInventoryResponse } from "./cveInventory.types";
@@ -142,108 +141,6 @@ export class OrganizationService {
    * - CÓMO: Genera un token con vencimiento, persiste su rol y origen y devuelve el token para compartirlo manualmente.
    * - PARA QUÉ: Permite incorporar usuarios externos sin exigir que pertenezcan previamente al tenant.
    */
-  async createInvitation(
-    tenantId: number,
-    organizationId: number,
-    email: string,
-    role: GrantedRole,
-    invitedByUserId: number,
-  ): Promise<{ id: number; token: string } | null> {
-    const token = `invite-${crypto.randomUUID()}`;
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
-    const normalizedEmail = email.trim().toLowerCase();
-    const id = await this.repo.createInvitation(
-      tenantId,
-      organizationId,
-      normalizedEmail,
-      token,
-      role,
-      invitedByUserId,
-      expiresAt,
-    );
-    if (id === null) {
-      throw Errors.BadRequest(
-        "There is already a pending invitation for this email in this organization.",
-      );
-    }
-
-    const numericId = Number(id);
-    return { id: numericId, token };
-  }
-
-  async listPendingInvitations(tenantId: number, organizationId: number): Promise<InvitationRow[]> {
-    const rows = await this.repo.findPendingInvitations(tenantId, organizationId);
-    return rows;
-  }
-
-  async revokeInvitationByToken(
-    token: string,
-    tenantId: number,
-    organizationId: number,
-  ): Promise<boolean> {
-    const invite = await this.repo.findInvitationByToken(token);
-    if (!invite) throw new NotFoundError("Invitación no encontrada");
-    if (invite.tenant_id !== tenantId || invite.organization_id !== organizationId)
-      throw new ForbiddenError("No puede revocar invitaciones de otra organización");
-    if (invite.status !== "PENDING")
-      throw new InvalidStateError("Solo las invitaciones PENDING pueden revocarse");
-    const revoked = await this.repo.revokeInvitation(invite.id);
-    return revoked;
-  }
-
-  async rejectInvitation(token: string, rejectingUserEmail: string): Promise<boolean> {
-    const invite = await this.repo.findInvitationByToken(token);
-    if (!invite) throw new NotFoundError("Invitación no encontrada");
-    if (invite.email.trim().toLowerCase() !== rejectingUserEmail.trim().toLowerCase())
-      throw new ForbiddenError("Solo el destinatario puede rechazar su invitación");
-    if (invite.status !== "PENDING")
-      throw new InvalidStateError("Solo las invitaciones PENDING pueden rechazarse");
-    const rejected = await this.repo.markInvitationRejected(invite.id);
-    return rejected;
-  }
-
-  /**
-   * Acepta una invitación y crea la membresía correspondiente.
-   *
-   * @description
-   * - QUÉ: Representa la transición de una invitación válida a una relación activa con la organización.
-   * - CÓMO: Verifica destinatario, estado y vencimiento, vincula el usuario y marca el token como usado.
-   * - PARA QUÉ: Concede acceso de forma verificable y evita aceptar invitaciones expiradas o ajenas.
-   */
-  async acceptInvitation(
-    token: string,
-    acceptingUserId: number,
-    acceptingUserEmail: string,
-  ): Promise<boolean> {
-    const invite = await this.repo.findInvitationByToken(token);
-    if (!invite) throw new NotFoundError("Invitación no encontrada");
-    if (invite.email.trim().toLowerCase() !== acceptingUserEmail.trim().toLowerCase())
-      throw new ForbiddenError("Solo el destinatario puede aceptar su invitación");
-
-    if (invite.status !== "PENDING")
-      throw new InvalidStateError("Solo las invitaciones PENDING pueden aceptarse");
-    const expiresAt = invite.expires_at ? new Date(invite.expires_at) : null;
-
-    if (expiresAt && expiresAt < new Date())
-      throw new InvalidStateError("La invitación ha expirado");
-
-    // Link tenant to organization pasando el invited_by
-    await this.repo.linkTenant(
-      invite.tenant_id,
-      invite.organization_id,
-      acceptingUserId,
-      invite.role,
-      invite.invited_by, // 👈 AQUÍ RECUPERAMOS EL ID DEL INVITADOR
-    );
-
-    // Invalidate even if the invitation status update loses a concurrent race:
-    // linkTenant has already changed the authorization state.
-    this.authorizationCache?.invalidateUser(acceptingUserId, invite.tenant_id);
-
-    // Mark invitation accepted
-    return this.repo.markInvitationAccepted(invite.id, acceptingUserId);
-  }
-
   async findUserOrganizationByDomain(
     domain: string,
     userId: number,

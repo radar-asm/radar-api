@@ -1,5 +1,5 @@
 import { deltaController } from "../composition/container";
-import { READ_ONLY_SAFE, Router } from "../composition/router";
+import { Router } from "../composition/router";
 
 export function createDeltaRouter(): Router {
   const router = new Router();
@@ -12,7 +12,6 @@ export function createDeltaRouter(): Router {
     async (req, context): Promise<Response> => deltaController.getHistoricDelta(req, context!),
     true,
     true,
-    READ_ONLY_SAFE,
   );
 
   router.post(
@@ -20,7 +19,6 @@ export function createDeltaRouter(): Router {
     async (req, context): Promise<Response> => deltaController.getCustomDelta(req, context),
     true,
     true,
-    READ_ONLY_SAFE,
   );
   return router;
 }

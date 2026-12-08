@@ -23,7 +23,7 @@ export interface UserOrganizationDTO {
 }
 
 const PLAN_TIERS: readonly PlanTier[] = ["free", "premium"];
-const TENANT_TYPES: readonly TenantType[] = ["company_internal", "mssp_auditor"];
+const TENANT_TYPES: readonly TenantType[] = ["company_internal"];
 
 function isTenantType(value: unknown): value is TenantType {
   return typeof value === "string" && (TENANT_TYPES as readonly string[]).includes(value);
@@ -77,7 +77,7 @@ export class PostgresTenantRepository {
   }
 
   /**
-   * Returns the single non-demo tenant used by a self-hosted installation.
+   * Returns the single tenant used by a self-hosted installation.
    * The advisory transaction lock prevents concurrent first signups from creating duplicates.
    */
   async getOrCreateSelfHostedTenant(name: string): Promise<number> {
@@ -86,9 +86,7 @@ export class PostgresTenantRepository {
       .get("radar:self-hosted:tenant");
 
     const existing = await this.db
-      .prepare(
-        "SELECT id FROM tenants WHERE COALESCE(is_demo, FALSE) = FALSE ORDER BY id ASC LIMIT 1",
-      )
+      .prepare("SELECT id FROM tenants ORDER BY id ASC LIMIT 1")
       .get<{ id: number }>();
 
     if (existing) {
@@ -161,11 +159,7 @@ export class PostgresTenantRepository {
   //   }
   // }
 
-  async getUserOrganizations(
-    tenantId: number,
-    userId: number,
-    tenantType: TenantType,
-  ): Promise<UserOrganizationDTO[]> {
+  async getUserOrganizations(tenantId: number, userId: number): Promise<UserOrganizationDTO[]> {
     const query = `
       SELECT
         o.id AS organization_id,
@@ -183,15 +177,11 @@ export class PostgresTenantRepository {
       FROM tenant_organizations t_org
       INNER JOIN organizations o ON t_org.organization_id = o.id
       WHERE t_org.user_id = $1
-        AND ($2::boolean OR t_org.tenant_id = $3)
+        AND t_org.tenant_id = $2
       ORDER BY o.name ASC
     `;
 
-    // An auditor belongs to the inviting organizations' tenant_organizations
-    // rows, not to the auditor's own tenant. Its user_id is the stable scope.
-    const rows = await this.db
-      .prepare(query)
-      .all<UserOrganizationRow>(userId, tenantType === "mssp_auditor", tenantId);
+    const rows = await this.db.prepare(query).all<UserOrganizationRow>(userId, tenantId);
 
     return rows.map(
       (row): UserOrganizationDTO => ({

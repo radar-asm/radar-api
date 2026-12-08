@@ -1,6 +1,6 @@
 import { jwtVerify } from "jose";
 import { JWT_SECRET } from "../src/auth";
-import type { TenantType, UserRole, UserStatus } from "../src/types";
+import type { UserRole, UserStatus } from "../src/types";
 
 function isValidPlanTier(value: unknown): value is "free" | "premium" {
   return value === "free" || value === "premium";
@@ -19,7 +19,6 @@ export async function requireAuth(req: Request): Promise<{
     userId: number;
     tenantId: number;
     role: UserRole;
-    tenant_type: TenantType;
     planTier: "free" | "premium";
     userStatus: UserStatus;
   };
@@ -47,7 +46,6 @@ export async function requireAuth(req: Request): Promise<{
       throw new Error("Legacy guest sessions are not supported");
     }
 
-    const tenant_type = payload.tenant_type as TenantType;
     const userId = payload.userId;
     const tenantId = payload.tenantId;
     const role = payload.role;
@@ -79,7 +77,6 @@ export async function requireAuth(req: Request): Promise<{
         planTier,
         // The router replaces this placeholder with the current database value.
         userStatus: isValidUserStatus(userStatus) ? userStatus : "active",
-        tenant_type,
       },
     };
   } catch (e) {

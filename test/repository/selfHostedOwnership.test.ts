@@ -43,7 +43,6 @@ describe("self-hosted tenant and organization ownership", () => {
     expect(tenant?.tenant_type).toBe("company_internal");
   });
 
-
   test("new organization creation does not generate a verification token", async () => {
     const domain = `tokenless-${crypto.randomUUID()}.example`;
     try {

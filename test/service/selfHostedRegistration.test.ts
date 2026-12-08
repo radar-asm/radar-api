@@ -111,5 +111,4 @@ describe("UserService self-hosted registration", () => {
     expect(payload.purpose).toBe("session");
     expect(payload.tenantId).toBe(tenant.id);
   });
-
 });

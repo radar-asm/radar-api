@@ -42,7 +42,7 @@ export function createScannerRouter(): Router {
     async (req, context): Promise<Response> => scanController.getLastScan(req, context!),
     true,
     false,
-    READ_ONLY_SAFE,
+    { ...READ_ONLY_SAFE, allowViewer: true },
   );
 
   router.get(

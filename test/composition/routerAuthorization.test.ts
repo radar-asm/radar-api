@@ -43,6 +43,20 @@ describe("Router authorization", () => {
     expect(response.status).toBe(200);
   });
 
+  test("allows company-internal users with no organization membership on opted-in read routes", async () => {
+    const cache = new AuthorizationCache(() =>
+      Promise.resolve({ userStatus: "active", memberships: [] }),
+    );
+    const router = new Router(cache);
+    router.get("/bootstrap-read", () => Response.json({ ok: true }), true, false, {
+      allowViewer: true,
+    });
+
+    const response = await router.resolve(createRequest("/bootstrap-read", await createToken()));
+
+    expect(response.status).toBe(200);
+  });
+
   test("allows an internal owner through the central authorization gate", async () => {
     const cache = new AuthorizationCache(() =>
       Promise.resolve({

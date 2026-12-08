@@ -24,7 +24,7 @@ export function createUserRouter(): Router {
     },
     true,
     false,
-    READ_ONLY_SAFE,
+    { ...READ_ONLY_SAFE, allowViewer: true },
   );
 
   // ==========================================

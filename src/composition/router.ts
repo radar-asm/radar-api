@@ -159,11 +159,12 @@ export class Router {
             (membership) => membership.grantedRole === "viewer",
           );
 
-          if (
-            !auth.context.readOnly &&
-            !hasApplicationAccess &&
-            !(route.allowViewer && hasViewerMembership)
-          ) {
+          const canUseViewerBootstrapRoute =
+            route.allowViewer &&
+            auth.context.tenant_type === "company_internal" &&
+            (hasViewerMembership || authorization.memberships.length === 0);
+
+          if (!auth.context.readOnly && !hasApplicationAccess && !canUseViewerBootstrapRoute) {
             return new Response(
               JSON.stringify({
                 error: "No autorizado",

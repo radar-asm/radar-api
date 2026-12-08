@@ -12,7 +12,7 @@ export function createDeltaRouter(): Router {
     async (req, context): Promise<Response> => deltaController.getHistoricDelta(req, context!),
     true,
     true,
-    READ_ONLY_SAFE,
+    { ...READ_ONLY_SAFE, allowViewer: true },
   );
 
   router.post(

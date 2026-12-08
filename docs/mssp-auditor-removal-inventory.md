@@ -1,141 +1,67 @@
-# `mssp_auditor` tenant type: removal inventory
+# Retiro del tenant `mssp_auditor`
 
-This PR establishes the pre-migration HTTP contract. It does not remove `mssp_auditor` or change runtime behavior. Migration is blocked until CI passes and findings are reviewed. Requests verify access only; no scan is launched.
+Esta etapa elimina el comportamiento MSSP del runtime y normaliza los tenants existentes a `company_internal`. No elimina el tipo legacy del esquema PostgreSQL ni el almacenamiento de tokens de verificación.
 
-## Domain inventory
+## Modelo de tenant y migración de datos
 
-### Database schema and migrations
+- `src/types.ts`: el único tipo admitido por el runtime es `company_internal`.
+- `src/users/controller.ts`: el alta ya no requiere un tipo de tenant; si el cliente envía `tenantType`, solo acepta `company_internal`.
+- `src/users/service.ts`: el registro crea siempre el tenant self-hosted.
+- `src/users/repository.ts` y `src/tenants/repository.ts`: los parsers solo aceptan `company_internal`.
+- `infra/migration.ts`: cada inicialización ejecuta una conversión idempotente de los registros `mssp_auditor` existentes a `company_internal`.
+- `infra/schema.ts`: se conserva el CHECK que acepta ambos valores legacy. No se elimina ni se modifica la columna `tenants.tenant_type`.
+- `middlewares/permision.ts`: el contexto de autorización deja de depender del claim `tenant_type`. Los JWT antiguos que todavía lo contengan siguen siendo verificables porque ese claim se ignora; los nuevos JWT ya no lo emiten.
+- `src/seed.ts`: deja de crear tenants MSSP y sus memberships cross-tenant.
 
-- `infra/schema.ts`: tenant type CHECK accepts both legacy types.
-- `infra/migration.ts`: tenant changes require explicit data migration.
-- `infra/seed.ts`: MSSP fixtures remain until behavior is understood.
+La migración cambia únicamente `tenants.tenant_type`. Conserva los IDs de tenant, usuarios, organizaciones, memberships, scans y sus relaciones. El test de integración crea filas legacy y verifica que el usuario y el rol de membresía permanezcan asociados después de ejecutar el migrador.
 
-### Types, auth and validation
+## Aislamiento de organizaciones
 
-- `src/types.ts`: tenant type appears in user, tenant and auth types.
-- Signup accepts legacy type input; service uses `company_internal`.
-- User and tenant repositories parse and validate tenant type.
-- `middlewares/permision.ts`: JWT tenant type enters request context.
-- Router checks active account and non-banned app membership.
-- `middlewares/orgrole.ts`: tenant gates and organization-role checks.
-- `getUserOrganizations`: MSSP scopes by user across tenants.
-- Company query additionally scopes membership by tenant ID.
+- `PostgresTenantRepository.getUserOrganizations` consulta siempre por `user_id` y `tenant_id`.
+- `PostgresUserRepository.getUserSessionData` construye `associatedDomains` únicamente con memberships del tenant del usuario.
+- Se elimina la excepción que permitía a un tenant `mssp_auditor` consultar memberships pertenecientes a otros tenants.
+- Se conserva `external_auditor` como rol de membresía de una organización. No es el tipo de tenant retirado.
 
-## HTTP endpoint scope
+## Verificación de organizaciones y tokens legacy
 
-All endpoints below run for each fixture with its own JWT. Requests use seeded organization membership for the tested role. The scan POST uses invalid input and asserts no scan row is created.
+### Acceso HTTP
 
-### Tenant-type gated routes
+- `GET /api/org/token` deja de estar registrado en el router. Toda solicitud devuelve 404 y no llega al controller.
+- Se conserva el código legacy del controller y del service que consulta y genera tokens. No queda expuesto por una ruta HTTP.
+- `organizations.verification_token` permanece en PostgreSQL y en los tipos/repositorios.
+- La ruta de validación ya no tiene un gate por tipo de tenant.
 
-- `GET /api/org/token?domain=...`: intended MSSP-only route.
-- `POST /api/org/validation`: intended company-internal-only route.
-- Both are tested with invalid/missing domain inputs.
-- Validation does not claim ownership or alter membership.
+### Flujo activo
 
-### Shared organization routes
+- `POST /api/org` usa `findOrCreate`, que ahora crea organizaciones mediante `createUnverifiedOrg` sin generar `verification_token`.
+- `POST /api/org/validation` tampoco depende del endpoint de tokens: normaliza el dominio, obtiene o crea la organización y llama a `validateOwnership`.
+- `claimOwnership` no lee ni compara un token DNS/HTTP. Si todavía no existe un `internal_owner`, el primer miembro autorizado que reclama pasa a ser owner; una vez que existe, solo ese mismo usuario y tenant pueden repetir el reclamo.
+- El router mantiene el acceso necesario para el primer reclamo, incluyendo usuarios con rol `viewer`. No se restringe a owners preexistentes porque eso impediría inicializar la propiedad de una organización nueva.
 
-- `POST /api/org`: invalid body/domain; no membership mutation.
-- `GET /api/org/members?orgId=...`: owner-only membership read.
-- `POST /api/org/member/add`: owner-only; invalid body.
-- `POST /api/org/member/update`: owner-only; invalid body.
-- `GET /api/org/cve-inventory?orgId=...`: active-role read policy.
+La generación de tokens, los métodos legacy y la columna quedan aislados para una posible limpieza posterior. Las organizaciones creadas por el flujo actual quedan con `verification_token = NULL`; las filas antiguas y sus tokens no se borran.
 
-### Shared user and scan-data routes
+## Contrato HTTP cubierto
 
-- `GET /api/user`: authenticated user response.
-- `GET /api/my-organizations`: tenant membership query.
-- `GET /api/events`: access only; cancel SSE stream after headers.
-- `POST /api/scan`: invalid body; verify no scan is inserted.
-- `GET /api/scan/current-active`: empty active-scan response.
-- `GET /api/scan/last`: empty latest-scan response.
-- `GET /api/scans/my-organizations`: completed-scan org query.
-- `GET /api/scan/host`: missing scan ID validation.
-- `GET /api/scan/ips`: missing scan ID validation.
-- `GET /api/scan/ip/hosts`: missing scan ID/IP validation.
-- `GET /api/scan/report`: missing ID; no PDF generation.
-- `GET /api/scan?scanId=...`: nonexistent scan/access boundary.
+Los tests usan ocho fixtures: cuatro tenants legacy `mssp_auditor` y cuatro `company_internal`, cada grupo con `internal_owner`, `external_auditor`, `viewer` y `banned`. Los fixtures legacy se insertan antes de volver a ejecutar el migrador.
 
-### Shared delta routes
+- `GET /api/org/token`: 404 para todos los fixtures porque la ruta ya no está registrada.
+- `POST /api/org/validation` con dominio inválido: 400 para los usuarios activos con acceso a la aplicación; 401 para `banned`.
+- La matriz conserva las verificaciones de roles para members, CVE inventory, user, scans y delta.
+- La prueba de migración comprueba que los tenants legacy pasan a `company_internal` y que usuarios y memberships mantienen sus IDs y roles.
+- La creación normal de una organización comprueba que no se genera un token y que la organización queda inicialmente sin verificar.
+- El POST de scan usa un body inválido y comprueba que no se inserta ningún scan.
 
-- `GET /api/delta/historic`: missing/invalid domain; premium route.
-- `POST /api/delta`: invalid query; read-only data request.
+No se ejecutan escaneos ni se generan PDFs.
 
-### Excluded from the role matrix
+## Elementos protegidos
 
-- `POST /api/webhook`: HMAC service authentication, not user roles.
-- Signup and login are public authentication routes.
+- La columna `tenants.tenant_type` y el CHECK de PostgreSQL, incluido el valor legacy `mssp_auditor`.
+- La columna `organizations.verification_token` y los métodos legacy de token.
+- Los roles `internal_owner`, `external_auditor`, `viewer` y `banned`.
+- El reclamo inicial de ownership y la regla de un único owner por organización.
+- El aislamiento por `tenant_id` en membership, sesiones y acceso a scans.
+- Las invitaciones y el retiro del modo demo, que son cambios separados.
 
-## Test matrix
+## Evidencia CI
 
-Eight isolated users cover both tenant types and all four roles: `internal_owner`, `external_auditor`, `viewer`, and `banned`. Every endpoint is requested separately for each fixture. Assertions cover exact status, response contract and state changes. Banned users must not receive application access.
-
-## Empirical HTTP baseline (CI)
-
-CI run 541 passed at commit `bb605130fc040feb45d669b292e297da81a6403f`. The run executed 227 tests across 47 files: 227 passed, 0 failed. ESLint and Prettier checks passed.
-
-All status results below were asserted by the eight-fixture matrix. Unless noted, the same result applied to both tenant types.
-
-### Tenant-type routes
-
-- `GET /api/org/token`: active MSSP roles 401; active company roles 200; banned users 401. This is the observed inverted-gate defect.
-- `POST /api/org/validation`: active MSSP roles 403; active company roles 400; banned users 401. The company response is invalid-input validation.
-
-### Shared organization routes
-
-- `POST /api/org` with empty body: active roles 404; banned users 401.
-- `GET /api/org/members`: owner 200; external auditor/viewer 403; banned users 401.
-- `POST /api/org/member/add` with valid orgId and otherwise invalid body: owner 400; external auditor/viewer 403; banned 401.
-- `POST /api/org/member/update` with valid orgId and otherwise invalid body: owner 400; external auditor/viewer 403; banned 401.
-- `GET /api/org/cve-inventory` with invalid pagination: owner, external auditor and viewer 400; banned users 401.
-
-### Shared user, scan-data and delta routes
-
-- `GET /api/user`, `/api/my-organizations`, `/api/events`, `/api/scan/current-active`, `/api/scan/last`, and `/api/scans/my-organizations`: active roles 200; banned 401.
-- `POST /api/scan` with invalid body: active roles 400; banned 401.
-- `/api/scan/host`, `/api/scan/ips`, `/api/scan/ip/hosts`, and `/api/scan/report` with required inputs omitted: active roles 400; banned users 401.
-- `GET /api/scan?scanId=2147483000`: active roles 404; banned 401.
-- `GET /api/delta/historic` without domain and `POST /api/delta` with invalid body: active roles 400; banned users 401.
-
-### Response and state observations
-
-- `/api/scan/current-active` returns `{ success: true, data: null }`.
-- `/api/scan/last` returns JSON `null` when no scan exists.
-- The invalid `POST /api/scan` inserted zero scan rows for every fixture.
-- Fixture-specific `X-Forwarded-For` values avoid shared-IP rate-limit interference.
-- SSE response bodies are cancelled after access is verified.
-- The suite does not start a scan or generate a PDF.
-
-### Authorization defect — migration blocked
-
-- The `GET /api/org/token` tenant-gate result check is inverted.
-- Active MSSP users are rejected with 401 by their intended route.
-- Active company-internal users pass the gate and receive 200.
-- This is a legitimate-user authorization defect, not a test-fixture issue.
-- Runtime correction was intentionally excluded from this baseline PR.
-- Do not migrate or delete `mssp_auditor` until this is corrected and the endpoint is re-tested against both tenant types.
-
-## CI evidence ledger
-
-- Baseline run: GitHub Actions run 541, success.
-- Test result: 227 passed, 0 failed (47 files).
-- Lint and format: success.
-- HTTP matrix: all endpoint status assertions passed.
-- State delta: invalid scan request created no scan rows.
-- Migration decision: blocked by the tenant-gate authorization defect.
-
-## Required migration sequence
-
-1. Complete and review the HTTP contract baseline.
-2. Resolve legitimate-user authorization defects before migration.
-3. Add compatibility behavior while the old type remains in the schema.
-4. Define migration of existing MSSP tenant rows before SQL CHECK removal.
-5. Remove the type from TS and boundary validation after compatibility passes.
-6. Remove old gates, branches and fixtures only after migration verifies.
-
-## Explicitly protected
-
-- Organization/workspace membership and tenant isolation.
-- All four organization roles and their authorization semantics.
-- Self-host ownership claim and additional workspace flow.
-- No scan execution or runtime change in this baseline.
-- Invitation and demo removals remain separate PRs.
+Pendiente de la ejecución de CI de esta implementación. No se considera migración verificada hasta que pasen los tests, typecheck, lint y formato.

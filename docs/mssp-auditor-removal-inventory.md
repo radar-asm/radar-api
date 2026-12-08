@@ -46,6 +46,7 @@ Los tests usan ocho fixtures: cuatro tenants legacy `mssp_auditor` y cuatro `com
 
 - `GET /api/org/token`: 404 para todos los fixtures porque la ruta ya no está registrada.
 - `POST /api/org/validation` con dominio inválido: 400 para los usuarios activos con acceso a la aplicación; 401 para `banned`.
+- Un test HTTP exitoso valida el reclamo inicial desde una membresía `viewer`: devuelve 200, marca la organización como verificada, promueve la membresía a `internal_owner` y confirma que `verification_token` permanece en `NULL`.
 - La matriz conserva las verificaciones de roles para members, CVE inventory, user, scans y delta.
 - La prueba de migración comprueba que los tenants legacy pasan a `company_internal` y que usuarios y memberships mantienen sus IDs y roles.
 - La creación normal de una organización comprueba que no se genera un token y que la organización queda inicialmente sin verificar.
@@ -64,4 +65,4 @@ No se ejecutan escaneos ni se generan PDFs.
 
 ## Evidencia CI
 
-Pendiente de la ejecución de CI de esta implementación. No se considera migración verificada hasta que pasen los tests, typecheck, lint y formato.
+GitHub Actions run 587: **success**. PostgreSQL inicializó correctamente; 230 tests pasaron, 0 fallaron, en 47 archivos. ESLint y Prettier pasaron. No se ejecutaron escaneos ni se generaron PDFs.

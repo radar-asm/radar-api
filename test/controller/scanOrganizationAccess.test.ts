@@ -7,7 +7,6 @@ const context = {
   role: "user" as const,
   planTier: "premium" as const,
   userStatus: "active" as const,
-  tenant_type: "company_internal" as const,
 };
 
 describe("ScanController organization-scoped dashboard", () => {

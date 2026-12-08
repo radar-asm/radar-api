@@ -86,9 +86,7 @@ export class PostgresTenantRepository {
       .get("radar:self-hosted:tenant");
 
     const existing = await this.db
-      .prepare(
-        "SELECT id FROM tenants ORDER BY id ASC LIMIT 1",
-      )
+      .prepare("SELECT id FROM tenants ORDER BY id ASC LIMIT 1")
       .get<{ id: number }>();
 
     if (existing) {

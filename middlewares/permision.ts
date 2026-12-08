@@ -60,7 +60,6 @@ export async function requireAuth(req: Request): Promise<{
 
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
-    console.log("[PAYLOAD:]", payload);
     if (payload.purpose !== "session") {
       throw new Error("Invalid token purpose");
     }
@@ -103,7 +102,10 @@ export async function requireAuth(req: Request): Promise<{
       },
     };
   } catch (e) {
-    console.error("[requireAuth: error en la verificación del token]:", e);
+    console.error(
+      "[requireAuth: error en la verificación del token]:",
+      e instanceof Error ? e.message : "Unknown error",
+    );
     return {
       errorResponse: Response.json(
         { error: "Sesión inválida", message: "Token expirado o alterado" },

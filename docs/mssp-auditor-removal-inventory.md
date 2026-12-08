@@ -78,26 +78,76 @@ Every endpoint is requested separately for each fixture.
 Assertions cover exact status, response contract and state changes.
 Banned users must not receive application access.
 
-## Findings observed before migration
+## Empirical HTTP baseline (CI)
 
-- The `/api/org/token` tenant-gate result check is inverted.
-- Active MSSP users receive 401 from this intended MSSP-only route.
-- Active company users can pass the gate and receive 200.
-- This contradicts the intended tenant policy and is an authorization bug.
-- Runtime correction is outside this baseline PR.
-- Migration must pause until the bug is corrected and retested.
+CI run 541 passed at commit `bb605130fc040feb45d669b292e297da81a6403f`.
+The run executed 227 tests across 47 files: 227 passed, 0 failed.
+ESLint and Prettier checks passed.
 
-- `GET /api/scan/current-active` returns `{ success: true, data: null }`.
-- `GET /api/scan/last` returns JSON `null` when no scan exists.
-- Other endpoint status/body and DB evidence is pending final CI.
+All status results below were asserted by the eight-fixture matrix.
+Unless noted, the same result applied to both tenant types.
+
+### Tenant-type routes
+
+- `GET /api/org/token`: active MSSP roles 401; active company roles 200;
+  banned users 401. This is the observed inverted-gate defect.
+- `POST /api/org/validation`: active MSSP roles 403; active company roles 400;
+  banned users 401. The company response is invalid-input validation.
+
+### Shared organization routes
+
+- `POST /api/org` with empty body: active roles 404; banned users 401.
+- `GET /api/org/members`: owner 200; external auditor/viewer 403;
+  banned users 401.
+- `POST /api/org/member/add` with valid orgId and otherwise invalid body:
+  owner 400; external auditor/viewer 403; banned 401.
+- `POST /api/org/member/update` with valid orgId and otherwise invalid body:
+  owner 400; external auditor/viewer 403; banned 401.
+- `GET /api/org/cve-inventory` with invalid pagination: owner, external
+  auditor and viewer 400; banned users 401.
+
+### Shared user, scan-data and delta routes
+
+- `GET /api/user`, `/api/my-organizations`, `/api/events`,
+  `/api/scan/current-active`, `/api/scan/last`, and
+  `/api/scans/my-organizations`: active roles 200; banned 401.
+- `POST /api/scan` with invalid body: active roles 400; banned 401.
+- `/api/scan/host`, `/api/scan/ips`, `/api/scan/ip/hosts`, and
+  `/api/scan/report` with required inputs omitted: active roles 400;
+  banned users 401.
+- `GET /api/scan?scanId=2147483000`: active roles 404; banned 401.
+- `GET /api/delta/historic` without domain and `POST /api/delta` with
+  invalid body: active roles 400; banned users 401.
+
+### Response and state observations
+
+- `/api/scan/current-active` returns `{ success: true, data: null }`.
+- `/api/scan/last` returns JSON `null` when no scan exists.
+- The invalid `POST /api/scan` inserted zero scan rows for every fixture.
+- Requests were given fixture-specific `X-Forwarded-For` values to avoid
+  shared-IP rate-limit interference in this authorization matrix.
+- The endpoint tests cancel the SSE body after the access response.
+- The suite does not start a scan or generate a PDF.
+
+### Authorization defect — migration blocked
+
+- The `GET /api/org/token` tenant-gate result check is inverted.
+- Active MSSP users are rejected with 401 by their intended route.
+- Active company-internal users pass the gate and receive 200.
+- This is a legitimate-user authorization defect, not a test-fixture issue.
+- Runtime correction was intentionally excluded from this baseline PR.
+- Do not migrate or delete `mssp_auditor` until this is corrected and
+  the endpoint is re-tested against both tenant types.
 
 ## CI evidence ledger
 
-- Baseline head commit: pending final CI.
-- Test and lint/format results: pending final CI.
-- Per-endpoint status/body matrix: pending final CI.
-- State deltas: pending final CI.
-- Migration decision: blocked by the tenant-gate defect.
+- Baseline run: GitHub Actions run 541, success.
+- Test result: 227 passed, 0 failed (47 files).
+- Lint and format: success.
+- HTTP matrix: all endpoint status assertions passed.
+- State delta: invalid scan request created no scan rows.
+- Migration decision: blocked by the tenant-gate authorization defect.
+
 
 ## Required migration sequence
 

@@ -585,7 +585,6 @@ export class ScanService {
     scanId: number,
     tenantId: number,
     userId: number,
-    _actorTenantType: string,
   ): Promise<
     | { kind: "ok"; pdf: Uint8Array; filename: string }
     | { kind: "not_found" }

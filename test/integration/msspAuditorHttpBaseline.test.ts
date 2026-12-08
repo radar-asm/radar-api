@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SignJWT } from "jose";
+import { db, initializeDatabase } from "../../infra/db";
+import { DatabaseMigrator } from "../../infra/migration";
 import { JWT_SECRET } from "../../src/auth";
 import { authorizationCache, orgRepository } from "../../src/composition/container";
 import { orchestratorRouter } from "../../src/composition/orchestrator";
-import { db, initializeDatabase } from "../../infra/db";
-import { DatabaseMigrator } from "../../infra/migration";
 import type { GrantedRole } from "../../src/types";
 
 type SourceTenantType = "company_internal" | "mssp_auditor";
@@ -13,6 +13,7 @@ type Fixture = {
   tenantId: number;
   userId: number;
   organizationId: number;
+  domain: string;
   sourceTenantType: SourceTenantType;
   role: GrantedRole;
   token: string;
@@ -79,6 +80,7 @@ async function createFixture(
     tenantId: tenant.id,
     userId: user.id,
     organizationId,
+    domain,
     sourceTenantType,
     role,
     token,
@@ -108,11 +110,16 @@ async function request(
 
 beforeAll(async (): Promise<void> => {
   await initializeDatabase();
+
+  await db.prepare("DELETE FROM organizations WHERE root_domain LIKE 'baseline-%'").run();
+  await db.prepare("DELETE FROM tenants WHERE name LIKE 'baseline-%'").run();
+
   for (const sourceTenantType of ["mssp_auditor", "company_internal"] as const) {
     for (const role of ["internal_owner", "external_auditor", "viewer", "banned"] as const) {
       await createFixture(sourceTenantType, role);
     }
   }
+
   await new DatabaseMigrator(db).runAll();
 });
 
@@ -140,7 +147,7 @@ const endpointRequests = (
     {
       label: "GET /api/org/token",
       method: "GET",
-      path: `/api/org/token?domain=baseline-${fixture.sourceTenantType}-${fixture.role}.example.invalid`,
+      path: `/api/org/token?domain=${fixture.domain}`,
       expected: () => 404,
     },
     {

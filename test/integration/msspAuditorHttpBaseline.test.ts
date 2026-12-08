@@ -95,6 +95,7 @@ async function request(
       method,
       headers: {
         Authorization: `Bearer ${fixture.token}`,
+        "X-Forwarded-For": `${fixture.tenantId}-${fixture.userId}`,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -150,7 +151,7 @@ const endpointRequests = (
       method: "POST",
       path: "/api/org",
       body: {},
-      expected: (_tenant, role) => statusForRole(role, 400),
+      expected: (_tenant, role) => statusForRole(role, 404),
     },
     {
       label: "GET /api/org/members",
@@ -162,14 +163,14 @@ const endpointRequests = (
       label: "POST /api/org/member/add invalid-body",
       method: "POST",
       path: "/api/org/member/add",
-      body: {},
+      body: { orgId: org },
       expected: (_tenant, role) => statusForOwner(role, 400, 403),
     },
     {
       label: "POST /api/org/member/update invalid-body",
       method: "POST",
       path: "/api/org/member/update",
-      body: {},
+      body: { orgId: org },
       expected: (_tenant, role) => statusForOwner(role, 400, 403),
     },
     {

@@ -1,5 +1,5 @@
 import { Router } from "../composition/router";
-import { requireOrgRole, requireTenantType } from "../../middlewares/orgrole";
+import { requireOrgRole } from "../../middlewares/orgrole";
 import createRateLimiter from "../../middlewares/rateLimit";
 import { orgController } from "../composition/container";
 
@@ -12,52 +12,7 @@ export function createOrganizationRouter(): Router {
     "internal_owner",
     "external_auditor",
   ]);
-  const companyInternalOnly = requireTenantType(["company_internal"]);
-  const msspAuditorOnly = requireTenantType(["mssp_auditor"]);
   const rateLimit = createRateLimiter({ windowMs: 60_000, max: 60 });
-
-  router.get(
-    "/api/org/token",
-    async (req: Request, context): Promise<Response> => {
-      const rl = rateLimit(req);
-      if (rl) return rl;
-      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
-      const result = msspAuditorOnly(req, context);
-      if (!result.errorResponse) return Response.json({ error: "Invalid role" }, { status: 401 });
-      try {
-        // 1. Extraer el dominio desde los Query Params de la URL
-        const url = new URL(req.url);
-        const domain = url.searchParams.get("domain");
-
-        if (!domain) {
-          return Response.json(
-            { error: "El parámetro 'domain' es requerido en la URL" },
-            { status: 400 },
-          );
-        }
-
-        // 2. Llamar a tu controlador/servicio de organizaciones
-        const organization = await orgController.findOrgByDomainAndCreateOrgToken(domain);
-
-        if (!organization) {
-          return Response.json({ error: "Organización no encontrada" }, { status: 404 });
-        }
-
-        // 3. Devolver la información (incluyendo tokens o verificación)
-        return Response.json(
-          {
-            success: true,
-            data: organization,
-          },
-          { status: 200 },
-        );
-      } catch (error) {
-        console.error("[GET /api/org/token Error]:", error);
-        return Response.json({ error: "Error interno del servidor" }, { status: 500 });
-      }
-    },
-    true,
-  );
 
   router.post(
     "/api/org",
@@ -77,9 +32,6 @@ export function createOrganizationRouter(): Router {
       const rl = rateLimit(req);
       if (rl) return rl;
       if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
-
-      const result = companyInternalOnly(req, context);
-      if (result.errorResponse) return result.errorResponse;
 
       return orgController.validateOrg(req, context);
     },

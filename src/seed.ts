@@ -292,6 +292,41 @@ async function runSeed(): Promise<void> {
       FROM targets WHERE scan_id = $2
     `).run(currentScan.id, scanAcmeId);
 
+    await db.prepare(`
+      INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, region, org, asname, reverse, hosting, iscloud, isproxy)
+      SELECT $1, ip, asn, asn_owner, country, region, org, asname, reverse, hosting, iscloud, isproxy
+      FROM infrastructure WHERE scan_id = $2
+      ON CONFLICT (scan_id, ip) DO NOTHING
+    `).run(currentScan.id, scanAcmeId);
+    await db.prepare(`
+      INSERT INTO ports (target_id, port, protocol, transport, service, version)
+      SELECT current_target.id, old_port.port, old_port.protocol, old_port.transport, old_port.service, old_port.version
+      FROM targets old_target
+      JOIN targets current_target ON current_target.scan_id = $1 AND current_target.host = old_target.host
+      JOIN ports old_port ON old_port.target_id = old_target.id
+      WHERE old_target.scan_id = $2
+    `).run(currentScan.id, scanAcmeId);
+    await db.prepare(`
+      INSERT INTO http_stack (target_id, name, version)
+      SELECT current_target.id, old_stack.name, old_stack.version
+      FROM targets old_target
+      JOIN targets current_target ON current_target.scan_id = $1 AND current_target.host = old_target.host
+      JOIN http_stack old_stack ON old_stack.target_id = old_target.id
+      WHERE old_target.scan_id = $2
+    `).run(currentScan.id, scanAcmeId);
+    await db.prepare(`
+      INSERT INTO http_attempts (target_id, ordinal, kind, method, request_header, status_code, size_bytes, size_complete, error, attempted_at)
+      SELECT current_target.id, old_attempt.ordinal, old_attempt.kind, old_attempt.method, old_attempt.request_header, old_attempt.status_code, old_attempt.size_bytes, old_attempt.size_complete, old_attempt.error, old_attempt.attempted_at
+      FROM targets old_target
+      JOIN targets current_target ON current_target.scan_id = $1 AND current_target.host = old_target.host
+      JOIN http_attempts old_attempt ON old_attempt.target_id = old_target.id
+      WHERE old_target.scan_id = $2
+    `).run(currentScan.id, scanAcmeId);
+
+    await db.prepare(`
+      INSERT INTO targets (scan_id, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json)
+      VALUES ($1, 'retired-api.acme.com', '198.51.100.39', 'https://retired-api.acme.com', 'acme.com', 'Retired API endpoint', 'Synthetic WHOIS demo evidence', 0, 'retired-api', 'nginx/1.18.0', 410, 'DONE', 0, 0, 1, 1, 1, 1, 42, 1, 1, 3, 'complete', 'medium', '{"dns":true,"asn":true,"http":true,"whois":true,"nmap":true,"whatweb":true}')
+    `).run(scanAcmeId);
     // El snapshot anterior contiene una versión inicial; el actual agrega 30 assets.
     for (const [index, hostData] of demoHosts.entries()) {
       const [subdomain, ipSuffix, title, banner, status, priority, portList, cveCount] = hostData;

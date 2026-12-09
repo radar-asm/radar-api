@@ -277,56 +277,88 @@ async function runSeed(): Promise<void> {
       ["fresh", 40, "New Customer Portal", "nginx/1.24.0", 200, 5, "443", 0],
     ] as const;
 
-    const currentScan = await db.prepare(`
+    const currentScan = await db
+      .prepare(
+        `
       INSERT INTO scans (tenant_id, user_id, organization_id, status, target_root, created_at, last_activity_at, delta_attempted_at, terminal_event_emitted_at)
       VALUES ($1, $2, $3, 'completed', 'radar-demo.test', '2026-12-01T12:00:00Z', '2026-12-01T12:00:00Z', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       RETURNING id
-    `).get<{ id: number }>(tenantCompany.id, ownerAcmeId, orgAcme.id);
+    `,
+      )
+      .get<{ id: number }>(tenantCompany.id, ownerAcmeId, orgAcme.id);
     if (!currentScan) throw new Error("No se pudo crear el scan actual de demo");
-    await db.prepare("UPDATE scans SET created_at = $1 WHERE id = $2").run("2026-11-24T12:00:00Z", scanAcmeId);
-    await db.prepare("UPDATE scans SET created_at = $1 WHERE id = $2").run("2026-11-23T12:00:00Z", scanInitechId);
+    await db
+      .prepare("UPDATE scans SET created_at = $1 WHERE id = $2")
+      .run("2026-11-24T12:00:00Z", scanAcmeId);
+    await db
+      .prepare("UPDATE scans SET created_at = $1 WHERE id = $2")
+      .run("2026-11-23T12:00:00Z", scanInitechId);
 
-    await db.prepare(`
+    await db
+      .prepare(
+        `
       INSERT INTO targets (scan_id, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json)
       SELECT $1, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json
       FROM targets WHERE scan_id = $2
-    `).run(currentScan.id, scanAcmeId);
+    `,
+      )
+      .run(currentScan.id, scanAcmeId);
 
-    await db.prepare(`
+    await db
+      .prepare(
+        `
       INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, region, org, asname, reverse, hosting, iscloud, isproxy)
       SELECT $1, ip, asn, asn_owner, country, region, org, asname, reverse, hosting, iscloud, isproxy
       FROM infrastructure WHERE scan_id = $2
       ON CONFLICT (scan_id, ip) DO NOTHING
-    `).run(currentScan.id, scanAcmeId);
-    await db.prepare(`
+    `,
+      )
+      .run(currentScan.id, scanAcmeId);
+    await db
+      .prepare(
+        `
       INSERT INTO ports (target_id, port, protocol, transport, service, version)
       SELECT current_target.id, old_port.port, old_port.protocol, old_port.transport, old_port.service, old_port.version
       FROM targets old_target
       JOIN targets current_target ON current_target.scan_id = $1 AND current_target.host = old_target.host
       JOIN ports old_port ON old_port.target_id = old_target.id
       WHERE old_target.scan_id = $2
-    `).run(currentScan.id, scanAcmeId);
-    await db.prepare(`
+    `,
+      )
+      .run(currentScan.id, scanAcmeId);
+    await db
+      .prepare(
+        `
       INSERT INTO http_stack (target_id, name, version)
       SELECT current_target.id, old_stack.name, old_stack.version
       FROM targets old_target
       JOIN targets current_target ON current_target.scan_id = $1 AND current_target.host = old_target.host
       JOIN http_stack old_stack ON old_stack.target_id = old_target.id
       WHERE old_target.scan_id = $2
-    `).run(currentScan.id, scanAcmeId);
-    await db.prepare(`
+    `,
+      )
+      .run(currentScan.id, scanAcmeId);
+    await db
+      .prepare(
+        `
       INSERT INTO http_attempts (target_id, ordinal, kind, method, request_header, status_code, size_bytes, size_complete, error, attempted_at)
       SELECT current_target.id, old_attempt.ordinal, old_attempt.kind, old_attempt.method, old_attempt.request_header, old_attempt.status_code, old_attempt.size_bytes, old_attempt.size_complete, old_attempt.error, old_attempt.attempted_at
       FROM targets old_target
       JOIN targets current_target ON current_target.scan_id = $1 AND current_target.host = old_target.host
       JOIN http_attempts old_attempt ON old_attempt.target_id = old_target.id
       WHERE old_target.scan_id = $2
-    `).run(currentScan.id, scanAcmeId);
+    `,
+      )
+      .run(currentScan.id, scanAcmeId);
 
-    await db.prepare(`
+    await db
+      .prepare(
+        `
       INSERT INTO targets (scan_id, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json)
       VALUES ($1, 'retired-api.radar-demo.test', '198.51.100.39', 'https://retired-api.radar-demo.test', 'radar-demo.test', 'Retired API endpoint', 'Synthetic WHOIS demo evidence', 0, 'retired-api', 'nginx/1.18.0', 410, 'DONE', 0, 0, 1, 1, 1, 1, 42, 1, 1, 3, 'complete', 'medium', '{"dns":true,"asn":true,"http":true,"whois":true,"nmap":true,"whatweb":true}')
-    `).run(scanAcmeId);
+    `,
+      )
+      .run(scanAcmeId);
     // El snapshot anterior contiene una versión inicial; el actual agrega 30 assets.
     for (const [index, hostData] of demoHosts.entries()) {
       const [subdomain, ipSuffix, title, banner, status, priority, portList, cveCount] = hostData;
@@ -334,44 +366,108 @@ async function runSeed(): Promise<void> {
       const ip = `198.51.100.${ipSuffix}`;
       const cdn = ["docs", "blog", "status", "cdn", "assets"].includes(subdomain) ? 1 : 0;
       const hsts = priority < 60 ? 1 : index % 2;
-      const target = await db.prepare(`
+      const target = await db
+        .prepare(
+          `
         INSERT INTO targets (scan_id, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json)
         VALUES ($1, $2, $3, $4, 'radar-demo.test', $5, 'Synthetic WHOIS demo evidence', $6, $7, $8, $9, 'DONE', $10, $11, $12, $13, $14, $15, $16, $17, 1, $18, $19, $20, $21)
         RETURNING id
-      `).get<{ id: number }>(
-        currentScan.id, host, ip, status > 0 ? `https://${host}` : null, title, cdn ? 1 : 0,
-        subdomain, banner, status, cdn, priority > 75 ? 1 : 0, hsts, hsts, hsts, hsts, priority,
-        status > 0 ? 1 : 0, status === 0 ? 2 : 3, status === 0 ? "partial" : "complete",
-        priority > 75 ? "high" : priority > 35 ? "medium" : "low",
-        JSON.stringify({ dns: true, asn: true, http: status > 0, whois: true, nmap: true, whatweb: status > 0 }),
-      );
+      `,
+        )
+        .get<{ id: number }>(
+          currentScan.id,
+          host,
+          ip,
+          status > 0 ? `https://${host}` : null,
+          title,
+          cdn ? 1 : 0,
+          subdomain,
+          banner,
+          status,
+          cdn,
+          priority > 75 ? 1 : 0,
+          hsts,
+          hsts,
+          hsts,
+          hsts,
+          priority,
+          status > 0 ? 1 : 0,
+          status === 0 ? 2 : 3,
+          status === 0 ? "partial" : "complete",
+          priority > 75 ? "high" : priority > 35 ? "medium" : "low",
+          JSON.stringify({
+            dns: true,
+            asn: true,
+            http: status > 0,
+            whois: true,
+            nmap: true,
+            whatweb: status > 0,
+          }),
+        );
       if (!target) throw new Error(`No se pudo insertar host demo ${host}`);
 
-      await db.prepare(`
+      await db
+        .prepare(
+          `
         INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, region, org, asname, reverse, hosting, iscloud, isproxy, ip_api_enriched)
         VALUES ($1, $2, $3, $4, 'US', 'California', $4, $3, $5, 1, $6, 0, 1)
         ON CONFLICT (scan_id, ip) DO NOTHING
-      `).run(currentScan.id, ip, cdn ? "AS13335" : "AS64500", cdn ? "Cloudflare Demo Edge" : "Synthetic Demo Hosting", `ptr-${subdomain}.radar-demo.test`, cdn);
+      `,
+        )
+        .run(
+          currentScan.id,
+          ip,
+          cdn ? "AS13335" : "AS64500",
+          cdn ? "Cloudflare Demo Edge" : "Synthetic Demo Hosting",
+          `ptr-${subdomain}.radar-demo.test`,
+          cdn,
+        );
 
       for (const port of portList.split(",")) {
         const portNumber = Number(port);
-        await db.prepare(`
+        await db
+          .prepare(
+            `
           INSERT INTO ports (target_id, port, protocol, transport, service, version)
           VALUES ($1, $2, 6, 0, $3, $4)
-        `).run(target.id, portNumber, portNumber === 443 ? "https" : "exposed-service", banner);
+        `,
+          )
+          .run(target.id, portNumber, portNumber === 443 ? "https" : "exposed-service", banner);
       }
-      await db.prepare(`
+      await db
+        .prepare(
+          `
         INSERT INTO http_stack (target_id, name, version) VALUES ($1, $2, $3)
-      `).run(target.id, banner.split("/")[0] ?? banner, banner.split("/")[1] ?? null);
-      await db.prepare(`
+      `,
+        )
+        .run(target.id, banner.split("/")[0] ?? banner, banner.split("/")[1] ?? null);
+      await db
+        .prepare(
+          `
         INSERT INTO http_attempts (target_id, ordinal, kind, method, request_header, status_code, size_bytes, size_complete, attempted_at)
         VALUES ($1, 0, 'baseline', 'GET', NULL, $2, 1536, 1, '2026-12-01T12:00:00Z')
-      `).run(target.id, status || null);
+      `,
+        )
+        .run(target.id, status || null);
 
       const severities = ["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
       for (let cveIndex = 0; cveIndex < cveCount; cveIndex++) {
-        const severity = priority >= 90 ? "CRITICAL" : priority >= 70 ? "HIGH" : priority >= 45 ? "MEDIUM" : severities[(index + cveIndex) % severities.length]!;
-        const cvss = severity === "CRITICAL" ? 9.8 : severity === "HIGH" ? 8.1 : severity === "MEDIUM" ? 5.6 : 3.1;
+        const severity =
+          priority >= 90
+            ? "CRITICAL"
+            : priority >= 70
+              ? "HIGH"
+              : priority >= 45
+                ? "MEDIUM"
+                : severities[(index + cveIndex) % severities.length]!;
+        const cvss =
+          severity === "CRITICAL"
+            ? 9.8
+            : severity === "HIGH"
+              ? 8.1
+              : severity === "MEDIUM"
+                ? 5.6
+                : 3.1;
         const cveId = `CVE-2026-9${String(index * 10 + cveIndex + 1).padStart(4, "0")}`;
         const vulnerability: VulnerabilityRecord = {
           cve_id: cveId,
@@ -379,10 +475,20 @@ async function runSeed(): Promise<void> {
           score: cvss,
           description: `[SYNTHETIC DEMO CVE] ${severity} sample finding for ${host}; not a real NVD advisory.`,
         };
-        await db.prepare(`
+        await db
+          .prepare(
+            `
           INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
           VALUES ($1, $2, $3, $4, $5)
-        `).run(target.id, vulnerability.cve_id, vulnerability.severity, vulnerability.score, vulnerability.description);
+        `,
+          )
+          .run(
+            target.id,
+            vulnerability.cve_id,
+            vulnerability.severity,
+            vulnerability.score,
+            vulnerability.description,
+          );
       }
     }
 
@@ -391,17 +497,27 @@ async function runSeed(): Promise<void> {
       ["orphan.radar-demo.test", ChangeType.ADDED, "asset", null, "newly discovered"],
       ["retired-api.radar-demo.test", ChangeType.REMOVED, "asset", "present", null],
       ["admin.radar-demo.test", ChangeType.MUTATION, "priority", "72", "98"],
-      ["payments.radar-demo.test", ChangeType.MUTATION, "webserver", "nginx/1.18.0", "nginx/1.20.2"],
+      [
+        "payments.radar-demo.test",
+        ChangeType.MUTATION,
+        "webserver",
+        "nginx/1.18.0",
+        "nginx/1.20.2",
+      ],
       ["vpn.radar-demo.test", ChangeType.MUTATION, "vulnerabilities", "1", "2"],
       ["staging.radar-demo.test", ChangeType.MUTATION, "status_code", "302", "200"],
       ["db-gateway.radar-demo.test", ChangeType.MUTATION, "open_ports", "443", "3306,443"],
       ["docs.radar-demo.test", ChangeType.MUTATION, "cdn", "0", "1"],
     ] as const;
     for (const [host, changeType, field, oldValue, newValue] of changes) {
-      await db.prepare(`
+      await db
+        .prepare(
+          `
         INSERT INTO scan_changes (scan_id, host, change_type, field_changed, old_value, new_value, created_at)
         VALUES ($1, $2, $3, $4, $5, $6, '2026-12-01T12:00:00Z')
-      `).run(currentScan.id, host, changeType, field, oldValue, newValue);
+      `,
+        )
+        .run(currentScan.id, host, changeType, field, oldValue, newValue);
     }
 
     void platformAdminId;

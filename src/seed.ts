@@ -16,7 +16,7 @@ async function runSeed(): Promise<void> {
       .prepare(
         `
       INSERT INTO tenants (name, tenant_type, plan_tier)
-      VALUES ('Acme Corp Internal', 'company_internal', 'premium') RETURNING id
+      VALUES ('Radar Demo Internal', 'company_internal', 'premium') RETURNING id
     `,
       )
       .get<{ id: number }>();
@@ -26,7 +26,7 @@ async function runSeed(): Promise<void> {
       .prepare(
         `
       INSERT INTO organizations (name, root_domain, verified)
-      VALUES ('Acme Corporation', 'acme.com', 1) RETURNING id
+      VALUES ('Radar Demo', 'radar-demo.test', 1) RETURNING id
     `,
       )
       .get<{ id: number }>();
@@ -57,11 +57,11 @@ async function runSeed(): Promise<void> {
     `,
       )
       .run(
-        "acme.com",
+        "radar-demo.test",
         "MarkMonitor Inc.",
         "1997-01-15",
         "2028-01-15",
-        "ns1.acme.com, ns2.acme.com",
+        "ns1.radar-demo.test, ns2.radar-demo.test",
         "Raw WHOIS Data...",
       );
     await db
@@ -108,9 +108,9 @@ async function runSeed(): Promise<void> {
       return user.id;
     };
     const platformAdminId = await addUser(tenantCompany.id, "admin@platform.com", "platform_admin");
-    const ownerAcmeId = await addUser(tenantCompany.id, "owner@acme.com");
-    const employeeAcmeId = await addUser(tenantCompany.id, "employee@acme.com");
-    const auditorAcmeId = await addUser(tenantCompany.id, "auditor@acme.com");
+    const ownerAcmeId = await addUser(tenantCompany.id, "owner@radar-demo.test");
+    const employeeAcmeId = await addUser(tenantCompany.id, "employee@radar-demo.test");
+    const auditorAcmeId = await addUser(tenantCompany.id, "auditor@radar-demo.test");
     const tenantInitech = await db
       .prepare(
         `
@@ -164,7 +164,7 @@ async function runSeed(): Promise<void> {
       if (!scan) throw new Error(`No se pudo crear scan de seed para ${root}`);
       return scan.id;
     };
-    const scanAcmeId = await addScan(tenantCompany.id, ownerAcmeId, orgAcme.id, "acme.com");
+    const scanAcmeId = await addScan(tenantCompany.id, ownerAcmeId, orgAcme.id, "radar-demo.test");
     const scanInitechId = await addScan(
       tenantInitech.id,
       ownerInitechId,
@@ -204,20 +204,20 @@ async function runSeed(): Promise<void> {
     };
     const apiTargetId = await addTarget(
       scanAcmeId,
-      "api.acme.com",
+      "api.radar-demo.test",
       "192.0.2.1",
-      "https://api.acme.com",
-      "acme.com",
+      "https://api.radar-demo.test",
+      "radar-demo.test",
       "Acme API Gateway",
       1,
       1,
     );
     const vpnTargetId = await addTarget(
       scanAcmeId,
-      "vpn.acme.com",
+      "vpn.radar-demo.test",
       "192.0.2.2",
-      "https://vpn.acme.com",
-      "acme.com",
+      "https://vpn.radar-demo.test",
+      "radar-demo.test",
       "GlobalProtect Portal",
       0,
       0,
@@ -279,7 +279,7 @@ async function runSeed(): Promise<void> {
 
     const currentScan = await db.prepare(`
       INSERT INTO scans (tenant_id, user_id, organization_id, status, target_root, created_at, last_activity_at, delta_attempted_at, terminal_event_emitted_at)
-      VALUES ($1, $2, $3, 'completed', 'acme.com', '2026-12-01T12:00:00Z', '2026-12-01T12:00:00Z', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      VALUES ($1, $2, $3, 'completed', 'radar-demo.test', '2026-12-01T12:00:00Z', '2026-12-01T12:00:00Z', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       RETURNING id
     `).get<{ id: number }>(tenantCompany.id, ownerAcmeId, orgAcme.id);
     if (!currentScan) throw new Error("No se pudo crear el scan actual de demo");
@@ -325,18 +325,18 @@ async function runSeed(): Promise<void> {
 
     await db.prepare(`
       INSERT INTO targets (scan_id, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json)
-      VALUES ($1, 'retired-api.acme.com', '198.51.100.39', 'https://retired-api.acme.com', 'acme.com', 'Retired API endpoint', 'Synthetic WHOIS demo evidence', 0, 'retired-api', 'nginx/1.18.0', 410, 'DONE', 0, 0, 1, 1, 1, 1, 42, 1, 1, 3, 'complete', 'medium', '{"dns":true,"asn":true,"http":true,"whois":true,"nmap":true,"whatweb":true}')
+      VALUES ($1, 'retired-api.radar-demo.test', '198.51.100.39', 'https://retired-api.radar-demo.test', 'radar-demo.test', 'Retired API endpoint', 'Synthetic WHOIS demo evidence', 0, 'retired-api', 'nginx/1.18.0', 410, 'DONE', 0, 0, 1, 1, 1, 1, 42, 1, 1, 3, 'complete', 'medium', '{"dns":true,"asn":true,"http":true,"whois":true,"nmap":true,"whatweb":true}')
     `).run(scanAcmeId);
     // El snapshot anterior contiene una versión inicial; el actual agrega 30 assets.
     for (const [index, hostData] of demoHosts.entries()) {
       const [subdomain, ipSuffix, title, banner, status, priority, portList, cveCount] = hostData;
-      const host = `${subdomain}.acme.com`;
+      const host = `${subdomain}.radar-demo.test`;
       const ip = `198.51.100.${ipSuffix}`;
       const cdn = ["docs", "blog", "status", "cdn", "assets"].includes(subdomain) ? 1 : 0;
       const hsts = priority < 60 ? 1 : index % 2;
       const target = await db.prepare(`
         INSERT INTO targets (scan_id, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json)
-        VALUES ($1, $2, $3, $4, 'acme.com', $5, 'Synthetic WHOIS demo evidence', $6, $7, $8, $9, 'DONE', $10, $11, $12, $13, $14, $15, $16, $17, 1, $18, $19, $20, $21)
+        VALUES ($1, $2, $3, $4, 'radar-demo.test', $5, 'Synthetic WHOIS demo evidence', $6, $7, $8, $9, 'DONE', $10, $11, $12, $13, $14, $15, $16, $17, 1, $18, $19, $20, $21)
         RETURNING id
       `).get<{ id: number }>(
         currentScan.id, host, ip, status > 0 ? `https://${host}` : null, title, cdn ? 1 : 0,
@@ -351,7 +351,7 @@ async function runSeed(): Promise<void> {
         INSERT INTO infrastructure (scan_id, ip, asn, asn_owner, country, region, org, asname, reverse, hosting, iscloud, isproxy, ip_api_enriched)
         VALUES ($1, $2, $3, $4, 'US', 'California', $4, $3, $5, 1, $6, 0, 1)
         ON CONFLICT (scan_id, ip) DO NOTHING
-      `).run(currentScan.id, ip, cdn ? "AS13335" : "AS64500", cdn ? "Cloudflare Demo Edge" : "Synthetic Demo Hosting", `ptr-${subdomain}.acme.com`, cdn);
+      `).run(currentScan.id, ip, cdn ? "AS13335" : "AS64500", cdn ? "Cloudflare Demo Edge" : "Synthetic Demo Hosting", `ptr-${subdomain}.radar-demo.test`, cdn);
 
       for (const port of portList.split(",")) {
         const portNumber = Number(port);
@@ -387,15 +387,15 @@ async function runSeed(): Promise<void> {
     }
 
     const changes = [
-      ["fresh.acme.com", ChangeType.ADDED, "asset", null, "newly discovered"],
-      ["orphan.acme.com", ChangeType.ADDED, "asset", null, "newly discovered"],
-      ["retired-api.acme.com", ChangeType.REMOVED, "asset", "present", null],
-      ["admin.acme.com", ChangeType.MUTATION, "priority", "72", "98"],
-      ["payments.acme.com", ChangeType.MUTATION, "webserver", "nginx/1.18.0", "nginx/1.20.2"],
-      ["vpn.acme.com", ChangeType.MUTATION, "vulnerabilities", "1", "2"],
-      ["staging.acme.com", ChangeType.MUTATION, "status_code", "302", "200"],
-      ["db-gateway.acme.com", ChangeType.MUTATION, "open_ports", "443", "3306,443"],
-      ["docs.acme.com", ChangeType.MUTATION, "cdn", "0", "1"],
+      ["fresh.radar-demo.test", ChangeType.ADDED, "asset", null, "newly discovered"],
+      ["orphan.radar-demo.test", ChangeType.ADDED, "asset", null, "newly discovered"],
+      ["retired-api.radar-demo.test", ChangeType.REMOVED, "asset", "present", null],
+      ["admin.radar-demo.test", ChangeType.MUTATION, "priority", "72", "98"],
+      ["payments.radar-demo.test", ChangeType.MUTATION, "webserver", "nginx/1.18.0", "nginx/1.20.2"],
+      ["vpn.radar-demo.test", ChangeType.MUTATION, "vulnerabilities", "1", "2"],
+      ["staging.radar-demo.test", ChangeType.MUTATION, "status_code", "302", "200"],
+      ["db-gateway.radar-demo.test", ChangeType.MUTATION, "open_ports", "443", "3306,443"],
+      ["docs.radar-demo.test", ChangeType.MUTATION, "cdn", "0", "1"],
     ] as const;
     for (const [host, changeType, field, oldValue, newValue] of changes) {
       await db.prepare(`

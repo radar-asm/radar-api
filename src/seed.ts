@@ -1,4 +1,6 @@
 import { db, initializeDatabase } from "../infra/db";
+import type { VulnerabilityRecord } from "../helpers/cveService";
+import { ChangeType } from "./types";
 
 async function runSeed(): Promise<void> {
   await initializeDatabase();
@@ -281,6 +283,8 @@ async function runSeed(): Promise<void> {
       RETURNING id
     `).get<{ id: number }>(tenantCompany.id, ownerAcmeId, orgAcme.id);
     if (!currentScan) throw new Error("No se pudo crear el scan actual de demo");
+    await db.prepare("UPDATE scans SET created_at = $1 WHERE id = $2").run("2026-11-24T12:00:00Z", scanAcmeId);
+    await db.prepare("UPDATE scans SET created_at = $1 WHERE id = $2").run("2026-11-23T12:00:00Z", scanInitechId);
 
     await db.prepare(`
       INSERT INTO targets (scan_id, host, ip, url, root_domain, title, whois_raw, infra_type, query, webserver, status_code, scan_status, cdn, action, hsts, csp, xfo, nosniff, priority, app_status, is_server_trustful, analysis_phase, analysis_state, analysis_confidence, evidence_json)
@@ -334,23 +338,29 @@ async function runSeed(): Promise<void> {
         const severity = priority >= 90 ? "CRITICAL" : priority >= 70 ? "HIGH" : priority >= 45 ? "MEDIUM" : severities[(index + cveIndex) % severities.length]!;
         const cvss = severity === "CRITICAL" ? 9.8 : severity === "HIGH" ? 8.1 : severity === "MEDIUM" ? 5.6 : 3.1;
         const cveId = `CVE-2026-9${String(index * 10 + cveIndex + 1).padStart(4, "0")}`;
+        const vulnerability: VulnerabilityRecord = {
+          cve_id: cveId,
+          severity,
+          score: cvss,
+          description: `[SYNTHETIC DEMO CVE] ${severity} sample finding for ${host}; not a real NVD advisory.`,
+        };
         await db.prepare(`
           INSERT INTO vulnerabilities (target_id, cve_id, severity, score, description)
           VALUES ($1, $2, $3, $4, $5)
-        `).run(target.id, cveId, severity, cvss, `[SYNTHETIC DEMO CVE] ${severity} sample finding for ${host}; not a real NVD advisory.`);
+        `).run(target.id, vulnerability.cve_id, vulnerability.severity, vulnerability.score, vulnerability.description);
       }
     }
 
     const changes = [
-      ["fresh.acme.com", 1, "asset", null, "newly discovered"],
-      ["orphan.acme.com", 1, "asset", null, "newly discovered"],
-      ["retired-api.acme.com", 2, "asset", "present", null],
-      ["admin.acme.com", 3, "priority", "72", "98"],
-      ["payments.acme.com", 3, "webserver", "nginx/1.18.0", "nginx/1.20.2"],
-      ["vpn.acme.com", 3, "vulnerabilities", "1", "2"],
-      ["staging.acme.com", 3, "status_code", "302", "200"],
-      ["db-gateway.acme.com", 3, "open_ports", "443", "3306,443"],
-      ["docs.acme.com", 3, "cdn", "0", "1"],
+      ["fresh.acme.com", ChangeType.ADDED, "asset", null, "newly discovered"],
+      ["orphan.acme.com", ChangeType.ADDED, "asset", null, "newly discovered"],
+      ["retired-api.acme.com", ChangeType.REMOVED, "asset", "present", null],
+      ["admin.acme.com", ChangeType.MUTATION, "priority", "72", "98"],
+      ["payments.acme.com", ChangeType.MUTATION, "webserver", "nginx/1.18.0", "nginx/1.20.2"],
+      ["vpn.acme.com", ChangeType.MUTATION, "vulnerabilities", "1", "2"],
+      ["staging.acme.com", ChangeType.MUTATION, "status_code", "302", "200"],
+      ["db-gateway.acme.com", ChangeType.MUTATION, "open_ports", "443", "3306,443"],
+      ["docs.acme.com", ChangeType.MUTATION, "cdn", "0", "1"],
     ] as const;
     for (const [host, changeType, field, oldValue, newValue] of changes) {
       await db.prepare(`

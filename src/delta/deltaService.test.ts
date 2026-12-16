@@ -109,9 +109,9 @@ describe("computeTargetChanges", () => {
     const current = completeTarget({ asn: "AS64501" });
 
     const changes = computeTargetChanges([current], [previous]);
-    expect(
-      changes.some((change) => change.field === "asn" && change.changeType === 3),
-    ).toBe(true);
+    expect(changes.some((change) => change.field === "asn" && change.changeType === 3)).toBe(
+      true,
+    );
   });
 
   it("does not report collection changes when phase 3 is incomplete", () => {

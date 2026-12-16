@@ -14,6 +14,14 @@ export function createDeltaRouter(): Router {
     true,
   );
 
+  router.get(
+    "/api/delta/summary",
+    async (req, context): Promise<Response> =>
+      deltaController.getInfrastructureSummary(req, context!),
+    true,
+    true,
+  );
+
   router.post(
     "/api/delta",
     async (req, context): Promise<Response> => deltaController.getCustomDelta(req, context),

@@ -87,7 +87,7 @@ export function computeTargetChanges(
       const oldValue = toComparableValue(previousTarget[field]);
       const newValue = toComparableValue(currentTarget[field]);
 
-      if ((oldValue !== "" || newValue !== "") && oldValue !== newValue) {
+      if (oldValue !== "" && newValue !== "" && oldValue !== newValue) {
         changes.push({ host, changeType: 3, field, oldValue, newValue });
       }
     }

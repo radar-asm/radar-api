@@ -116,9 +116,10 @@ export class DeltaController {
           },
         }),
         {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : String(e);
 

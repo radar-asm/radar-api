@@ -1,5 +1,7 @@
 import type { PostgresScanRepository } from "../scanner/repository";
 import type { DeltaFilters } from "./deltaContract";
+import type { DeltaHistoryWindow } from "./deltaHistoryPeriod";
+import { toUtcDatabaseTimestamp } from "./deltaHistoryPeriod";
 import type { DeltaChange, DeltaTargetSnapshot, PostgresDeltaRepository } from "./deltaRepositorio";
 
 const canonicalize = (value: unknown): unknown => {
@@ -203,6 +205,11 @@ export class DeltaEngineService {
     tenantId: number,
     userId: number,
     targetRoot: string,
+    window: DeltaHistoryWindow = {
+      period: "week",
+      from: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+      to: new Date(),
+    },
   ): Promise<
     Array<{
       id: number;
@@ -212,7 +219,12 @@ export class DeltaEngineService {
       mutated: number;
     }>
   > {
-    const res = await this.scanRepository.getRecentScansHistory(tenantId, userId, targetRoot);
-    return res;
+    return this.scanRepository.getRecentScansHistory(
+      tenantId,
+      userId,
+      targetRoot,
+      toUtcDatabaseTimestamp(window.from),
+      toUtcDatabaseTimestamp(window.to),
+    );
   }
 }

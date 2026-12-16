@@ -42,10 +42,7 @@ function percentage(count: number, total: number): number {
   return Math.round((count / total) * 1000) / 10;
 }
 
-function compareCategories(
-  left: DeltaSummaryCategory,
-  right: DeltaSummaryCategory,
-): number {
+function compareCategories(left: DeltaSummaryCategory, right: DeltaSummaryCategory): number {
   return right.count - left.count || left.category.localeCompare(right.category);
 }
 

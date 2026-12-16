@@ -2,6 +2,7 @@ import { ERROR } from "../../helpers/errorHelper";
 import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { AuthContext } from "../types";
 import { validateDeltaPayload } from "./deltaContract";
+import { parseDeltaHistoryWindow } from "./deltaHistoryPeriod";
 import { type DeltaEngineService } from "./deltaService";
 
 export class DeltaController {
@@ -85,16 +86,40 @@ export class DeltaController {
         });
       }
 
+      const windowResult = parseDeltaHistoryWindow({
+        period: url.searchParams.get("period"),
+        month: url.searchParams.get("month"),
+        year: url.searchParams.get("year"),
+      });
+      if (!windowResult.ok) {
+        return new Response(JSON.stringify({ error: windowResult.error }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
       const historic = await this.deltaService.getLastsChanges(
         tenantId,
         context.userId,
         normalizedDomain,
+        windowResult.value,
       );
 
-      return new Response(JSON.stringify({ success: true, data: historic }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: historic,
+          meta: {
+            period: windowResult.value.period,
+            from: windowResult.value.from.toISOString(),
+            to: windowResult.value.to.toISOString(),
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : String(e);
 

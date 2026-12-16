@@ -65,6 +65,10 @@ export const closedSchemaTables = `
     FOREIGN KEY(organization_id) REFERENCES organizations(id)
   );
 
+  CREATE INDEX IF NOT EXISTS idx_scans_delta_history
+    ON scans (target_root, tenant_id, created_at DESC)
+    WHERE status = 'completed';
+
   CREATE TABLE IF NOT EXISTS infrastructure (
     scan_id INTEGER NOT NULL,
     ip TEXT NOT NULL,

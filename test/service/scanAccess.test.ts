@@ -88,16 +88,30 @@ describe("scan access and auditor organization history", (): void => {
     } as unknown as PostgresDatabase;
     const repository = new PostgresScanRepository(database);
 
-    await repository.getRecentScansHistory(7, 42, "example.com");
+    await repository.getRecentScansHistory(
+      7,
+      42,
+      "example.com",
+      "2026-11-01 00:00:00.000",
+      "2026-11-08 00:00:00.000",
+    );
 
     expect(capturedQuery).toContain("s.target_root = $1");
     expect(capturedQuery).toContain("s.status = 'completed'");
+    expect(capturedQuery).toContain("s.created_at >= $4::timestamp");
+    expect(capturedQuery).toContain("s.created_at < $5::timestamp");
     expect(capturedQuery).toContain("s.tenant_id = $2 AND s.user_id = $3");
     expect(capturedQuery).toContain(
       "membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')",
     );
-    expect(capturedQuery).toContain("LIMIT $4");
-    expect(capturedParameters).toEqual(["example.com", 7, 42, 5]);
+    expect(capturedQuery).not.toContain("LIMIT");
+    expect(capturedParameters).toEqual([
+      "example.com",
+      7,
+      42,
+      "2026-11-01 00:00:00.000",
+      "2026-11-08 00:00:00.000",
+    ]);
   });
 
   test("does not query delta changes when the actor cannot access the scan", async (): Promise<void> => {

@@ -8,6 +8,9 @@ export type DeltaScanInfo = {
 
 export type DeltaTargetSnapshot = {
   host: string;
+  scan_status?: string;
+  analysis_phase?: number;
+  analysis_state?: string;
   [field: string]: unknown;
 };
 
@@ -46,8 +49,69 @@ export class PostgresDeltaRepository {
   async getTargetsForScan(scanId: number): Promise<DeltaTargetSnapshot[]> {
     return this.db
       .prepare(
-        `SELECT host, ip, status_code, webserver, app_status, title
-         FROM targets WHERE scan_id = $1`,
+        `SELECT
+          t.host,
+          t.scan_status,
+          t.analysis_phase,
+          t.analysis_state,
+          t.ip,
+          t.status_code,
+          t.webserver,
+          t.app_status,
+          t.title,
+          t.cdn,
+          t.infra_type,
+          t.hsts,
+          t.csp,
+          t.xfo,
+          t.nosniff,
+          i.asn,
+          i.asn_owner,
+          i.country,
+          i.iscloud,
+          i.isproxy,
+          i.hosting,
+          i.org,
+          i.asname,
+          i.region,
+          i.reverse,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'port', p.port,
+                'protocol', p.protocol,
+                'transport', p.transport,
+                'service', p.service,
+                'version', p.version
+              ) ORDER BY p.port, p.protocol, p.transport
+            )
+            FROM ports p
+            WHERE p.target_id = t.id
+          ), '[]'::jsonb) AS ports,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object('name', hs.name, 'version', hs.version)
+              ORDER BY hs.name, hs.version
+            )
+            FROM http_stack hs
+            WHERE hs.target_id = t.id
+          ), '[]'::jsonb) AS http_stack,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'cveId', v.cve_id,
+                'severity', v.severity,
+                'score', v.score
+              ) ORDER BY v.cve_id
+            )
+            FROM vulnerabilities v
+            WHERE v.target_id = t.id
+          ), '[]'::jsonb) AS vulnerabilities
+         FROM targets t
+         LEFT JOIN infrastructure i
+           ON i.scan_id = t.scan_id AND i.ip = t.ip
+         WHERE t.scan_id = $1
+         ORDER BY t.host ASC`,
       )
       .all<DeltaTargetSnapshot>(scanId);
   }
@@ -121,5 +185,98 @@ export class PostgresDeltaRepository {
       newValue: string | null;
       createdAt: string;
     }>(...params);
+  }
+  async getInfrastructureSummary(
+    organizationId: number,
+    tenantId: number,
+    userId: number,
+  ): Promise<{
+    totalScans: number;
+    phase3Scans: number;
+    totalChanges: number;
+    categories: Array<{ category: string; count: number }>;
+  } | null> {
+    const membership = await this.db
+      .prepare(
+        `SELECT 1 AS valid
+         FROM tenant_organizations
+         WHERE organization_id = $1
+           AND tenant_id = $2
+           AND user_id = $3
+           AND granted_role IN ('internal_owner', 'external_auditor', 'viewer')
+         LIMIT 1`,
+      )
+      .get<{ valid: number }>(organizationId, tenantId, userId);
+    if (!membership) return null;
+
+    const totals = await this.db
+      .prepare(
+        `SELECT
+          COUNT(*)::INTEGER AS "totalScans",
+          COUNT(*) FILTER (
+            WHERE EXISTS (
+              SELECT 1
+              FROM targets t
+              WHERE t.scan_id = s.id
+                AND t.analysis_phase >= 3
+                AND t.analysis_state = 'complete'
+            )
+          )::INTEGER AS "phase3Scans"
+         FROM scans s
+         WHERE s.organization_id = $1
+           AND s.tenant_id = $2
+           AND s.status = 'completed'`,
+      )
+      .get<{ totalScans: number; phase3Scans: number }>(organizationId, tenantId);
+
+    const totalChangesRow = await this.db
+      .prepare(
+        `SELECT COUNT(*)::INTEGER AS "totalChanges"
+         FROM scan_changes sc
+         JOIN scans s ON s.id = sc.scan_id
+         WHERE s.organization_id = $1
+           AND s.tenant_id = $2
+           AND s.status = 'completed'`,
+      )
+      .get<{ totalChanges: number }>(organizationId, tenantId);
+
+    const categories = await this.db
+      .prepare(
+        `SELECT
+          CASE
+            WHEN sc.change_type = 1 THEN 'host.discovered'
+            WHEN sc.change_type = 2 THEN 'host.removed'
+            WHEN sc.field_changed = 'ports' THEN 'ports.changed'
+            WHEN sc.field_changed = 'http_stack' THEN 'technology.changed'
+            WHEN sc.field_changed = 'vulnerabilities' THEN 'vulnerabilities.changed'
+            WHEN sc.field_changed IN ('hsts', 'csp', 'xfo', 'nosniff') THEN 'security_headers.changed'
+            WHEN sc.field_changed = 'ip' THEN 'network.ip_changed'
+            WHEN sc.field_changed IN (
+              'asn', 'asn_owner', 'country', 'iscloud', 'isproxy', 'hosting',
+              'org', 'asname', 'region', 'reverse'
+            ) THEN 'infrastructure.changed'
+            WHEN sc.field_changed IN (
+              'webserver', 'status_code', 'title', 'app_status', 'cdn', 'infra_type'
+            ) THEN 'http_metadata.changed'
+            ELSE 'unclassified.changed'
+          END AS category,
+          COUNT(*)::INTEGER AS count
+         FROM scan_changes sc
+         JOIN scans s ON s.id = sc.scan_id
+         WHERE s.organization_id = $1
+           AND s.tenant_id = $2
+           AND s.status = 'completed'
+         GROUP BY category
+         ORDER BY count DESC, category ASC
+         LIMIT 10`,
+      )
+      .all<{ category: string; count: number }>(organizationId, tenantId);
+
+    return {
+      totalScans: totals?.totalScans ?? 0,
+      phase3Scans: totals?.phase3Scans ?? 0,
+      totalChanges: totalChangesRow?.totalChanges ?? 0,
+      categories,
+    };
   }
 }

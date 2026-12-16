@@ -12,7 +12,7 @@ const canonicalize = (value: unknown): unknown => {
     return Object.fromEntries(
       Object.entries(value)
         .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, nestedValue]) => [key, canonicalize(nestedValue)]),
+        .map(([key, nestedValue]) => [key, canonicalize(nestedValue)] as const),
     );
   }
   return value;

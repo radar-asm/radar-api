@@ -8,6 +8,9 @@ export type DeltaScanInfo = {
 
 export type DeltaTargetSnapshot = {
   host: string;
+  scan_status?: string;
+  analysis_phase?: number;
+  analysis_state?: string;
   [field: string]: unknown;
 };
 
@@ -46,8 +49,56 @@ export class PostgresDeltaRepository {
   async getTargetsForScan(scanId: number): Promise<DeltaTargetSnapshot[]> {
     return this.db
       .prepare(
-        `SELECT host, ip, status_code, webserver, app_status, title
-         FROM targets WHERE scan_id = $1`,
+        `SELECT
+          t.host,
+          t.scan_status,
+          t.analysis_phase,
+          t.analysis_state,
+          t.ip,
+          t.status_code,
+          t.webserver,
+          t.app_status,
+          t.title,
+          t.cdn,
+          t.infra_type,
+          t.hsts,
+          t.csp,
+          t.xfo,
+          t.nosniff,
+          i.asn,
+          i.asn_owner,
+          i.country,
+          i.iscloud,
+          i.isproxy,
+          i.hosting,
+          i.org,
+          i.asname,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'port', p.port,
+                'protocol', p.protocol,
+                'transport', p.transport,
+                'service', p.service,
+                'version', p.version
+              ) ORDER BY p.port, p.protocol, p.transport
+            )
+            FROM ports p
+            WHERE p.target_id = t.id
+          ), '[]'::jsonb) AS ports,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object('name', hs.name, 'version', hs.version)
+              ORDER BY hs.name, hs.version
+            )
+            FROM http_stack hs
+            WHERE hs.target_id = t.id
+          ), '[]'::jsonb) AS http_stack
+         FROM targets t
+         LEFT JOIN infrastructure i
+           ON i.scan_id = t.scan_id AND i.ip = t.ip
+         WHERE t.scan_id = $1
+         ORDER BY t.host ASC`,
       )
       .all<DeltaTargetSnapshot>(scanId);
   }

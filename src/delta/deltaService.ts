@@ -4,9 +4,11 @@ import type { DeltaChange, DeltaTargetSnapshot, PostgresDeltaRepository } from "
 
 const canonicalize = (value: unknown): unknown => {
   if (Array.isArray(value)) {
-    return value.map(canonicalize).sort((left, right) =>
-      String(JSON.stringify(left)).localeCompare(String(JSON.stringify(right))),
-    );
+    return value
+      .map(canonicalize)
+      .sort((left, right) =>
+        String(JSON.stringify(left)).localeCompare(String(JSON.stringify(right))),
+      );
   }
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
@@ -51,6 +53,15 @@ const TARGET_FIELDS = [
 ] as const;
 
 const PHASE_THREE_FIELDS = ["ports", "http_stack", "vulnerabilities"] as const;
+
+type FilteredDeltaChange = {
+  host: string;
+  changeType: number;
+  field: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  createdAt: string;
+};
 
 function isPhaseThreeComplete(target: DeltaTargetSnapshot): boolean {
   return Number(target.analysis_phase ?? 0) >= 3 && target.analysis_state === "complete";
@@ -178,16 +189,7 @@ export class DeltaEngineService {
     filters: DeltaFilters | undefined,
     tenantId: number,
     userId: number,
-  ): Promise<
-    Array<{
-      host: string;
-      changeType: number;
-      field: string | null;
-      oldValue: string | null;
-      newValue: string | null;
-      createdAt: string;
-    }> | null
-  > {
+  ): Promise<FilteredDeltaChange[] | null> {
     const scanTenantId = await this.scanRepository.getAccessibleScanTenantId(
       currentId,
       tenantId,

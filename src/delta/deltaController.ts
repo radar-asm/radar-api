@@ -106,10 +106,7 @@ export class DeltaController {
       });
     }
   };
-  getInfrastructureSummary = async (
-    req: Request,
-    context: AuthContext,
-  ): Promise<Response> => {
+  getInfrastructureSummary = async (req: Request, context: AuthContext): Promise<Response> => {
     try {
       const url = new URL(req.url);
       const organizationId = Number(url.searchParams.get("organizationId"));
@@ -145,5 +142,4 @@ export class DeltaController {
       });
     }
   };
-
 }

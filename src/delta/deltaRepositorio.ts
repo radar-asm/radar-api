@@ -73,6 +73,8 @@ export class PostgresDeltaRepository {
           i.hosting,
           i.org,
           i.asname,
+          i.region,
+          i.reverse,
           COALESCE((
             SELECT jsonb_agg(
               jsonb_build_object(
@@ -93,7 +95,18 @@ export class PostgresDeltaRepository {
             )
             FROM http_stack hs
             WHERE hs.target_id = t.id
-          ), '[]'::jsonb) AS http_stack
+          ), '[]'::jsonb) AS http_stack,
+          COALESCE((
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'cveId', v.cve_id,
+                'severity', v.severity,
+                'score', v.score
+              ) ORDER BY v.cve_id
+            )
+            FROM vulnerabilities v
+            WHERE v.target_id = t.id
+          ), '[]'::jsonb) AS vulnerabilities
          FROM targets t
          LEFT JOIN infrastructure i
            ON i.scan_id = t.scan_id AND i.ip = t.ip

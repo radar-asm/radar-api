@@ -153,5 +153,4 @@ export class DeltaEngineService {
     );
     return summary ? buildDeltaSummary(summary) : null;
   }
-
 }

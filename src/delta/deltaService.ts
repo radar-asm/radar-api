@@ -83,7 +83,18 @@ export function computeTargetChanges(
       continue;
     }
 
-    for (const field of TARGET_FIELDS) {
+    if (isPhaseTwoAvailable(currentTarget) && isPhaseTwoAvailable(previousTarget)) {
+      for (const field of TARGET_FIELDS) {
+        const oldValue = toComparableValue(previousTarget[field]);
+        const newValue = toComparableValue(currentTarget[field]);
+
+        if (oldValue !== newValue) {
+          changes.push({ host, changeType: 3, field, oldValue, newValue });
+        }
+      }
+    }
+
+    for (const field of INFRASTRUCTURE_FIELDS) {
       const oldValue = toComparableValue(previousTarget[field]);
       const newValue = toComparableValue(currentTarget[field]);
 

@@ -42,13 +42,17 @@ function percentage(count: number, total: number): number {
   return Math.round((count / total) * 1000) / 10;
 }
 
+function compareCategories(
+  left: DeltaSummaryCategory,
+  right: DeltaSummaryCategory,
+): number {
+  return right.count - left.count || left.category.localeCompare(right.category);
+}
+
 export function buildDeltaSummary(
   input: DeltaInfrastructureSummaryInput,
 ): DeltaInfrastructureSummary {
-  const sortedCategories = [...input.categories].sort(
-    (left, right) =>
-      right.count - left.count || left.category.localeCompare(right.category),
-  );
+  const sortedCategories = [...input.categories].sort(compareCategories);
   const topCategories = sortedCategories.slice(0, 10);
   const topTotal = topCategories.reduce((total, category) => total + category.count, 0);
   const otherChanges = Math.max(0, input.totalChanges - topTotal);

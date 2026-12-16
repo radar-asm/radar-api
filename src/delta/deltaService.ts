@@ -229,6 +229,7 @@ export class DeltaEngineService {
       toUtcDatabaseTimestamp(window.to),
     );
   }
+
   async getInfrastructureSummary(
     organizationId: number,
     tenantId: number,

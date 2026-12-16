@@ -33,10 +33,9 @@ describe("organization-wide Delta summary repository", () => {
       .prepare(
         "INSERT INTO organizations (name, root_domain, verified) VALUES ($1, $2, 1) RETURNING id",
       )
-      .get<{ id: number }>(
-        "Delta summary organization",
-        `delta-summary-${crypto.randomUUID()}.example`,
-      );
+      .get<{
+        id: number;
+      }>("Delta summary organization", `delta-summary-${crypto.randomUUID()}.example`);
     if (!organization) throw new Error("No se pudo crear la organización de prueba.");
     organizationId = organization.id;
 

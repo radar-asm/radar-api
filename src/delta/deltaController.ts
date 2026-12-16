@@ -139,7 +139,7 @@ export class DeltaController {
     try {
       const url = new URL(req.url);
       const rawOrganizationId = url.searchParams.get("organizationId");
-      if (!rawOrganizationId || !/^[1-9]\\d*$/.test(rawOrganizationId)) {
+      if (!rawOrganizationId || !/^[1-9]\d*$/.test(rawOrganizationId)) {
         return new Response(
           JSON.stringify({ error: "organizationId must be a valid number" }),
           {

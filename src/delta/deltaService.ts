@@ -46,6 +46,8 @@ const TARGET_FIELDS = [
   "hosting",
   "org",
   "asname",
+  "region",
+  "reverse",
 ] as const;
 
 const PHASE_THREE_FIELDS = ["ports", "http_stack", "vulnerabilities"] as const;

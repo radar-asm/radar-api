@@ -1412,7 +1412,8 @@ export class PostgresScanRepository {
     tenantId: number,
     userId: number,
     targetRoot: string,
-    limit = 5,
+    from: string,
+    to: string,
   ): Promise<
     Array<{
       id: number;
@@ -1431,6 +1432,8 @@ export class PostgresScanRepository {
         COUNT(CASE WHEN sc.change_type = 3 THEN 1 END)::INTEGER AS mutated
       FROM scans s LEFT JOIN scan_changes sc ON s.id = sc.scan_id
       WHERE s.target_root = $1 AND s.status = 'completed'
+        AND s.created_at >= $4::timestamp
+        AND s.created_at < $5::timestamp
         AND (
           (s.tenant_id = $2 AND s.user_id = $3)
           OR EXISTS (
@@ -1441,10 +1444,10 @@ export class PostgresScanRepository {
               AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
-      GROUP BY s.id, s.created_at ORDER BY s.created_at DESC LIMIT $4
+      GROUP BY s.id, s.created_at ORDER BY s.created_at DESC
     `,
       )
-      .all(targetRoot, tenantId, userId, limit);
+      .all(targetRoot, tenantId, userId, from, to);
   }
 
   async getTargetBaseInfo(

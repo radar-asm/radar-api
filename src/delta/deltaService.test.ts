@@ -59,6 +59,17 @@ describe("computeTargetChanges", () => {
     );
   });
 
+  it("records vulnerability inventory changes", () => {
+    const previous = completeTarget();
+    const current = completeTarget({
+      vulnerabilities: [{ cveId: "CVE-2026-1234", severity: "HIGH", score: 8.1 }],
+    });
+
+    expect(computeTargetChanges([current], [previous])).toContainEqual(
+      expect.objectContaining({ host: current.host, field: "vulnerabilities", changeType: 3 }),
+    );
+  });
+
   it("records security header changes", () => {
     const previous = completeTarget();
     const current = completeTarget({ csp: 0 });

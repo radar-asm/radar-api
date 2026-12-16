@@ -5,7 +5,7 @@ import type { DeltaChange, DeltaTargetSnapshot, PostgresDeltaRepository } from "
 const canonicalize = (value: unknown): unknown => {
   if (Array.isArray(value)) {
     return value.map(canonicalize).sort((left, right) =>
-      JSON.stringify(left).localeCompare(JSON.stringify(right)),
+      String(JSON.stringify(left)).localeCompare(String(JSON.stringify(right))),
     );
   }
   if (value !== null && typeof value === "object") {
@@ -23,7 +23,7 @@ const toComparableValue = (raw: unknown): string => {
   if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
     return String(raw).trim();
   }
-  return JSON.stringify(canonicalize(raw));
+  return JSON.stringify(canonicalize(raw)) ?? "";
 };
 
 const TARGET_FIELDS = [
@@ -48,7 +48,7 @@ const TARGET_FIELDS = [
   "asname",
 ] as const;
 
-const PHASE_THREE_FIELDS = ["ports", "http_stack"] as const;
+const PHASE_THREE_FIELDS = ["ports", "http_stack", "vulnerabilities"] as const;
 
 function isPhaseThreeComplete(target: DeltaTargetSnapshot): boolean {
   return Number(target.analysis_phase ?? 0) >= 3 && target.analysis_state === "complete";

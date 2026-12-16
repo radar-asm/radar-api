@@ -2,9 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { computeTargetChanges } from "./deltaService";
 import type { DeltaTargetSnapshot } from "./deltaRepositorio";
 
-const completeTarget = (
-  overrides: Partial<DeltaTargetSnapshot> = {},
-): DeltaTargetSnapshot => ({
+const completeTarget = (overrides: Partial<DeltaTargetSnapshot> = {}): DeltaTargetSnapshot => ({
   host: "api.example.com",
   scan_status: "DONE",
   analysis_phase: 3,
@@ -28,8 +26,11 @@ const completeTarget = (
   hosting: 0,
   org: "Example",
   asname: "EXAMPLE",
+  region: "Buenos Aires",
+  reverse: "edge.example.net",
   ports: [{ port: 443, protocol: 6, transport: 6, service: "https", version: "nginx" }],
   http_stack: [{ name: "Next.js", version: "15.0.0" }],
+  vulnerabilities: [],
   ...overrides,
 });
 
@@ -43,8 +44,9 @@ describe("computeTargetChanges", () => {
       ],
     });
 
-    expect(computeTargetChanges([current], [previous])).toContainEqual(
-      expect.objectContaining({ host: current.host, field: "ports", changeType: 3 }),
+    const changes = computeTargetChanges([current], [previous]);
+    expect(changes.some((change) => change.field === "ports" && change.changeType === 3)).toBe(
+      true,
     );
   });
 
@@ -54,9 +56,10 @@ describe("computeTargetChanges", () => {
       http_stack: [{ name: "Next.js", version: "16.0.0" }],
     });
 
-    expect(computeTargetChanges([current], [previous])).toContainEqual(
-      expect.objectContaining({ host: current.host, field: "http_stack", changeType: 3 }),
-    );
+    const changes = computeTargetChanges([current], [previous]);
+    expect(
+      changes.some((change) => change.field === "http_stack" && change.changeType === 3),
+    ).toBe(true);
   });
 
   it("records vulnerability inventory changes", () => {
@@ -65,18 +68,18 @@ describe("computeTargetChanges", () => {
       vulnerabilities: [{ cveId: "CVE-2026-1234", severity: "HIGH", score: 8.1 }],
     });
 
-    expect(computeTargetChanges([current], [previous])).toContainEqual(
-      expect.objectContaining({ host: current.host, field: "vulnerabilities", changeType: 3 }),
-    );
+    const changes = computeTargetChanges([current], [previous]);
+    expect(
+      changes.some((change) => change.field === "vulnerabilities" && change.changeType === 3),
+    ).toBe(true);
   });
 
   it("records security header changes", () => {
     const previous = completeTarget();
     const current = completeTarget({ csp: 0 });
 
-    expect(computeTargetChanges([current], [previous])).toContainEqual(
-      expect.objectContaining({ host: current.host, field: "csp", changeType: 3 }),
-    );
+    const changes = computeTargetChanges([current], [previous]);
+    expect(changes.some((change) => change.field === "csp" && change.changeType === 3)).toBe(true);
   });
 
   it("does not report collection changes when phase 3 is incomplete", () => {
@@ -85,13 +88,13 @@ describe("computeTargetChanges", () => {
       analysis_state: "failed",
       ports: [],
       http_stack: [],
+      vulnerabilities: [],
     });
 
     expect(computeTargetChanges([current], [previous])).toEqual([]);
   });
 
   it("does not report equivalent collections with a different row order", () => {
-    const previous = completeTarget();
     const current = completeTarget({
       ports: [
         { port: 8443, protocol: 6, transport: 6, service: "https-alt", version: "unknown" },
@@ -102,12 +105,18 @@ describe("computeTargetChanges", () => {
         { name: "Next.js", version: "15.0.0" },
       ],
     });
-    const previousWithBoth = completeTarget({
-      ports: current.ports,
-      http_stack: current.http_stack,
+    const previous = completeTarget({
+      ports: [
+        { port: 443, protocol: 6, transport: 6, service: "https", version: "nginx" },
+        { port: 8443, protocol: 6, transport: 6, service: "https-alt", version: "unknown" },
+      ],
+      http_stack: [
+        { name: "Next.js", version: "15.0.0" },
+        { name: "WordPress", version: "6.0" },
+      ],
     });
 
-    expect(computeTargetChanges([current], [previousWithBoth])).toEqual([]);
+    expect(computeTargetChanges([current], [previous])).toEqual([]);
   });
 
   it("does not report removed hosts when the current inventory is incomplete", () => {

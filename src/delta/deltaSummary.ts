@@ -34,7 +34,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   "network.ip_changed": "IP address changes",
   "infrastructure.changed": "Infrastructure changes",
   "http_metadata.changed": "HTTP metadata changes",
-  other: "Other changes",
+  "unclassified.changed": "Unclassified changes",
 };
 
 function percentage(count: number, total: number): number {

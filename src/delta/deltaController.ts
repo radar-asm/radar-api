@@ -106,4 +106,44 @@ export class DeltaController {
       });
     }
   };
+  getInfrastructureSummary = async (
+    req: Request,
+    context: AuthContext,
+  ): Promise<Response> => {
+    try {
+      const url = new URL(req.url);
+      const organizationId = Number(url.searchParams.get("organizationId"));
+      if (!Number.isSafeInteger(organizationId) || organizationId <= 0) {
+        return new Response(JSON.stringify({ error: "organizationId must be a valid number" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const summary = await this.deltaService.getInfrastructureSummary(
+        organizationId,
+        context.tenantId,
+        context.userId,
+      );
+      if (summary === null) {
+        return new Response(JSON.stringify({ error: "Organization not found" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify({ success: true, data: summary }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[DELTA_SUMMARY_ERROR]:", message);
+      return new Response(JSON.stringify({ error: ERROR.INTERNAL_SERVER_ERROR }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  };
+
 }

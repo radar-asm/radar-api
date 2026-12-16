@@ -44,6 +44,9 @@ const TARGET_FIELDS = [
   "csp",
   "xfo",
   "nosniff",
+] as const;
+
+const INFRASTRUCTURE_FIELDS = [
   "asn",
   "asn_owner",
   "country",
@@ -67,6 +70,10 @@ type FilteredDeltaChange = {
   createdAt: string;
 };
 
+function isPhaseTwoAvailable(target: DeltaTargetSnapshot): boolean {
+  return Number(target.analysis_phase ?? 0) >= 2 && target.analysis_state !== "failed";
+}
+
 function isPhaseThreeComplete(target: DeltaTargetSnapshot): boolean {
   return Number(target.analysis_phase ?? 0) >= 3 && target.analysis_state === "complete";
 }
@@ -87,7 +94,18 @@ export function computeTargetChanges(
       continue;
     }
 
-    for (const field of TARGET_FIELDS) {
+    if (isPhaseTwoAvailable(currentTarget) && isPhaseTwoAvailable(previousTarget)) {
+      for (const field of TARGET_FIELDS) {
+        const oldValue = toComparableValue(previousTarget[field]);
+        const newValue = toComparableValue(currentTarget[field]);
+
+        if (oldValue !== newValue) {
+          changes.push({ host, changeType: 3, field, oldValue, newValue });
+        }
+      }
+    }
+
+    for (const field of INFRASTRUCTURE_FIELDS) {
       const oldValue = toComparableValue(previousTarget[field]);
       const newValue = toComparableValue(currentTarget[field]);
 

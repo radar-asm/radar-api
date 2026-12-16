@@ -82,11 +82,36 @@ describe("computeTargetChanges", () => {
     expect(changes.some((change) => change.field === "csp" && change.changeType === 3)).toBe(true);
   });
 
-  it("does not treat missing scalar observations as removals", () => {
+  it("records a scalar value becoming unavailable after a complete phase-two observation", () => {
+    const previous = completeTarget({ title: "API" });
+    const current = completeTarget({ title: null });
+
+    const changes = computeTargetChanges([current], [previous]);
+    expect(changes.some((change) => change.field === "title" && change.changeType === 3)).toBe(
+      true,
+    );
+  });
+
+  it("does not compare scalar fields when the current observation failed", () => {
     const previous = completeTarget({ ip: "192.0.2.10", title: "API", csp: 1 });
-    const current = completeTarget({ ip: null, title: null, csp: null });
+    const current = completeTarget({
+      analysis_state: "failed",
+      ip: null,
+      title: null,
+      csp: null,
+    });
 
     expect(computeTargetChanges([current], [previous])).toEqual([]);
+  });
+
+  it("records infrastructure metadata changes when both observations are known", () => {
+    const previous = completeTarget({ asn: "AS64500" });
+    const current = completeTarget({ asn: "AS64501" });
+
+    const changes = computeTargetChanges([current], [previous]);
+    expect(changes.some((change) => change.field === "asn" && change.changeType === 3)).toBe(
+      true,
+    );
   });
 
   it("does not report collection changes when phase 3 is incomplete", () => {

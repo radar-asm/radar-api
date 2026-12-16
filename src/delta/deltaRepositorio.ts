@@ -194,7 +194,7 @@ export class PostgresDeltaRepository {
             WHEN sc.field_changed IN (
               'webserver', 'status_code', 'title', 'app_status', 'cdn', 'infra_type'
             ) THEN 'http_metadata.changed'
-            ELSE 'other'
+            ELSE 'unclassified.changed'
           END AS category,
           COUNT(*)::INTEGER AS count
          FROM scan_changes sc

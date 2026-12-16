@@ -1,5 +1,7 @@
 import type { PostgresScanRepository } from "../scanner/repository";
 import type { DeltaFilters } from "./deltaContract";
+import { buildDeltaSummary } from "./deltaSummary";
+import type { DeltaInfrastructureSummary } from "./deltaSummary";
 import type { DeltaHistoryWindow } from "./deltaHistoryPeriod";
 import { toUtcDatabaseTimestamp } from "./deltaHistoryPeriod";
 import type { DeltaChange, DeltaTargetSnapshot, PostgresDeltaRepository } from "./deltaRepositorio";
@@ -226,5 +228,17 @@ export class DeltaEngineService {
       toUtcDatabaseTimestamp(window.from),
       toUtcDatabaseTimestamp(window.to),
     );
+  }
+  async getInfrastructureSummary(
+    organizationId: number,
+    tenantId: number,
+    userId: number,
+  ): Promise<DeltaInfrastructureSummary | null> {
+    const summary = await this.deltaRepository.getInfrastructureSummary(
+      organizationId,
+      tenantId,
+      userId,
+    );
+    return summary ? buildDeltaSummary(summary) : null;
   }
 }

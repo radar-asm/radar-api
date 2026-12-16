@@ -129,7 +129,11 @@ export class DeltaEngineService {
     tenantId: number,
     userId: number,
     targetRoot: string,
-    window: DeltaHistoryWindow,
+    window: DeltaHistoryWindow = {
+      period: "week",
+      from: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+      to: new Date(),
+    },
   ): Promise<
     Array<{
       id: number;

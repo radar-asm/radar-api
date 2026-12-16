@@ -1,5 +1,7 @@
 import type { PostgresScanRepository } from "../scanner/repository";
 import type { DeltaFilters } from "./deltaContract";
+import { buildDeltaSummary } from "./deltaSummary";
+import type { DeltaInfrastructureSummary } from "./deltaSummary";
 import type { DeltaChange, DeltaTargetSnapshot, PostgresDeltaRepository } from "./deltaRepositorio";
 
 const toComparableValue = (raw: unknown): string => {
@@ -139,4 +141,17 @@ export class DeltaEngineService {
     const res = await this.scanRepository.getRecentScansHistory(tenantId, userId, targetRoot);
     return res;
   }
+  async getInfrastructureSummary(
+    organizationId: number,
+    tenantId: number,
+    userId: number,
+  ): Promise<DeltaInfrastructureSummary | null> {
+    const summary = await this.deltaRepository.getInfrastructureSummary(
+      organizationId,
+      tenantId,
+      userId,
+    );
+    return summary ? buildDeltaSummary(summary) : null;
+  }
+
 }

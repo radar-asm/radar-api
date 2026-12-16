@@ -82,6 +82,13 @@ describe("computeTargetChanges", () => {
     expect(changes.some((change) => change.field === "csp" && change.changeType === 3)).toBe(true);
   });
 
+  it("does not treat missing scalar observations as removals", () => {
+    const previous = completeTarget({ ip: "192.0.2.10", title: "API", csp: 1 });
+    const current = completeTarget({ ip: null, title: null, csp: null });
+
+    expect(computeTargetChanges([current], [previous])).toEqual([]);
+  });
+
   it("does not report collection changes when phase 3 is incomplete", () => {
     const previous = completeTarget();
     const current = completeTarget({

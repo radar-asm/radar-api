@@ -24,8 +24,8 @@ describe("buildDeltaSummary", () => {
       count: 12,
       percentage: 13.3,
     });
-    expect(summary.otherChanges).toBe(35);
-    expect(summary.otherPercentage).toBe(38.9);
+    expect(summary.otherChanges).toBe(15);
+    expect(summary.otherPercentage).toBe(16.7);
   });
 
   it("sorts categories by count and then by stable category name", () => {

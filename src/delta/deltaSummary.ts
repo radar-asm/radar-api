@@ -45,8 +45,9 @@ function percentage(count: number, total: number): number {
 export function buildDeltaSummary(
   input: DeltaInfrastructureSummaryInput,
 ): DeltaInfrastructureSummary {
-  const sortedCategories = [...input.categories].sort((left, right) =>
-    right.count - left.count || left.category.localeCompare(right.category),
+  const sortedCategories = [...input.categories].sort(
+    (left, right) =>
+      right.count - left.count || left.category.localeCompare(right.category),
   );
   const topCategories = sortedCategories.slice(0, 10);
   const topTotal = topCategories.reduce((total, category) => total + category.count, 0);

@@ -59,7 +59,9 @@ describe("computeTargetChanges", () => {
     const changes = computeTargetChanges([current], [previous]);
     expect(
       changes.some((change) => change.field === "http_stack" && change.changeType === 3),
-    ).toBe(true);
+    ).toBe(
+      true,
+    );
   });
 
   it("records vulnerability inventory changes", () => {

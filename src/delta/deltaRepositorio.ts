@@ -215,5 +215,4 @@ export class PostgresDeltaRepository {
       categories,
     };
   }
-
 }

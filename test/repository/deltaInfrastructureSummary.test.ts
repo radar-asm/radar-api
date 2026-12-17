@@ -129,6 +129,26 @@ describe("organization-wide Delta summary repository", () => {
     });
   });
 
+  test("returns zero aggregates for an empty selected period", async () => {
+    const summary = await deltaRepository.getInfrastructureSummary(
+      organizationId,
+      tenantId,
+      userId,
+      {
+        period: "year",
+        from: new Date("9998-01-01T00:00:00.000Z"),
+        to: new Date("9999-01-01T00:00:00.000Z"),
+      },
+    );
+
+    expect(summary).toEqual({
+      totalScans: 0,
+      phase3Scans: 0,
+      totalChanges: 0,
+      categories: [],
+    });
+  });
+
   test("limits last_scan summaries to the latest completed scan", async () => {
     const summary = await deltaRepository.getInfrastructureSummary(
       organizationId,

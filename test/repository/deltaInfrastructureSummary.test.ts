@@ -130,6 +130,7 @@ describe("organization-wide Delta summary repository", () => {
         { category: "host.discovered", count: 1 },
         { category: "http_metadata.changed", count: 1 },
       ],
+      selectedScanId: null,
     });
   });
 
@@ -150,6 +151,7 @@ describe("organization-wide Delta summary repository", () => {
       phase3Scans: 0,
       totalChanges: 0,
       categories: [],
+      selectedScanId: null,
     });
   });
 
@@ -161,12 +163,13 @@ describe("organization-wide Delta summary repository", () => {
       { period: "last_scan", from: null, to: null },
     );
 
-    expect(summary).toEqual({
+    expect(summary).toMatchObject({
       totalScans: 1,
       phase3Scans: 0,
       totalChanges: 1,
       categories: [{ category: "http_metadata.changed", count: 1 }],
     });
+    expect(summary?.selectedScanId).toBeGreaterThan(0);
   });
 
   test("does not return organization summaries without an active membership", async () => {

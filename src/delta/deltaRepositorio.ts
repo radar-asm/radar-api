@@ -215,7 +215,11 @@ export class PostgresDeltaRepository {
     const from = window.from ? toUtcDatabaseTimestamp(window.from) : null;
     const to = window.to ? toUtcDatabaseTimestamp(window.to) : null;
     const latestOnly = window.period === "last_scan";
-    const periodConditions = "AND ($4::timestamp IS NULL OR s.created_at >= $4::timestamp)\n           AND ($5::timestamp IS NULL OR s.created_at < $5::timestamp)\n           AND (NOT $6::boolean OR s.id = (SELECT latest.id FROM scans latest WHERE latest.organization_id = $1 AND latest.tenant_id = $2 AND latest.status = 'completed' ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1))";
+    const periodConditions = [
+      "AND ($3::timestamp IS NULL OR s.created_at >= $3::timestamp)",
+      "AND ($4::timestamp IS NULL OR s.created_at < $4::timestamp)",
+      "AND (NOT $5::boolean OR s.id = (SELECT latest.id FROM scans latest WHERE latest.organization_id = $1 AND latest.tenant_id = $2 AND latest.status = 'completed' ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1))",
+    ].join("\n           ");
 
     const totals = await this.db
       .prepare(
@@ -236,7 +240,13 @@ export class PostgresDeltaRepository {
            AND s.status = 'completed'
            ${periodConditions}`,
       )
-      .get<{ totalScans: number; phase3Scans: number }>(organizationId, tenantId, from, to, latestOnly);
+      .get<{ totalScans: number; phase3Scans: number }>(
+        organizationId,
+        tenantId,
+        from,
+        to,
+        latestOnly,
+      );
 
     const totalChangesRow = await this.db
       .prepare(
@@ -248,7 +258,13 @@ export class PostgresDeltaRepository {
            AND s.status = 'completed'
            ${periodConditions}`,
       )
-      .get<{ totalChanges: number }>(organizationId, tenantId, from, to, latestOnly);
+      .get<{ totalChanges: number }>(
+        organizationId,
+        tenantId,
+        from,
+        to,
+        latestOnly,
+      );
 
     const categories = await this.db
       .prepare(
@@ -281,7 +297,13 @@ export class PostgresDeltaRepository {
          ORDER BY count DESC, category ASC
          LIMIT 10`,
       )
-      .all<{ category: string; count: number }>(organizationId, tenantId, from, to, latestOnly);
+      .all<{ category: string; count: number }>(
+        organizationId,
+        tenantId,
+        from,
+        to,
+        latestOnly,
+      );
 
     return {
       totalScans: totals?.totalScans ?? 0,

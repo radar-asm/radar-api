@@ -4,15 +4,15 @@ import { parseDeltaHistoryWindow } from "./deltaHistoryPeriod";
 describe("parseDeltaHistoryWindow", () => {
   const now = new Date("2026-12-16T12:30:00.000Z");
 
-  it("defaults to the trailing seven days", () => {
+  it("defaults to the latest completed scan", () => {
     const result = parseDeltaHistoryWindow({}, now);
 
     expect(result).toEqual({
       ok: true,
       value: {
-        period: "week",
-        from: new Date("2026-12-09T12:30:00.000Z"),
-        to: now,
+        period: "last_scan",
+        from: null,
+        to: null,
       },
     });
   });

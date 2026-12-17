@@ -35,14 +35,26 @@ export function parseDeltaHistoryWindow(
 ): DeltaHistoryWindowResult {
   const period = query.period ?? "week";
 
-  if (period !== "week" && period !== "month" && period !== "year" && period !== "last_scan") {
+  if (
+    period !== "week" &&
+    period !== "month" &&
+    period !== "year" &&
+    period !== "last_scan"
+  ) {
     return { ok: false, error: "period must be week, last_scan, month, or year" };
   }
 
   if (period === "last_scan") {
-    if (query.month) return { ok: false, error: "month is only valid when period=month" };
-    if (query.year) return { ok: false, error: "year is only valid when period=year" };
-    return { ok: true, value: { period, from: null, to: null } };
+    if (query.month) {
+      return { ok: false, error: "month is only valid when period=month" };
+    }
+    if (query.year) {
+      return { ok: false, error: "year is only valid when period=year" };
+    }
+    return {
+      ok: true,
+      value: { period, from: null, to: null },
+    };
   }
 
   if (period === "week") {

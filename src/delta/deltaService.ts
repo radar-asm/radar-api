@@ -239,25 +239,36 @@ export class DeltaEngineService {
       mutated: number;
     }>
   > {
-    return this.scanRepository.getRecentScansHistory(
+    const history = await this.scanRepository.getRecentScansHistory(
       tenantId,
       userId,
       targetRoot,
-      toUtcDatabaseTimestamp(window.from),
-      toUtcDatabaseTimestamp(window.to),
+      window.from ? toUtcDatabaseTimestamp(window.from) : null,
+      window.to ? toUtcDatabaseTimestamp(window.to) : null,
     );
+    return window.period === "last_scan" ? history.slice(0, 1) : history;
   }
 
   async getInfrastructureSummary(
     organizationId: number,
     tenantId: number,
     userId: number,
-  ): Promise<DeltaInfrastructureSummary | null> {
+    window: DeltaHistoryWindow,
+  ): Promise<{
+    summary: DeltaInfrastructureSummary;
+    selectedScanId: number | null;
+  } | null> {
     const summary = await this.deltaRepository.getInfrastructureSummary(
       organizationId,
       tenantId,
       userId,
+      window,
     );
-    return summary ? buildDeltaSummary(summary) : null;
+    return summary
+      ? {
+          summary: buildDeltaSummary(summary),
+          selectedScanId: summary.selectedScanId,
+        }
+      : null;
   }
 }

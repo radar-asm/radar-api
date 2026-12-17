@@ -111,8 +111,14 @@ export class DeltaController {
           data: historic,
           meta: {
             period: windowResult.value.period,
-            from: windowResult.value.from.toISOString(),
-            to: windowResult.value.to.toISOString(),
+            ...(windowResult.value.period === "last_scan"
+              ? { scanId: historic[0]?.id ?? null }
+              : windowResult.value.from && windowResult.value.to
+                ? {
+                    from: windowResult.value.from.toISOString(),
+                    to: windowResult.value.to.toISOString(),
+                  }
+                : {}),
           },
         }),
         {
@@ -151,22 +157,52 @@ export class DeltaController {
         });
       }
 
-      const summary = await this.deltaService.getInfrastructureSummary(
+      const windowResult = parseDeltaHistoryWindow({
+        period: url.searchParams.get("period"),
+        month: url.searchParams.get("month"),
+        year: url.searchParams.get("year"),
+      });
+      if (!windowResult.ok) {
+        return new Response(JSON.stringify({ error: windowResult.error }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const summaryResult = await this.deltaService.getInfrastructureSummary(
         organizationId,
         context.tenantId,
         context.userId,
+        windowResult.value,
       );
-      if (summary === null) {
+      if (summaryResult === null) {
         return new Response(JSON.stringify({ error: "Organization not found" }), {
           status: 404,
           headers: { "Content-Type": "application/json" },
         });
       }
 
-      return new Response(JSON.stringify({ success: true, data: summary }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: summaryResult.summary,
+          meta: {
+            period: windowResult.value.period,
+            ...(windowResult.value.period === "last_scan"
+              ? { scanId: summaryResult.selectedScanId }
+              : windowResult.value.from && windowResult.value.to
+                ? {
+                    from: windowResult.value.from.toISOString(),
+                    to: windowResult.value.to.toISOString(),
+                  }
+                : {}),
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[DELTA_SUMMARY_ERROR]:", message);

@@ -169,13 +169,13 @@ export class DeltaController {
         });
       }
 
-      const summary = await this.deltaService.getInfrastructureSummary(
+      const summaryResult = await this.deltaService.getInfrastructureSummary(
         organizationId,
         context.tenantId,
         context.userId,
         windowResult.value,
       );
-      if (summary === null) {
+      if (summaryResult === null) {
         return new Response(JSON.stringify({ error: "Organization not found" }), {
           status: 404,
           headers: { "Content-Type": "application/json" },
@@ -185,10 +185,12 @@ export class DeltaController {
       return new Response(
         JSON.stringify({
           success: true,
-          data: summary,
+          data: summaryResult.summary,
           meta: {
             period: windowResult.value.period,
-            ...(windowResult.value.from && windowResult.value.to
+            ...(windowResult.value.period === "last_scan"
+              ? { scanId: summaryResult.selectedScanId }
+              : windowResult.value.from && windowResult.value.to
               ? {
                   from: windowResult.value.from.toISOString(),
                   to: windowResult.value.to.toISOString(),

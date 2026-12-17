@@ -254,13 +254,21 @@ export class DeltaEngineService {
     tenantId: number,
     userId: number,
     window: DeltaHistoryWindow,
-  ): Promise<DeltaInfrastructureSummary | null> {
+  ): Promise<{
+    summary: DeltaInfrastructureSummary;
+    selectedScanId: number | null;
+  } | null> {
     const summary = await this.deltaRepository.getInfrastructureSummary(
       organizationId,
       tenantId,
       userId,
       window,
     );
-    return summary ? buildDeltaSummary(summary) : null;
+    return summary
+      ? {
+          summary: buildDeltaSummary(summary),
+          selectedScanId: summary.selectedScanId,
+        }
+      : null;
   }
 }

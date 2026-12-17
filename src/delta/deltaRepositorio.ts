@@ -1,5 +1,7 @@
 import type { PostgresDatabase } from "../../infra/postgres";
 import type { DeltaFilters } from "./deltaContract";
+import type { DeltaHistoryWindow } from "./deltaHistoryPeriod";
+import { toUtcDatabaseTimestamp } from "./deltaHistoryPeriod";
 
 export type DeltaScanInfo = {
   targetRoot: string;
@@ -190,6 +192,7 @@ export class PostgresDeltaRepository {
     organizationId: number,
     tenantId: number,
     userId: number,
+    window: DeltaHistoryWindow,
   ): Promise<{
     totalScans: number;
     phase3Scans: number;
@@ -209,6 +212,11 @@ export class PostgresDeltaRepository {
       .get<{ valid: number }>(organizationId, tenantId, userId);
     if (!membership) return null;
 
+    const from = window.from ? toUtcDatabaseTimestamp(window.from) : null;
+    const to = window.to ? toUtcDatabaseTimestamp(window.to) : null;
+    const latestOnly = window.period === "last_scan";
+    const periodConditions = "AND ($4::timestamp IS NULL OR s.created_at >= $4::timestamp)\n           AND ($5::timestamp IS NULL OR s.created_at < $5::timestamp)\n           AND (NOT $6::boolean OR s.id = (SELECT latest.id FROM scans latest WHERE latest.organization_id = $1 AND latest.tenant_id = $2 AND latest.status = 'completed' ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1))";
+
     const totals = await this.db
       .prepare(
         `SELECT
@@ -225,9 +233,10 @@ export class PostgresDeltaRepository {
          FROM scans s
          WHERE s.organization_id = $1
            AND s.tenant_id = $2
-           AND s.status = 'completed'`,
+           AND s.status = 'completed'
+           ${periodConditions}`,
       )
-      .get<{ totalScans: number; phase3Scans: number }>(organizationId, tenantId);
+      .get<{ totalScans: number; phase3Scans: number }>(organizationId, tenantId, from, to, latestOnly);
 
     const totalChangesRow = await this.db
       .prepare(
@@ -236,9 +245,10 @@ export class PostgresDeltaRepository {
          JOIN scans s ON s.id = sc.scan_id
          WHERE s.organization_id = $1
            AND s.tenant_id = $2
-           AND s.status = 'completed'`,
+           AND s.status = 'completed'
+           ${periodConditions}`,
       )
-      .get<{ totalChanges: number }>(organizationId, tenantId);
+      .get<{ totalChanges: number }>(organizationId, tenantId, from, to, latestOnly);
 
     const categories = await this.db
       .prepare(
@@ -266,11 +276,12 @@ export class PostgresDeltaRepository {
          WHERE s.organization_id = $1
            AND s.tenant_id = $2
            AND s.status = 'completed'
+           ${periodConditions}
          GROUP BY category
          ORDER BY count DESC, category ASC
          LIMIT 10`,
       )
-      .all<{ category: string; count: number }>(organizationId, tenantId);
+      .all<{ category: string; count: number }>(organizationId, tenantId, from, to, latestOnly);
 
     return {
       totalScans: totals?.totalScans ?? 0,

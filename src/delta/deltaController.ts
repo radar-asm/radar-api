@@ -111,8 +111,12 @@ export class DeltaController {
           data: historic,
           meta: {
             period: windowResult.value.period,
-            from: windowResult.value.from.toISOString(),
-            to: windowResult.value.to.toISOString(),
+            ...(windowResult.value.from && windowResult.value.to
+              ? {
+                  from: windowResult.value.from.toISOString(),
+                  to: windowResult.value.to.toISOString(),
+                }
+              : {}),
           },
         }),
         {
@@ -151,10 +155,23 @@ export class DeltaController {
         });
       }
 
+      const windowResult = parseDeltaHistoryWindow({
+        period: url.searchParams.get("period"),
+        month: url.searchParams.get("month"),
+        year: url.searchParams.get("year"),
+      });
+      if (!windowResult.ok) {
+        return new Response(JSON.stringify({ error: windowResult.error }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
       const summary = await this.deltaService.getInfrastructureSummary(
         organizationId,
         context.tenantId,
         context.userId,
+        windowResult.value,
       );
       if (summary === null) {
         return new Response(JSON.stringify({ error: "Organization not found" }), {
@@ -163,10 +180,25 @@ export class DeltaController {
         });
       }
 
-      return new Response(JSON.stringify({ success: true, data: summary }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: summary,
+          meta: {
+            period: windowResult.value.period,
+            ...(windowResult.value.from && windowResult.value.to
+              ? {
+                  from: windowResult.value.from.toISOString(),
+                  to: windowResult.value.to.toISOString(),
+                }
+              : {}),
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       console.error("[DELTA_SUMMARY_ERROR]:", message);

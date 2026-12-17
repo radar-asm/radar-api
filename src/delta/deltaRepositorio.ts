@@ -198,6 +198,7 @@ export class PostgresDeltaRepository {
     phase3Scans: number;
     totalChanges: number;
     categories: Array<{ category: string; count: number }>;
+    selectedScanId: number | null;
   } | null> {
     const membership = await this.db
       .prepare(
@@ -215,7 +216,18 @@ export class PostgresDeltaRepository {
     const from = window.from ? toUtcDatabaseTimestamp(window.from) : null;
     const to = window.to ? toUtcDatabaseTimestamp(window.to) : null;
     const latestOnly = window.period === "last_scan";
-    const periodConditions = [
+    const latestScan = latestOnly
+      ? await this.db
+          .prepare(
+            `SELECT id FROM scans
+             WHERE organization_id = $1
+               AND tenant_id = $2
+               AND status = 'completed'
+             ORDER BY created_at DESC, id DESC
+             LIMIT 1`,
+          )
+          .get<{ id: number }>(organizationId, tenantId)
+      : null;    const periodConditions = [
       "AND ($3::timestamp IS NULL OR s.created_at >= $3::timestamp)",
       "AND ($4::timestamp IS NULL OR s.created_at < $4::timestamp)",
       `AND (
@@ -309,6 +321,7 @@ export class PostgresDeltaRepository {
       phase3Scans: totals?.phase3Scans ?? 0,
       totalChanges: totalChangesRow?.totalChanges ?? 0,
       categories,
+      selectedScanId: latestScan?.id ?? null,
     };
   }
 }

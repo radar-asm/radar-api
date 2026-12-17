@@ -1447,7 +1447,7 @@ export class PostgresScanRepository {
               AND membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')
           )
         )
-      GROUP BY s.id, s.created_at ORDER BY s.created_at DESC
+      GROUP BY s.id, s.created_at ORDER BY s.created_at DESC, s.id DESC
     `,
       )
       .all(targetRoot, tenantId, userId, from, to);

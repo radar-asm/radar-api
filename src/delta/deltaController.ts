@@ -111,12 +111,14 @@ export class DeltaController {
           data: historic,
           meta: {
             period: windowResult.value.period,
-            ...(windowResult.value.from && windowResult.value.to
-              ? {
-                  from: windowResult.value.from.toISOString(),
-                  to: windowResult.value.to.toISOString(),
-                }
-              : {}),
+            ...(windowResult.value.period === "last_scan"
+              ? { scanId: historic[0]?.id ?? null }
+              : windowResult.value.from && windowResult.value.to
+                ? {
+                    from: windowResult.value.from.toISOString(),
+                    to: windowResult.value.to.toISOString(),
+                  }
+                : {}),
           },
         }),
         {

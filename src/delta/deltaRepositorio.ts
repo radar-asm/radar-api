@@ -269,13 +269,7 @@ export class PostgresDeltaRepository {
            AND s.status = 'completed'
            ${periodConditions}`,
       )
-      .get<{ totalChanges: number }>(
-        organizationId,
-        tenantId,
-        from,
-        to,
-        latestOnly,
-      );
+      .get<{ totalChanges: number }>(organizationId, tenantId, from, to, latestOnly);
 
     const categories = await this.db
       .prepare(
@@ -308,13 +302,7 @@ export class PostgresDeltaRepository {
          ORDER BY count DESC, category ASC
          LIMIT 10`,
       )
-      .all<{ category: string; count: number }>(
-        organizationId,
-        tenantId,
-        from,
-        to,
-        latestOnly,
-      );
+      .all<{ category: string; count: number }>(organizationId, tenantId, from, to, latestOnly);
 
     return {
       totalScans: totals?.totalScans ?? 0,

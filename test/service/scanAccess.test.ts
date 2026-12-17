@@ -104,6 +104,7 @@ describe("scan access and auditor organization history", (): void => {
     expect(capturedQuery).toContain(
       "membership.granted_role IN ('internal_owner', 'external_auditor', 'viewer')",
     );
+    expect(capturedQuery).toContain("ORDER BY s.created_at DESC, s.id DESC");
     expect(capturedQuery).not.toContain("LIMIT");
     expect(capturedParameters).toEqual([
       "example.com",
@@ -112,6 +113,30 @@ describe("scan access and auditor organization history", (): void => {
       "2026-11-01 00:00:00.000",
       "2026-11-08 00:00:00.000",
     ]);
+  });
+
+  test("selects only the latest completed domain scan for last_scan", async (): Promise<void> => {
+    let capturedArguments: unknown[] = [];
+    const history = [
+      { id: 91, createdAt: new Date("2026-11-01T00:00:00.000Z"), added: 1, removed: 0, mutated: 0 },
+      { id: 90, createdAt: new Date("2026-10-01T00:00:00.000Z"), added: 0, removed: 0, mutated: 2 },
+    ];
+    const scanRepository = {
+      getRecentScansHistory: (...args: unknown[]): Promise<typeof history> => {
+        capturedArguments = args;
+        return Promise.resolve(history);
+      },
+    } as unknown as PostgresScanRepository;
+    const service = new DeltaEngineService(scanRepository, {} as never);
+
+    const result = await service.getLastsChanges(7, 42, "example.com", {
+      period: "last_scan",
+      from: null,
+      to: null,
+    });
+
+    expect(capturedArguments).toEqual([7, 42, "example.com", null, null]);
+    expect(result).toEqual([history[0]]);
   });
 
   test("does not query delta changes when the actor cannot access the scan", async (): Promise<void> => {

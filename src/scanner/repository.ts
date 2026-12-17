@@ -1412,11 +1412,11 @@ export class PostgresScanRepository {
     tenantId: number,
     userId: number,
     targetRoot: string,
-    from = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    from: string | null = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
       .toISOString()
       .replace("T", " ")
       .replace("Z", ""),
-    to = new Date().toISOString().replace("T", " ").replace("Z", ""),
+    to: string | null = new Date().toISOString().replace("T", " ").replace("Z", ""),
   ): Promise<
     Array<{
       id: number;

@@ -1435,8 +1435,8 @@ export class PostgresScanRepository {
         COUNT(CASE WHEN sc.change_type = 3 THEN 1 END)::INTEGER AS mutated
       FROM scans s LEFT JOIN scan_changes sc ON s.id = sc.scan_id
       WHERE s.target_root = $1 AND s.status = 'completed'
-        AND s.created_at >= $4::timestamp
-        AND s.created_at < $5::timestamp
+        AND ($4::timestamp IS NULL OR s.created_at >= $4::timestamp)
+        AND ($5::timestamp IS NULL OR s.created_at < $5::timestamp)
         AND (
           (s.tenant_id = $2 AND s.user_id = $3)
           OR EXISTS (

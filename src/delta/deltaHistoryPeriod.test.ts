@@ -76,7 +76,9 @@ describe("parseDeltaHistoryWindow", () => {
   });
 
   it("rejects calendar selectors for last_scan", () => {
-    expect(parseDeltaHistoryWindow({ period: "last_scan", month: "2026-12" }, now)).toEqual({
+    expect(
+      parseDeltaHistoryWindow({ period: "last_scan", month: "2026-12" }, now),
+    ).toEqual({
       ok: false,
       error: "month is only valid when period=month",
     });

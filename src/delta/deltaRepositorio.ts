@@ -218,7 +218,18 @@ export class PostgresDeltaRepository {
     const periodConditions = [
       "AND ($3::timestamp IS NULL OR s.created_at >= $3::timestamp)",
       "AND ($4::timestamp IS NULL OR s.created_at < $4::timestamp)",
-      "AND (NOT $5::boolean OR s.id = (SELECT latest.id FROM scans latest WHERE latest.organization_id = $1 AND latest.tenant_id = $2 AND latest.status = 'completed' ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1))",
+      `AND (
+        NOT $5::boolean
+        OR s.id = (
+          SELECT latest.id
+          FROM scans latest
+          WHERE latest.organization_id = $1
+            AND latest.tenant_id = $2
+            AND latest.status = 'completed'
+          ORDER BY latest.created_at DESC, latest.id DESC
+          LIMIT 1
+        )
+      )`,
     ].join("\n           ");
 
     const totals = await this.db

@@ -118,8 +118,20 @@ describe("scan access and auditor organization history", (): void => {
   test("selects only the latest completed domain scan for last_scan", async (): Promise<void> => {
     let capturedArguments: unknown[] = [];
     const history = [
-      { id: 91, createdAt: new Date("2026-11-01T00:00:00.000Z"), added: 1, removed: 0, mutated: 0 },
-      { id: 90, createdAt: new Date("2026-10-01T00:00:00.000Z"), added: 0, removed: 0, mutated: 2 },
+      {
+        id: 91,
+        createdAt: new Date("2026-11-01T00:00:00.000Z"),
+        added: 1,
+        removed: 0,
+        mutated: 0,
+      },
+      {
+        id: 90,
+        createdAt: new Date("2026-10-01T00:00:00.000Z"),
+        added: 0,
+        removed: 0,
+        mutated: 2,
+      },
     ];
     const scanRepository = {
       getRecentScansHistory: (...args: unknown[]): Promise<typeof history> => {

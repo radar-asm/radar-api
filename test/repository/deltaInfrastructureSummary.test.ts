@@ -114,7 +114,11 @@ describe("organization-wide Delta summary repository", () => {
       organizationId,
       tenantId,
       userId,
-      { period: "year", from: new Date("1900-01-01T00:00:00.000Z"), to: new Date("9999-01-01T00:00:00.000Z") },
+      {
+        period: "year",
+        from: new Date("1900-01-01T00:00:00.000Z"),
+        to: new Date("9999-01-01T00:00:00.000Z"),
+      },
     );
 
     expect(summary).toEqual({
@@ -170,7 +174,11 @@ describe("organization-wide Delta summary repository", () => {
       organizationId,
       tenantId,
       unauthorizedUserId,
-      { period: "year", from: new Date("1900-01-01T00:00:00.000Z"), to: new Date("9999-01-01T00:00:00.000Z") },
+      {
+        period: "year",
+        from: new Date("1900-01-01T00:00:00.000Z"),
+        to: new Date("9999-01-01T00:00:00.000Z"),
+      },
     );
 
     expect(summary).toBeNull();

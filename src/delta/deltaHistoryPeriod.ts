@@ -35,12 +35,7 @@ export function parseDeltaHistoryWindow(
 ): DeltaHistoryWindowResult {
   const period = query.period ?? "week";
 
-  if (
-    period !== "week" &&
-    period !== "month" &&
-    period !== "year" &&
-    period !== "last_scan"
-  ) {
+  if (period !== "week" && period !== "month" && period !== "year" && period !== "last_scan") {
     return { ok: false, error: "period must be week, last_scan, month, or year" };
   }
 

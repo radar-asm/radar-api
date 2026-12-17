@@ -114,6 +114,7 @@ describe("organization-wide Delta summary repository", () => {
       organizationId,
       tenantId,
       userId,
+      { period: "year", from: new Date("1900-01-01T00:00:00.000Z"), to: new Date("9999-01-01T00:00:00.000Z") },
     );
 
     expect(summary).toEqual({
@@ -128,11 +129,28 @@ describe("organization-wide Delta summary repository", () => {
     });
   });
 
+  test("limits last_scan summaries to the latest completed scan", async () => {
+    const summary = await deltaRepository.getInfrastructureSummary(
+      organizationId,
+      tenantId,
+      userId,
+      { period: "last_scan", from: null, to: null },
+    );
+
+    expect(summary).toEqual({
+      totalScans: 1,
+      phase3Scans: 0,
+      totalChanges: 1,
+      categories: [{ category: "http_metadata.changed", count: 1 }],
+    });
+  });
+
   test("does not return organization summaries without an active membership", async () => {
     const summary = await deltaRepository.getInfrastructureSummary(
       organizationId,
       tenantId,
       unauthorizedUserId,
+      { period: "year", from: new Date("1900-01-01T00:00:00.000Z"), to: new Date("9999-01-01T00:00:00.000Z") },
     );
 
     expect(summary).toBeNull();

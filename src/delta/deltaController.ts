@@ -191,11 +191,11 @@ export class DeltaController {
             ...(windowResult.value.period === "last_scan"
               ? { scanId: summaryResult.selectedScanId }
               : windowResult.value.from && windowResult.value.to
-              ? {
-                  from: windowResult.value.from.toISOString(),
-                  to: windowResult.value.to.toISOString(),
-                }
-              : {}),
+                ? {
+                    from: windowResult.value.from.toISOString(),
+                    to: windowResult.value.to.toISOString(),
+                  }
+                : {}),
           },
         }),
         {

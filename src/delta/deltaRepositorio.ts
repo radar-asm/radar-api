@@ -227,7 +227,9 @@ export class PostgresDeltaRepository {
              LIMIT 1`,
           )
           .get<{ id: number }>(organizationId, tenantId)
-      : null;    const periodConditions = [
+      : null;
+
+    const periodConditions = [
       "AND ($3::timestamp IS NULL OR s.created_at >= $3::timestamp)",
       "AND ($4::timestamp IS NULL OR s.created_at < $4::timestamp)",
       `AND (

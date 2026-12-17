@@ -68,10 +68,24 @@ describe("parseDeltaHistoryWindow", () => {
     });
   });
 
+  it("selects the latest completed scan without a date window", () => {
+    expect(parseDeltaHistoryWindow({ period: "last_scan" }, now)).toEqual({
+      ok: true,
+      value: { period: "last_scan", from: null, to: null },
+    });
+  });
+
+  it("rejects calendar selectors for last_scan", () => {
+    expect(parseDeltaHistoryWindow({ period: "last_scan", month: "2026-12" }, now)).toEqual({
+      ok: false,
+      error: "month is only valid when period=month",
+    });
+  });
+
   it("rejects unsupported periods", () => {
     expect(parseDeltaHistoryWindow({ period: "quarter" }, now)).toEqual({
       ok: false,
-      error: "period must be week, month, or year",
+      error: "period must be week, last_scan, month, or year",
     });
   });
 });

@@ -80,10 +80,7 @@ function parseOrganizationMemberRole(row: QueryRow): OrganizationMemberRole {
   };
 }
 
-function filterActionableDeltaValue(
-  field: string | null,
-  value: string | null,
-): string | null {
+function filterActionableDeltaValue(field: string | null, value: string | null): string | null {
   if (value === null || (field !== "ports" && field !== "vulnerabilities")) return value;
 
   try {
@@ -94,9 +91,7 @@ function filterActionableDeltaValue(
       if (typeof item !== "object" || item === null) return false;
 
       if (field === "ports" && "port" in item) {
-        return (
-          typeof item.port === "number" && ACTIONABLE_EXPOSURE_PORTS.includes(item.port)
-        );
+        return typeof item.port === "number" && ACTIONABLE_EXPOSURE_PORTS.includes(item.port);
       }
 
       if (field === "vulnerabilities" && "severity" in item) {

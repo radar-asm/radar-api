@@ -704,17 +704,6 @@ export class PostgresOrganizationRepository {
       totalIps: number;
       relevantChangesTotal: number;
     };
-    exposedSubdomains: Array<{
-      subdomainId: number;
-      hostname: string;
-      ports: Array<{
-        port: number;
-        protocol: number | null;
-        service: string | null;
-        version: string | null;
-      }>;
-    }>;
-    exposedSubdomainsTotal: number;
     exposedPorts: Array<{
       port: number;
       protocol: number | null;
@@ -770,8 +759,6 @@ export class PostgresOrganizationRepository {
           totalIps: 0,
           relevantChangesTotal: 0,
         },
-        exposedSubdomains: [],
-        exposedSubdomainsTotal: 0,
         exposedPorts: [],
         exposedPortsTotal: 0,
         cves: [],
@@ -800,14 +787,12 @@ export class PostgresOrganizationRepository {
     const scanId = latestScan.id;
     const previousScanId = previousScan?.id ?? null;
     const actionablePorts = [...ACTIONABLE_EXPOSURE_PORTS];
-    const subdomainsOffset = (query.subdomainsPage - 1) * query.pageSize;
     const portsOffset = (query.portsPage - 1) * query.pageSize;
     const ipsOffset = (query.ipsPage - 1) * query.pageSize;
     const changesOffset = (query.changesPage - 1) * query.pageSize;
 
     const [
       summaryRow,
-      exposedSubdomainRows,
       exposedPortsCountRow,
       exposedPortRows,
       cveRows,
@@ -905,52 +890,6 @@ export class PostgresOrganizationRepository {
           totalIps: number;
           relevantChangesTotal: number;
         }>(scanId, organizationId, tenantId, actionablePorts, previousScanId),
-      this.db
-        .prepare(
-          `
-            SELECT
-              t.id AS "subdomainId",
-              t.host AS hostname,
-              COALESCE(
-                JSON_AGG(JSON_BUILD_OBJECT(
-                  'port', p.port,
-                  'protocol', p.protocol,
-                  'service', p.service,
-                  'version', p.version
-                ) ORDER BY p.port)
-                FILTER (WHERE p.id IS NOT NULL),
-                '[]'::json
-              ) AS ports
-            FROM targets t
-            INNER JOIN scans s ON s.id = t.scan_id
-            LEFT JOIN LATERAL (
-              SELECT p.id, p.port, p.protocol, p.service, p.version
-              FROM ports p
-              WHERE p.target_id = t.id
-                AND p.port = ANY($4::int[])
-              ORDER BY p.port ASC
-              LIMIT 10
-            ) p ON TRUE
-            WHERE t.scan_id = $1
-              AND s.organization_id = $2
-              AND s.tenant_id = $3
-              AND s.status = 'completed'
-              AND t.priority >= 2
-            GROUP BY t.id, t.host, t.priority
-            ORDER BY t.priority DESC, t.host ASC
-            LIMIT $5 OFFSET $6
-          `,
-        )
-        .all<{
-          subdomainId: number;
-          hostname: string;
-          ports: Array<{
-            port: number;
-            protocol: number | null;
-            service: string | null;
-            version: string | null;
-          }>;
-        }>(scanId, organizationId, tenantId, actionablePorts, query.pageSize, subdomainsOffset),
       this.db
         .prepare(
           `
@@ -1287,7 +1226,6 @@ export class PostgresOrganizationRepository {
         ),
     ]);
 
-    const exposedSubdomainsTotal = summaryRow?.exposedSubdomainsTotal ?? 0;
     const exposedPortsTotal = exposedPortsCountRow?.total ?? 0;
     const ipDistributionTotal = ipDistributionCountRow?.total ?? 0;
     const changesTotal = changesCountRow?.total ?? 0;
@@ -1301,11 +1239,6 @@ export class PostgresOrganizationRepository {
         totalIps: summaryRow?.totalIps ?? 0,
         relevantChangesTotal: summaryRow?.relevantChangesTotal ?? 0,
       },
-      exposedSubdomains: exposedSubdomainRows.map((row) => ({
-        ...row,
-        ports: row.ports,
-      })),
-      exposedSubdomainsTotal,
       exposedPorts: exposedPortRows,
       exposedPortsTotal,
       cves: cveRows,

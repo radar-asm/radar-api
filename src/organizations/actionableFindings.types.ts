@@ -7,12 +7,6 @@ export const ActionablePortSchema = z.object({
   version: z.string().nullable(),
 });
 
-export const ActionableSubdomainSchema = z.object({
-  subdomainId: z.number().int().positive(),
-  hostname: z.string().min(1),
-  ports: z.array(ActionablePortSchema).max(10),
-});
-
 export const ActionablePortGroupSchema = z.object({
   port: z.number().int().min(1).max(65535),
   protocol: z.number().int().nullable(),
@@ -66,8 +60,6 @@ export const ActionableFindingsResponseSchema = z.object({
     totalIps: z.number().int().nonnegative(),
     relevantChangesTotal: z.number().int().nonnegative(),
   }),
-  exposedSubdomains: z.array(ActionableSubdomainSchema).max(10),
-  exposedSubdomainsPagination: ActionableFindingsPaginationSchema,
   exposedPorts: z.array(ActionablePortGroupSchema).max(10),
   exposedPortsPagination: ActionableFindingsPaginationSchema,
   cves: z.array(ActionableCveSchema).max(3),
@@ -80,7 +72,6 @@ export const ActionableFindingsResponseSchema = z.object({
 export type ActionableFindingsPageQuery = {
   organizationId: number;
   tenantId: number;
-  subdomainsPage: number;
   portsPage: number;
   ipsPage: number;
   changesPage: number;

@@ -43,7 +43,7 @@ export class OrganizationService {
     const createPagination = (
       page: number,
       totalItems: number,
-    ): ActionableFindingsResponse["exposedSubdomainsPagination"] => ({
+    ): ActionableFindingsResponse["exposedPortsPagination"] => ({
       page,
       pageSize: query.pageSize,
       totalItems,
@@ -57,11 +57,6 @@ export class OrganizationService {
       organizationId: query.organizationId,
       scanId: findings.scanId,
       summary: findings.summary,
-      exposedSubdomains: findings.exposedSubdomains,
-      exposedSubdomainsPagination: createPagination(
-        query.subdomainsPage,
-        findings.exposedSubdomainsTotal,
-      ),
       exposedPorts: findings.exposedPorts,
       exposedPortsPagination: createPagination(query.portsPage, findings.exposedPortsTotal),
       cves: findings.cves,

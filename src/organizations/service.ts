@@ -3,7 +3,10 @@ import { type PostgresOrganizationRepository } from "./repository";
 import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
 import type { CveInventoryQuery, CveInventoryResponse } from "./cveInventory.types";
-import type { ActionableFindingsPageQuery, ActionableFindingsResponse } from "./actionableFindings.types";
+import type {
+  ActionableFindingsPageQuery,
+  ActionableFindingsResponse,
+} from "./actionableFindings.types";
 import type { AuthorizationCache } from "../auth/authorizationCache";
 
 export class OrganizationService {
@@ -33,12 +36,14 @@ export class OrganizationService {
     };
   }
 
-
   async getActionableFindings(
     query: ActionableFindingsPageQuery,
   ): Promise<ActionableFindingsResponse> {
     const findings = await this.repo.getActionableFindings(query);
-    const createPagination = (page: number, totalItems: number) => ({
+    const createPagination = (
+      page: number,
+      totalItems: number,
+    ): ActionableFindingsResponse["exposedSubdomainsPagination"] => ({
       page,
       pageSize: query.pageSize,
       totalItems,
@@ -58,21 +63,12 @@ export class OrganizationService {
         findings.exposedSubdomainsTotal,
       ),
       exposedPorts: findings.exposedPorts,
-      exposedPortsPagination: createPagination(
-        query.portsPage,
-        findings.exposedPortsTotal,
-      ),
+      exposedPortsPagination: createPagination(query.portsPage, findings.exposedPortsTotal),
       cves: findings.cves,
       ipDistribution: findings.ipDistribution,
-      ipDistributionPagination: createPagination(
-        query.ipsPage,
-        findings.ipDistributionTotal,
-      ),
+      ipDistributionPagination: createPagination(query.ipsPage, findings.ipDistributionTotal),
       changes: findings.changes,
-      changesPagination: createPagination(
-        query.changesPage,
-        findings.changesTotal,
-      ),
+      changesPagination: createPagination(query.changesPage, findings.changesTotal),
     };
   }
 

@@ -73,7 +73,6 @@ export class OrganizationController {
     }
   }
 
-
   async getActionableFindings(
     req: Request,
     context: OrgAuthContext | undefined,

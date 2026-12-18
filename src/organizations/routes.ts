@@ -99,7 +99,6 @@ export function createOrganizationRouter(): Router {
     false,
   );
 
-
   router.get(
     "/api/org/actionable-findings",
     async (req: Request, context): Promise<Response> => {

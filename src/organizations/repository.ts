@@ -80,8 +80,10 @@ function parseOrganizationMemberRole(row: QueryRow): OrganizationMemberRole {
   };
 }
 
-
-function filterActionableDeltaValue(field: string | null, value: string | null): string | null {
+function filterActionableDeltaValue(
+  field: string | null,
+  value: string | null,
+): string | null {
   if (value === null || (field !== "ports" && field !== "vulnerabilities")) return value;
 
   try {
@@ -92,12 +94,16 @@ function filterActionableDeltaValue(field: string | null, value: string | null):
       if (typeof item !== "object" || item === null) return false;
 
       if (field === "ports" && "port" in item) {
-        return typeof item.port === "number" && ACTIONABLE_EXPOSURE_PORTS.includes(item.port);
+        return (
+          typeof item.port === "number" && ACTIONABLE_EXPOSURE_PORTS.includes(item.port)
+        );
       }
 
       if (field === "vulnerabilities" && "severity" in item) {
-        return typeof item.severity === "string" &&
-          ["CRITICAL", "HIGH"].includes(item.severity.toUpperCase());
+        return (
+          typeof item.severity === "string" &&
+          ["CRITICAL", "HIGH"].includes(item.severity.toUpperCase())
+        );
       }
 
       return false;
@@ -706,7 +712,12 @@ export class PostgresOrganizationRepository {
     exposedSubdomains: Array<{
       subdomainId: number;
       hostname: string;
-      ports: Array<{ port: number; protocol: number | null; service: string | null; version: string | null }>;
+      ports: Array<{
+        port: number;
+        protocol: number | null;
+        service: string | null;
+        version: string | null;
+      }>;
     }>;
     exposedSubdomainsTotal: number;
     exposedPorts: Array<{
@@ -946,7 +957,12 @@ export class PostgresOrganizationRepository {
         .all<{
           subdomainId: number;
           hostname: string;
-          ports: Array<{ port: number; protocol: number | null; service: string | null; version: string | null }>;
+          ports: Array<{
+            port: number;
+            protocol: number | null;
+            service: string | null;
+            version: string | null;
+          }>;
         }>(scanId, organizationId, tenantId, actionablePorts, query.pageSize, subdomainsOffset),
       this.db
         .prepare(
@@ -1061,12 +1077,7 @@ export class PostgresOrganizationRepository {
             SELECT COUNT(*)::int AS total FROM ip_set
           `,
         )
-        .get<{ total: number }>(
-          scanId,
-          organizationId,
-          tenantId,
-          previousScanId,
-        ),
+        .get<{ total: number }>(scanId, organizationId, tenantId, previousScanId),
       this.db
         .prepare(
           `
@@ -1289,7 +1300,15 @@ export class PostgresOrganizationRepository {
           field: string | null;
           previousValue: string | null;
           newValue: string | null;
-        }>(scanId, organizationId, tenantId, previousScanId, actionablePorts, query.pageSize, changesOffset),
+        }>(
+          scanId,
+          organizationId,
+          tenantId,
+          previousScanId,
+          actionablePorts,
+          query.pageSize,
+          changesOffset,
+        ),
     ]);
 
     const exposedSubdomainsTotal = summaryRow?.exposedSubdomainsTotal ?? 0;
@@ -1335,5 +1354,4 @@ export class PostgresOrganizationRepository {
       changesTotal,
     };
   }
-
 }

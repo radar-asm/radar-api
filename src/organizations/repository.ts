@@ -1226,6 +1226,7 @@ export class PostgresOrganizationRepository {
         ),
     ]);
 
+    const exposedSubdomainsTotal = summaryRow?.exposedSubdomainsTotal ?? 0;
     const exposedPortsTotal = exposedPortsCountRow?.total ?? 0;
     const ipDistributionTotal = ipDistributionCountRow?.total ?? 0;
     const changesTotal = changesCountRow?.total ?? 0;

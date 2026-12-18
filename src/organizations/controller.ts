@@ -84,7 +84,6 @@ export class OrganizationController {
     const pageSizeSchema = z.coerce.number().int().positive().max(10).default(10);
     const parsedQuery = z
       .object({
-        subdomainsPage: pageSchema,
         portsPage: pageSchema,
         ipsPage: pageSchema,
         changesPage: pageSchema,
@@ -92,7 +91,6 @@ export class OrganizationController {
       })
       .strict()
       .safeParse({
-        subdomainsPage: url.searchParams.get("subdomainsPage") ?? undefined,
         portsPage: url.searchParams.get("portsPage") ?? undefined,
         ipsPage: url.searchParams.get("ipsPage") ?? undefined,
         changesPage: url.searchParams.get("changesPage") ?? undefined,

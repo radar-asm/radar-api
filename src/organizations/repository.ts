@@ -80,6 +80,35 @@ function parseOrganizationMemberRole(row: QueryRow): OrganizationMemberRole {
   };
 }
 
+
+function filterActionableDeltaValue(field: string | null, value: string | null): string | null {
+  if (value === null || (field !== "ports" && field !== "vulnerabilities")) return value;
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return null;
+
+    const filtered = parsed.filter((item: unknown): boolean => {
+      if (typeof item !== "object" || item === null) return false;
+
+      if (field === "ports" && "port" in item) {
+        return typeof item.port === "number" && ACTIONABLE_EXPOSURE_PORTS.includes(item.port);
+      }
+
+      if (field === "vulnerabilities" && "severity" in item) {
+        return typeof item.severity === "string" &&
+          ["CRITICAL", "HIGH"].includes(item.severity.toUpperCase());
+      }
+
+      return false;
+    });
+
+    return JSON.stringify(filtered);
+  } catch {
+    return null;
+  }
+}
+
 export class PostgresOrganizationRepository {
   constructor(private db: PostgresDatabase) {}
 
@@ -826,7 +855,39 @@ export class PostgresOrganizationRepository {
                         AND removed_target.priority >= 2
                     )
                   )
-                  OR sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'ports', 'webserver', 'http_stack', 'vulnerabilities')
+                  OR (
+                    sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'webserver', 'http_stack')
+                    OR (
+                      sc.field_changed = 'ports'
+                      AND (
+                        EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          WHERE (old_port.value->>'port')::int = ANY($4::int[])
+                        )
+                        OR EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          WHERE (new_port.value->>'port')::int = ANY($4::int[])
+                        )
+                      )
+                    )
+                    OR (
+                      sc.field_changed = 'vulnerabilities'
+                      AND (
+                        EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
+                        )
+                        OR EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
+                        )
+                      )
+                    )
+                  )
                 )
             )
             SELECT
@@ -1111,11 +1172,43 @@ export class PostgresOrganizationRepository {
                       AND removed_target.priority >= 2
                   )
                 )
-                OR sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'ports', 'webserver', 'http_stack', 'vulnerabilities')
+                OR (
+                    sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'webserver', 'http_stack')
+                    OR (
+                      sc.field_changed = 'ports'
+                      AND (
+                        EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          WHERE (old_port.value->>'port')::int = ANY($5::int[])
+                        )
+                        OR EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          WHERE (new_port.value->>'port')::int = ANY($5::int[])
+                        )
+                      )
+                    )
+                    OR (
+                      sc.field_changed = 'vulnerabilities'
+                      AND (
+                        EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
+                        )
+                        OR EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
+                        )
+                      )
+                    )
+                  )
               )
           `,
         )
-        .get<{ total: number }>(scanId, organizationId, tenantId, previousScanId),
+        .get<{ total: number }>(scanId, organizationId, tenantId, previousScanId, actionablePorts),
       this.db
         .prepare(
           `
@@ -1149,12 +1242,44 @@ export class PostgresOrganizationRepository {
                       AND removed_target.priority >= 2
                   )
                 )
-                OR sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'ports', 'webserver', 'http_stack', 'vulnerabilities')
+                OR (
+                    sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'webserver', 'http_stack')
+                    OR (
+                      sc.field_changed = 'ports'
+                      AND (
+                        EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          WHERE (old_port.value->>'port')::int = ANY($5::int[])
+                        )
+                        OR EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          WHERE (new_port.value->>'port')::int = ANY($5::int[])
+                        )
+                      )
+                    )
+                    OR (
+                      sc.field_changed = 'vulnerabilities'
+                      AND (
+                        EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
+                        )
+                        OR EXISTS (
+                          SELECT 1
+                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
+                        )
+                      )
+                    )
+                  )
               )
             ORDER BY
               CASE WHEN sc.change_type = 1 THEN 1 WHEN sc.change_type = 3 THEN 2 ELSE 3 END,
               sc.id DESC
-            LIMIT $5 OFFSET $6
+            LIMIT $6 OFFSET $7
           `,
         )
         .all<{
@@ -1164,7 +1289,7 @@ export class PostgresOrganizationRepository {
           field: string | null;
           previousValue: string | null;
           newValue: string | null;
-        }>(scanId, organizationId, tenantId, previousScanId, query.pageSize, changesOffset),
+        }>(scanId, organizationId, tenantId, previousScanId, actionablePorts, query.pageSize, changesOffset),
     ]);
 
     const exposedSubdomainsTotal = summaryRow?.exposedSubdomainsTotal ?? 0;
@@ -1204,6 +1329,8 @@ export class PostgresOrganizationRepository {
             : (() => {
                 throw new Error("[REPOSITORY ERROR] Invalid actionable change type");
               })(),
+        previousValue: filterActionableDeltaValue(row.field, row.previousValue),
+        newValue: filterActionableDeltaValue(row.field, row.newValue),
       })),
       changesTotal,
     };

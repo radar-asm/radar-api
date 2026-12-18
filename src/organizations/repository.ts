@@ -842,17 +842,9 @@ export class PostgresOrganizationRepository {
               WHERE sc.scan_id = $1
                 AND s.organization_id = $2
                 AND s.tenant_id = $3
+                AND sc.change_type <> 1
                 AND (
                   (
-                    sc.change_type = 1
-                    AND EXISTS (
-                      SELECT 1 FROM targets added_target
-                      WHERE added_target.scan_id = $1
-                        AND LOWER(BTRIM(added_target.host)) = LOWER(BTRIM(sc.host))
-                        AND added_target.priority >= 2
-                    )
-                  )
-                  OR (
                     sc.change_type = 2
                     AND EXISTS (
                       SELECT 1 FROM targets removed_target
@@ -1159,17 +1151,9 @@ export class PostgresOrganizationRepository {
               AND s.organization_id = $2
               AND s.tenant_id = $3
               AND s.status = 'completed'
+              AND sc.change_type <> 1
               AND (
                 (
-                  sc.change_type = 1
-                  AND EXISTS (
-                    SELECT 1 FROM targets added_target
-                    WHERE added_target.scan_id = $1
-                      AND LOWER(BTRIM(added_target.host)) = LOWER(BTRIM(sc.host))
-                      AND added_target.priority >= 2
-                  )
-                )
-                OR (
                   sc.change_type = 2
                   AND EXISTS (
                     SELECT 1 FROM targets removed_target
@@ -1234,12 +1218,9 @@ export class PostgresOrganizationRepository {
               AND s.organization_id = $2
               AND s.tenant_id = $3
               AND s.status = 'completed'
+              AND sc.change_type <> 1
               AND (
                 (
-                  sc.change_type = 1
-                  AND current_target.priority >= 2
-                )
-                OR (
                   sc.change_type = 2
                   AND EXISTS (
                     SELECT 1 FROM targets removed_target
@@ -1283,7 +1264,7 @@ export class PostgresOrganizationRepository {
                   )
               )
             ORDER BY
-              CASE WHEN sc.change_type = 1 THEN 1 WHEN sc.change_type = 3 THEN 2 ELSE 3 END,
+              CASE WHEN sc.change_type = 3 THEN 1 ELSE 2 END,
               sc.id DESC
             LIMIT $6 OFFSET $7
           `,

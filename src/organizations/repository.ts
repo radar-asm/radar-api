@@ -14,6 +14,8 @@ import type {
   CveSeverity,
   InventoryAffectedTarget,
 } from "./cveInventory.types";
+import type { ActionableFindingsPageQuery } from "./actionableFindings.types";
+import { ACTIONABLE_EXPOSURE_PORTS } from "../scanner/domain/heuristics/calculateExposure";
 
 function parseUserOrganizationByDomain(row: QueryRow): UserOrganizationMembership {
   if (
@@ -663,4 +665,548 @@ export class PostgresOrganizationRepository {
 
     return { items, totalItems };
   }
+  async getActionableFindings(query: ActionableFindingsPageQuery): Promise<{
+    scanId: number | null;
+    summary: {
+      exposedSubdomainsTotal: number;
+      exposedServicesTotal: number;
+      uniqueCvesTotal: number;
+      totalIps: number;
+      relevantChangesTotal: number;
+    };
+    exposedSubdomains: Array<{
+      subdomainId: number;
+      hostname: string;
+      ports: Array<{ port: number; protocol: number | null; service: string | null; version: string | null }>;
+    }>;
+    exposedSubdomainsTotal: number;
+    exposedPorts: Array<{
+      port: number;
+      protocol: number | null;
+      service: string | null;
+      affectedSubdomains: number;
+    }>;
+    exposedPortsTotal: number;
+    cves: Array<{
+      cveId: string;
+      severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+      score: number | null;
+      affectedSubdomains: number;
+    }>;
+    ipDistribution: Array<{
+      ip: string;
+      subdomainsTotal: number;
+      subdomainsWithFindings: number;
+      delta: { added: number; removed: number };
+    }>;
+    ipDistributionTotal: number;
+    changes: Array<{
+      hostname: string;
+      subdomainId: number | null;
+      changeType: 1 | 2 | 3;
+      field: string | null;
+      previousValue: string | null;
+      newValue: string | null;
+    }>;
+    changesTotal: number;
+  }> {
+    const { organizationId, tenantId } = query;
+    const latestScan = await this.db
+      .prepare(
+        `
+          SELECT id
+          FROM scans
+          WHERE organization_id = $1
+            AND tenant_id = $2
+            AND status = 'completed'
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1
+        `,
+      )
+      .get<{ id: number }>(organizationId, tenantId);
+
+    if (!latestScan) {
+      return {
+        scanId: null,
+        summary: {
+          exposedSubdomainsTotal: 0,
+          exposedServicesTotal: 0,
+          uniqueCvesTotal: 0,
+          totalIps: 0,
+          relevantChangesTotal: 0,
+        },
+        exposedSubdomains: [],
+        exposedSubdomainsTotal: 0,
+        exposedPorts: [],
+        exposedPortsTotal: 0,
+        cves: [],
+        ipDistribution: [],
+        ipDistributionTotal: 0,
+        changes: [],
+        changesTotal: 0,
+      };
+    }
+
+    const previousScan = await this.db
+      .prepare(
+        `
+          SELECT id
+          FROM scans
+          WHERE organization_id = $1
+            AND tenant_id = $2
+            AND status = 'completed'
+            AND id <> $3
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1
+        `,
+      )
+      .get<{ id: number }>(organizationId, tenantId, latestScan.id);
+
+    const scanId = latestScan.id;
+    const previousScanId = previousScan?.id ?? null;
+    const actionablePorts = [...ACTIONABLE_EXPOSURE_PORTS];
+    const subdomainsOffset = (query.subdomainsPage - 1) * query.pageSize;
+    const portsOffset = (query.portsPage - 1) * query.pageSize;
+    const ipsOffset = (query.ipsPage - 1) * query.pageSize;
+    const changesOffset = (query.changesPage - 1) * query.pageSize;
+
+    const [
+      summaryRow,
+      exposedSubdomainRows,
+      exposedPortsCountRow,
+      exposedPortRows,
+      cveRows,
+      ipDistributionCountRow,
+      ipDistributionRows,
+      changesCountRow,
+      changeRows,
+    ] = await Promise.all([
+      this.db
+        .prepare(
+          `
+            WITH current_targets AS (
+              SELECT t.id, t.host, t.ip, t.priority
+              FROM targets t
+              INNER JOIN scans s ON s.id = t.scan_id
+              WHERE t.scan_id = $1
+                AND s.organization_id = $2
+                AND s.tenant_id = $3
+                AND s.status = 'completed'
+            ),
+            relevant_services AS (
+              SELECT p.port, p.protocol, p.service
+              FROM ports p
+              INNER JOIN current_targets t ON t.id = p.target_id
+              WHERE p.port = ANY($4::int[])
+              GROUP BY p.port, p.protocol, p.service
+            ),
+            relevant_changes AS (
+              SELECT sc.id
+              FROM scan_changes sc
+              INNER JOIN scans s ON s.id = sc.scan_id
+              WHERE sc.scan_id = $1
+                AND s.organization_id = $2
+                AND s.tenant_id = $3
+                AND (
+                  (
+                    sc.change_type = 1
+                    AND EXISTS (
+                      SELECT 1 FROM targets added_target
+                      WHERE added_target.scan_id = $1
+                        AND LOWER(BTRIM(added_target.host)) = LOWER(BTRIM(sc.host))
+                        AND added_target.priority >= 2
+                    )
+                  )
+                  OR (
+                    sc.change_type = 2
+                    AND EXISTS (
+                      SELECT 1 FROM targets removed_target
+                      WHERE removed_target.scan_id = $5
+                        AND LOWER(BTRIM(removed_target.host)) = LOWER(BTRIM(sc.host))
+                        AND removed_target.priority >= 2
+                    )
+                  )
+                  OR sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'ports', 'webserver', 'http_stack', 'vulnerabilities')
+                )
+            )
+            SELECT
+              (SELECT COUNT(*)::int FROM current_targets WHERE priority >= 2) AS "exposedSubdomainsTotal",
+              (SELECT COUNT(*)::int FROM relevant_services) AS "exposedServicesTotal",
+              (SELECT COUNT(DISTINCT UPPER(BTRIM(v.cve_id)))::int
+                FROM vulnerabilities v
+                INNER JOIN current_targets t ON t.id = v.target_id) AS "uniqueCvesTotal",
+              (SELECT COUNT(DISTINCT ip)::int FROM current_targets WHERE ip IS NOT NULL AND BTRIM(ip) <> '') AS "totalIps",
+              (SELECT COUNT(*)::int FROM relevant_changes) AS "relevantChangesTotal"
+          `,
+        )
+        .get<{
+          exposedSubdomainsTotal: number;
+          exposedServicesTotal: number;
+          uniqueCvesTotal: number;
+          totalIps: number;
+          relevantChangesTotal: number;
+        }>(scanId, organizationId, tenantId, actionablePorts, previousScanId),
+      this.db
+        .prepare(
+          `
+            SELECT
+              t.id AS "subdomainId",
+              t.host AS hostname,
+              COALESCE(
+                JSON_AGG(JSON_BUILD_OBJECT(
+                  'port', p.port,
+                  'protocol', p.protocol,
+                  'service', p.service,
+                  'version', p.version
+                ) ORDER BY p.port)
+                FILTER (WHERE p.id IS NOT NULL),
+                '[]'::json
+              ) AS ports
+            FROM targets t
+            INNER JOIN scans s ON s.id = t.scan_id
+            LEFT JOIN LATERAL (
+              SELECT p.id, p.port, p.protocol, p.service, p.version
+              FROM ports p
+              WHERE p.target_id = t.id
+                AND p.port = ANY($4::int[])
+              ORDER BY p.port ASC
+              LIMIT 10
+            ) p ON TRUE
+            WHERE t.scan_id = $1
+              AND s.organization_id = $2
+              AND s.tenant_id = $3
+              AND s.status = 'completed'
+              AND t.priority >= 2
+            GROUP BY t.id, t.host, t.priority
+            ORDER BY t.priority DESC, t.host ASC
+            LIMIT $5 OFFSET $6
+          `,
+        )
+        .all<{
+          subdomainId: number;
+          hostname: string;
+          ports: Array<{ port: number; protocol: number | null; service: string | null; version: string | null }>;
+        }>(scanId, organizationId, tenantId, actionablePorts, query.pageSize, subdomainsOffset),
+      this.db
+        .prepare(
+          `
+            SELECT COUNT(*)::int AS total
+            FROM (
+              SELECT p.port, p.protocol, p.service
+              FROM ports p
+              INNER JOIN targets t ON t.id = p.target_id
+              INNER JOIN scans s ON s.id = t.scan_id
+              WHERE t.scan_id = $1
+                AND s.organization_id = $2
+                AND s.tenant_id = $3
+                AND s.status = 'completed'
+                AND p.port = ANY($4::int[])
+              GROUP BY p.port, p.protocol, p.service
+            ) service_groups
+          `,
+        )
+        .get<{ total: number }>(scanId, organizationId, tenantId, actionablePorts),
+      this.db
+        .prepare(
+          `
+            SELECT
+              p.port,
+              p.protocol,
+              p.service,
+              COUNT(DISTINCT t.id)::int AS "affectedSubdomains"
+            FROM ports p
+            INNER JOIN targets t ON t.id = p.target_id
+            INNER JOIN scans s ON s.id = t.scan_id
+            WHERE t.scan_id = $1
+              AND s.organization_id = $2
+              AND s.tenant_id = $3
+              AND s.status = 'completed'
+              AND p.port = ANY($4::int[])
+            GROUP BY p.port, p.protocol, p.service
+            ORDER BY "affectedSubdomains" DESC, p.port ASC, p.service ASC
+            LIMIT $5 OFFSET $6
+          `,
+        )
+        .all<{
+          port: number;
+          protocol: number | null;
+          service: string | null;
+          affectedSubdomains: number;
+        }>(scanId, organizationId, tenantId, actionablePorts, query.pageSize, portsOffset),
+      this.db
+        .prepare(
+          `
+            SELECT
+              UPPER(BTRIM(v.cve_id)) AS "cveId",
+              (ARRAY_AGG(v.severity ORDER BY CASE v.severity
+                WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3
+                WHEN 'LOW' THEN 4 ELSE 5 END))[1] AS severity,
+              MAX(v.score)::float AS score,
+              COUNT(DISTINCT t.id)::int AS "affectedSubdomains"
+            FROM vulnerabilities v
+            INNER JOIN targets t ON t.id = v.target_id
+            INNER JOIN scans s ON s.id = t.scan_id
+            WHERE t.scan_id = $1
+              AND s.organization_id = $2
+              AND s.tenant_id = $3
+              AND s.status = 'completed'
+            GROUP BY UPPER(BTRIM(v.cve_id))
+            ORDER BY CASE (ARRAY_AGG(v.severity ORDER BY CASE v.severity
+              WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3
+              WHEN 'LOW' THEN 4 ELSE 5 END))[1]
+                WHEN 'CRITICAL' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3
+                WHEN 'LOW' THEN 4 ELSE 5 END,
+              MAX(v.score) DESC NULLS LAST,
+              UPPER(BTRIM(v.cve_id)) ASC
+            LIMIT 3
+          `,
+        )
+        .all<{
+          cveId: string;
+          severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+          score: number | null;
+          affectedSubdomains: number;
+        }>(scanId, organizationId, tenantId),
+      this.db
+        .prepare(
+          `
+            WITH current_targets AS (
+              SELECT t.id, t.host, t.ip
+              FROM targets t
+              INNER JOIN scans s ON s.id = t.scan_id
+              WHERE t.scan_id = $1
+                AND s.organization_id = $2
+                AND s.tenant_id = $3
+                AND s.status = 'completed'
+                AND t.ip IS NOT NULL
+                AND BTRIM(t.ip) <> ''
+            ),
+            previous_targets AS (
+              SELECT t.id, t.host, t.ip
+              FROM targets t
+              INNER JOIN scans s ON s.id = t.scan_id
+              WHERE t.scan_id = $4
+                AND s.organization_id = $2
+                AND s.tenant_id = $3
+                AND s.status = 'completed'
+                AND t.ip IS NOT NULL
+                AND BTRIM(t.ip) <> ''
+            ),
+            ip_set AS (
+              SELECT ip FROM current_targets
+              UNION
+              SELECT ip FROM previous_targets
+            )
+            SELECT COUNT(*)::int AS total FROM ip_set
+          `,
+        )
+        .get<{ total: number }>(
+          scanId,
+          organizationId,
+          tenantId,
+          previousScanId,
+        ),
+      this.db
+        .prepare(
+          `
+            WITH current_targets AS (
+              SELECT t.id, t.host, t.ip, t.priority
+              FROM targets t
+              INNER JOIN scans s ON s.id = t.scan_id
+              WHERE t.scan_id = $1
+                AND s.organization_id = $2
+                AND s.tenant_id = $3
+                AND s.status = 'completed'
+                AND t.ip IS NOT NULL
+                AND BTRIM(t.ip) <> ''
+            ),
+            previous_targets AS (
+              SELECT t.id, t.host, t.ip, t.priority
+              FROM targets t
+              INNER JOIN scans s ON s.id = t.scan_id
+              WHERE t.scan_id = $4
+                AND s.organization_id = $2
+                AND s.tenant_id = $3
+                AND s.status = 'completed'
+                AND t.ip IS NOT NULL
+                AND BTRIM(t.ip) <> ''
+            ),
+            ip_set AS (
+              SELECT ip FROM current_targets
+              UNION
+              SELECT ip FROM previous_targets
+            ),
+            current_counts AS (
+              SELECT ip,
+                COUNT(DISTINCT host)::int AS "subdomainsTotal",
+                COUNT(DISTINCT host) FILTER (WHERE priority >= 2)::int AS "subdomainsWithFindings"
+              FROM current_targets
+              GROUP BY ip
+            ),
+            added_counts AS (
+              SELECT current_target.ip, COUNT(DISTINCT current_target.host)::int AS added
+              FROM current_targets current_target
+              LEFT JOIN previous_targets previous
+                ON LOWER(BTRIM(previous.host)) = LOWER(BTRIM(current_target.host))
+                AND previous.ip = current_target.ip
+              WHERE previous.id IS NULL
+              GROUP BY current_target.ip
+            ),
+            removed_counts AS (
+              SELECT previous.ip, COUNT(DISTINCT previous.host)::int AS removed
+              FROM previous_targets previous
+              LEFT JOIN current_targets current_target
+                ON LOWER(BTRIM(current_target.host)) = LOWER(BTRIM(previous.host))
+                AND current_target.ip = previous.ip
+              WHERE current_target.id IS NULL
+              GROUP BY previous.ip
+            )
+            SELECT
+              ip_set.ip,
+              COALESCE(current_counts."subdomainsTotal", 0)::int AS "subdomainsTotal",
+              COALESCE(current_counts."subdomainsWithFindings", 0)::int AS "subdomainsWithFindings",
+              COALESCE(added_counts.added, 0)::int AS added,
+              COALESCE(removed_counts.removed, 0)::int AS removed
+            FROM ip_set
+            LEFT JOIN current_counts ON current_counts.ip = ip_set.ip
+            LEFT JOIN added_counts ON added_counts.ip = ip_set.ip
+            LEFT JOIN removed_counts ON removed_counts.ip = ip_set.ip
+            ORDER BY "subdomainsWithFindings" DESC, "subdomainsTotal" DESC, ip_set.ip ASC
+            LIMIT $5 OFFSET $6
+          `,
+        )
+        .all<{
+          ip: string;
+          subdomainsTotal: number;
+          subdomainsWithFindings: number;
+          added: number;
+          removed: number;
+        }>(scanId, organizationId, tenantId, previousScanId, query.pageSize, ipsOffset),
+      this.db
+        .prepare(
+          `
+            SELECT COUNT(*)::int AS total
+            FROM scan_changes sc
+            INNER JOIN scans s ON s.id = sc.scan_id
+            WHERE sc.scan_id = $1
+              AND s.organization_id = $2
+              AND s.tenant_id = $3
+              AND s.status = 'completed'
+              AND (
+                (
+                  sc.change_type = 1
+                  AND EXISTS (
+                    SELECT 1 FROM targets added_target
+                    WHERE added_target.scan_id = $1
+                      AND LOWER(BTRIM(added_target.host)) = LOWER(BTRIM(sc.host))
+                      AND added_target.priority >= 2
+                  )
+                )
+                OR (
+                  sc.change_type = 2
+                  AND EXISTS (
+                    SELECT 1 FROM targets removed_target
+                    WHERE removed_target.scan_id = $4
+                      AND LOWER(BTRIM(removed_target.host)) = LOWER(BTRIM(sc.host))
+                      AND removed_target.priority >= 2
+                  )
+                )
+                OR sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'ports', 'webserver', 'http_stack', 'vulnerabilities')
+              )
+          `,
+        )
+        .get<{ total: number }>(scanId, organizationId, tenantId, previousScanId),
+      this.db
+        .prepare(
+          `
+            SELECT
+              sc.host AS hostname,
+              current_target.id AS "subdomainId",
+              sc.change_type AS "changeType",
+              sc.field_changed AS field,
+              sc.old_value AS "previousValue",
+              sc.new_value AS "newValue"
+            FROM scan_changes sc
+            INNER JOIN scans s ON s.id = sc.scan_id
+            LEFT JOIN targets current_target
+              ON current_target.scan_id = sc.scan_id
+              AND LOWER(BTRIM(current_target.host)) = LOWER(BTRIM(sc.host))
+            WHERE sc.scan_id = $1
+              AND s.organization_id = $2
+              AND s.tenant_id = $3
+              AND s.status = 'completed'
+              AND (
+                (
+                  sc.change_type = 1
+                  AND current_target.priority >= 2
+                )
+                OR (
+                  sc.change_type = 2
+                  AND EXISTS (
+                    SELECT 1 FROM targets removed_target
+                    WHERE removed_target.scan_id = $4
+                      AND LOWER(BTRIM(removed_target.host)) = LOWER(BTRIM(sc.host))
+                      AND removed_target.priority >= 2
+                  )
+                )
+                OR sc.field_changed IN ('ip', 'asn', 'asn_owner', 'asname', 'ports', 'webserver', 'http_stack', 'vulnerabilities')
+              )
+            ORDER BY
+              CASE WHEN sc.change_type = 1 THEN 1 WHEN sc.change_type = 3 THEN 2 ELSE 3 END,
+              sc.id DESC
+            LIMIT $5 OFFSET $6
+          `,
+        )
+        .all<{
+          hostname: string;
+          subdomainId: number | null;
+          changeType: number;
+          field: string | null;
+          previousValue: string | null;
+          newValue: string | null;
+        }>(scanId, organizationId, tenantId, previousScanId, query.pageSize, changesOffset),
+    ]);
+
+    const exposedSubdomainsTotal = summaryRow?.exposedSubdomainsTotal ?? 0;
+    const exposedPortsTotal = exposedPortsCountRow?.total ?? 0;
+    const ipDistributionTotal = ipDistributionCountRow?.total ?? 0;
+    const changesTotal = changesCountRow?.total ?? 0;
+
+    return {
+      scanId,
+      summary: {
+        exposedSubdomainsTotal,
+        exposedServicesTotal: summaryRow?.exposedServicesTotal ?? 0,
+        uniqueCvesTotal: summaryRow?.uniqueCvesTotal ?? 0,
+        totalIps: summaryRow?.totalIps ?? 0,
+        relevantChangesTotal: summaryRow?.relevantChangesTotal ?? 0,
+      },
+      exposedSubdomains: exposedSubdomainRows.map((row) => ({
+        ...row,
+        ports: row.ports,
+      })),
+      exposedSubdomainsTotal,
+      exposedPorts: exposedPortRows,
+      exposedPortsTotal,
+      cves: cveRows,
+      ipDistribution: ipDistributionRows.map((row) => ({
+        ip: row.ip,
+        subdomainsTotal: row.subdomainsTotal,
+        subdomainsWithFindings: row.subdomainsWithFindings,
+        delta: { added: row.added, removed: row.removed },
+      })),
+      ipDistributionTotal,
+      changes: changeRows.map((row) => ({
+        ...row,
+        changeType:
+          row.changeType === 1 || row.changeType === 2 || row.changeType === 3
+            ? row.changeType
+            : (() => {
+                throw new Error("[REPOSITORY ERROR] Invalid actionable change type");
+              })(),
+      })),
+      changesTotal,
+    };
+  }
+
 }

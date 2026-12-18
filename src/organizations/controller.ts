@@ -3,6 +3,10 @@ import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { AuthContext, GrantedRole, OrganizationRow, OrgAuthContext } from "../types";
 import { z } from "zod";
 import { CveInventoryResponseSchema, type CveInventoryQuery } from "./cveInventory.types";
+import {
+  ActionableFindingsResponseSchema,
+  type ActionableFindingsPageQuery,
+} from "./actionableFindings.types";
 import { type OrganizationService } from "./service";
 import type { UserService } from "../users/service";
 import { AppError, createErrorResponse, ERROR, Errors } from "../../helpers/errorHelper";
@@ -65,6 +69,67 @@ export class OrganizationController {
       return Response.json(validatedInventory.data, { status: 200 });
     } catch (error: unknown) {
       console.error("[OrganizationController.getCveInventory] Error:", error);
+      return createErrorResponse(Errors.InternalError());
+    }
+  }
+
+
+  async getActionableFindings(
+    req: Request,
+    context: OrgAuthContext | undefined,
+  ): Promise<Response> {
+    if (!context) return createErrorResponse(Errors.Unauthenticated());
+
+    const url = new URL(req.url);
+    const pageSchema = z.coerce.number().int().positive().max(100_000).default(1);
+    const pageSizeSchema = z.coerce.number().int().positive().max(10).default(10);
+    const parsedQuery = z
+      .object({
+        subdomainsPage: pageSchema,
+        portsPage: pageSchema,
+        ipsPage: pageSchema,
+        changesPage: pageSchema,
+        pageSize: pageSizeSchema,
+      })
+      .strict()
+      .safeParse({
+        subdomainsPage: url.searchParams.get("subdomainsPage") ?? undefined,
+        portsPage: url.searchParams.get("portsPage") ?? undefined,
+        ipsPage: url.searchParams.get("ipsPage") ?? undefined,
+        changesPage: url.searchParams.get("changesPage") ?? undefined,
+        pageSize: url.searchParams.get("pageSize") ?? undefined,
+      });
+
+    if (!parsedQuery.success) {
+      return Response.json(
+        {
+          success: false,
+          error: "Invalid actionable findings query",
+          details: parsedQuery.error.flatten(),
+        },
+        { status: 400 },
+      );
+    }
+
+    const query: ActionableFindingsPageQuery = {
+      organizationId: context.orgId,
+      tenantId: context.tenantId,
+      ...parsedQuery.data,
+    };
+
+    try {
+      const findings = await this.service.getActionableFindings(query);
+      const validatedFindings = ActionableFindingsResponseSchema.safeParse(findings);
+      if (!validatedFindings.success) {
+        console.error(
+          "[OrganizationController.getActionableFindings] Invalid service response:",
+          validatedFindings.error.issues,
+        );
+        return createErrorResponse(Errors.InternalError());
+      }
+      return Response.json(validatedFindings.data, { status: 200 });
+    } catch (error: unknown) {
+      console.error("[OrganizationController.getActionableFindings] Error:", error);
       return createErrorResponse(Errors.InternalError());
     }
   }

@@ -3,6 +3,7 @@ import { type PostgresOrganizationRepository } from "./repository";
 import type { UserService } from "../users/service";
 import { Errors } from "../../helpers/errorHelper";
 import type { CveInventoryQuery, CveInventoryResponse } from "./cveInventory.types";
+import type { ActionableFindingsPageQuery, ActionableFindingsResponse } from "./actionableFindings.types";
 import type { AuthorizationCache } from "../auth/authorizationCache";
 
 export class OrganizationService {
@@ -29,6 +30,49 @@ export class OrganizationService {
         totalItems: paginatedItems.totalItems,
         totalPages: Math.ceil(paginatedItems.totalItems / query.pageSize),
       },
+    };
+  }
+
+
+  async getActionableFindings(
+    query: ActionableFindingsPageQuery,
+  ): Promise<ActionableFindingsResponse> {
+    const findings = await this.repo.getActionableFindings(query);
+    const createPagination = (page: number, totalItems: number) => ({
+      page,
+      pageSize: query.pageSize,
+      totalItems,
+      totalPages: Math.ceil(totalItems / query.pageSize),
+      hasNext: page * query.pageSize < totalItems,
+      hasPrevious: page > 1,
+    });
+
+    return {
+      success: true,
+      organizationId: query.organizationId,
+      scanId: findings.scanId,
+      summary: findings.summary,
+      exposedSubdomains: findings.exposedSubdomains,
+      exposedSubdomainsPagination: createPagination(
+        query.subdomainsPage,
+        findings.exposedSubdomainsTotal,
+      ),
+      exposedPorts: findings.exposedPorts,
+      exposedPortsPagination: createPagination(
+        query.portsPage,
+        findings.exposedPortsTotal,
+      ),
+      cves: findings.cves,
+      ipDistribution: findings.ipDistribution,
+      ipDistributionPagination: createPagination(
+        query.ipsPage,
+        findings.ipDistributionTotal,
+      ),
+      changes: findings.changes,
+      changesPagination: createPagination(
+        query.changesPage,
+        findings.changesTotal,
+      ),
     };
   }
 

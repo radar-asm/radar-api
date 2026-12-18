@@ -13,6 +13,13 @@ const DataList = [3306, 5432, 27017, 1521, 6379, 11211, 9200, 9300];
 const RemoteList = [21, 22, 23, 3389, 5900, 1723];
 const InternalList = [135, 137, 138, 139, 445, 389, 636, 2000];
 const DevopsList = [2375, 2376, 8080, 5000, 9000, 9100];
+
+export const ACTIONABLE_EXPOSURE_PORTS: readonly number[] = [
+  ...DataList,
+  ...RemoteList,
+  ...InternalList,
+  ...DevopsList,
+];
 export interface ScoreExposureData {
   score: number;
   ports: number[];

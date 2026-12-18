@@ -10,7 +10,7 @@ export const ActionablePortSchema = z.object({
 export const ActionableSubdomainSchema = z.object({
   subdomainId: z.number().int().positive(),
   hostname: z.string().min(1),
-  ports: z.array(ActionablePortSchema),
+  ports: z.array(ActionablePortSchema).max(10),
 });
 
 export const ActionablePortGroupSchema = z.object({

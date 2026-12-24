@@ -211,4 +211,32 @@ export class OrganizationService {
     // Se crea la organización global sin asignarla a ningún miembro
     return this.repo.createUnverifiedOrg(domain);
   }
+
+  async getInfrastructureMap(query: import("./infrastructureMap.types").InfrastructureMapQuery) {
+    const result = await this.repo.getInfrastructureMap(query);
+    return {
+      success: true as const,
+      organizationId: query.organizationId,
+      scanId: result?.scanId ?? null,
+      generatedAt: new Date().toISOString(),
+      summary: result?.summary ?? {
+        totalHosts: 0, totalIPs: 0, totalCountries: 0, totalRegions: 0,
+        totalASNs: 0, totalProviders: 0, totalServers: 0, enrichedIPs: 0,
+        cloudIPs: 0, hostingIPs: 0, proxyIPs: 0, directIPs: 0,
+        unknownClassificationIPs: 0,
+      },
+      countries: result?.countries ?? [],
+      asns: result?.asns ?? [],
+      servers: result?.servers ?? [],
+      providers: result?.providers ?? [],
+      ipInventory: result?.ipInventory ?? {
+        items: [],
+        pagination: {
+          page: query.page, pageSize: query.pageSize, totalItems: 0,
+          totalPages: 0, hasNext: false, hasPrevious: query.page > 1,
+        },
+      },
+    };
+  }
+
 }

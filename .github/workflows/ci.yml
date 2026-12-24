@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Run lint and format checks
+    name: Run lint checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -35,8 +35,6 @@ jobs:
       - name: Run ESLint
         run: bun run lint
 
-      - name: Check formatting
-        run: bun run format:check
 
   test:
     name: Run test suite

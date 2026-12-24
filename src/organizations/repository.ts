@@ -15,6 +15,7 @@ import type {
   InventoryAffectedTarget,
 } from "./cveInventory.types";
 import type { ActionableFindingsPageQuery } from "./actionableFindings.types";
+import type { InfrastructureMapRepositoryResult, InfrastructureMapResponse } from "./infrastructureMap.types";
 import { ACTIONABLE_EXPOSURE_PORTS } from "../scanner/domain/heuristics/calculateExposure";
 
 function parseUserOrganizationByDomain(row: QueryRow): UserOrganizationMembership {
@@ -1264,4 +1265,165 @@ export class PostgresOrganizationRepository {
       changesTotal,
     };
   }
+
+  async getInfrastructureMap(query: {
+    organizationId: number;
+    tenantId: number;
+    country?: string;
+    asn?: string;
+    server?: string;
+    page: number;
+    pageSize: number;
+  }): Promise<InfrastructureMapRepositoryResult | null> {
+    const latestScan = await this.db.prepare(`
+      SELECT id
+      FROM scans
+      WHERE organization_id = $1 AND tenant_id = $2 AND status = 'completed'
+      ORDER BY created_at DESC, id DESC
+      LIMIT 1
+    `).get<{ id: number }>(query.organizationId, query.tenantId);
+
+    if (!latestScan) return null;
+
+    const scanId = latestScan.id;
+    const country = query.country ?? null;
+    const asn = query.asn ?? null;
+    const server = query.server ?? null;
+    const offset = (query.page - 1) * query.pageSize;
+    const filterSql = `
+      AND ($2::text IS NULL OR i.country = $2)
+      AND ($3::text IS NULL OR i.asn = $3)
+      AND ($4::text IS NULL OR EXISTS (
+        SELECT 1 FROM targets sf
+        WHERE sf.scan_id = i.scan_id AND sf.ip = i.ip AND sf.webserver = $4
+      ))
+    `;
+    const params = [scanId, country, asn, server];
+
+    const [summary, countryRows, asnRows, serverRows, providerRows, ipCount, ipRows] = await Promise.all([
+      this.db.prepare(`
+        WITH scoped_ips AS (
+          SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql}
+        ), scoped_targets AS (
+          SELECT t.* FROM targets t
+          WHERE t.scan_id = $1
+            AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM scoped_ips i WHERE i.ip = t.ip))
+            AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM scoped_ips i WHERE i.ip = t.ip AND i.asn = $3))
+            AND ($4::text IS NULL OR t.webserver = $4)
+        )
+        SELECT
+          (SELECT COUNT(DISTINCT host)::int FROM scoped_targets) AS "totalHosts",
+          (SELECT COUNT(DISTINCT ip)::int FROM scoped_targets WHERE ip IS NOT NULL AND BTRIM(ip) <> '') AS "totalIPs",
+          (SELECT COUNT(DISTINCT country)::int FROM scoped_ips WHERE country IS NOT NULL) AS "totalCountries",
+          (SELECT COUNT(DISTINCT region)::int FROM scoped_ips WHERE region IS NOT NULL) AS "totalRegions",
+          (SELECT COUNT(DISTINCT asn)::int FROM scoped_ips WHERE asn IS NOT NULL) AS "totalASNs",
+          (SELECT COUNT(DISTINCT org)::int FROM scoped_ips WHERE org IS NOT NULL) AS "totalProviders",
+          (SELECT COUNT(DISTINCT webserver)::int FROM scoped_targets WHERE webserver IS NOT NULL) AS "totalServers",
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE ip_api_enriched = 1) AS "enrichedIPs",
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud = 1) AS "cloudIPs",
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE hosting = 1) AS "hostingIPs",
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE isproxy = 1) AS "proxyIPs",
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud = 0 AND isproxy = 0 AND hosting = 0) AS "directIPs",
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud IS NULL OR isproxy IS NULL OR hosting IS NULL) AS "unknownClassificationIPs"
+      `).get<InfrastructureMapResponse["summary"]>( ...params),
+      this.db.prepare(`
+        WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
+        SELECT i.country AS country,
+          COUNT(DISTINCT i.ip)::int AS "totalIPs",
+          COUNT(DISTINCT t.host)::int AS "totalHosts",
+          COUNT(DISTINCT i.asn)::int AS "totalASNs",
+          COUNT(DISTINCT i.org)::int AS "totalProviders",
+          COUNT(DISTINCT t.webserver)::int AS "totalServers",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.iscloud = 1)::int AS "cloudIPs",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.hosting = 1)::int AS "hostingIPs",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.isproxy = 1)::int AS "proxyIPs",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.iscloud = 0 AND i.hosting = 0 AND i.isproxy = 0)::int AS "directIPs",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.iscloud IS NULL OR i.hosting IS NULL OR i.isproxy IS NULL)::int AS "unknownClassificationIPs",
+          COUNT(DISTINCT t.host) FILTER (WHERE t.priority >= 2)::int AS "hostsWithFindings"
+        FROM scoped_ips i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
+        WHERE i.country IS NOT NULL
+        GROUP BY i.country ORDER BY "totalIPs" DESC, i.country ASC
+      `).all<InfrastructureMapResponse["countries"][number]>(...params),
+      this.db.prepare(`
+        WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
+        SELECT i.asn AS asn, MAX(i.asn_owner) AS "asnOwner", MAX(i.asname) AS asname,
+          COUNT(DISTINCT i.ip)::int AS "totalIPs", COUNT(DISTINCT t.host)::int AS "totalHosts",
+          COUNT(DISTINCT i.country)::int AS countries,
+          ARRAY_REMOVE(ARRAY_AGG(DISTINCT i.org), NULL) AS providers,
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.iscloud = 1)::int AS "cloudIPs",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.hosting = 1)::int AS "hostingIPs",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.isproxy = 1)::int AS "proxyIPs"
+        FROM scoped_ips i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
+        WHERE i.asn IS NOT NULL GROUP BY i.asn
+        ORDER BY "totalIPs" DESC, i.asn ASC LIMIT 100
+      `).all<InfrastructureMapResponse["asns"][number]>(...params),
+      this.db.prepare(`
+        SELECT t.webserver AS fingerprint, COUNT(DISTINCT t.ip)::int AS "totalIPs",
+          COUNT(DISTINCT t.host)::int AS "totalHosts", COUNT(DISTINCT i.country)::int AS countries,
+          COUNT(DISTINCT i.asn)::int AS asns
+        FROM targets t LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
+        WHERE t.scan_id = $1 AND t.webserver IS NOT NULL
+          AND ($2::text IS NULL OR i.country = $2)
+          AND ($3::text IS NULL OR i.asn = $3)
+          AND ($4::text IS NULL OR t.webserver = $4)
+        GROUP BY t.webserver ORDER BY "totalIPs" DESC, t.webserver ASC LIMIT 100
+      `).all<InfrastructureMapResponse["servers"][number]>(...params),
+      this.db.prepare(`
+        WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
+        SELECT i.org AS provider, COUNT(DISTINCT i.ip)::int AS "totalIPs",
+          COUNT(DISTINCT t.host)::int AS "totalHosts", COUNT(DISTINCT i.country)::int AS countries,
+          COUNT(DISTINCT i.asn)::int AS asns
+        FROM scoped_ips i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
+        WHERE i.org IS NOT NULL GROUP BY i.org
+        ORDER BY "totalIPs" DESC, i.org ASC LIMIT 100
+      `).all<InfrastructureMapResponse["providers"][number]>(...params),
+      this.db.prepare(`
+        SELECT COUNT(DISTINCT i.ip)::int AS total
+        FROM infrastructure i WHERE i.scan_id = $1 ${filterSql}
+      `).get<{ total: number }>(...params),
+      this.db.prepare(`
+        SELECT i.ip AS ip, i.asn AS asn, i.asn_owner AS "asnOwner", i.asname AS asname,
+          i.org AS org, i.reverse AS reverse, i.country AS country, i.region AS region,
+          i.hosting AS hosting, i.iscloud AS "isCloud", i.isproxy AS "isProxy",
+          i.ip_api_enriched AS "isEnriched", i.ip_api_enriched_at AS "enrichedAt",
+          COUNT(DISTINCT t.host)::int AS "hostsTotal",
+          ARRAY_REMOVE(ARRAY_AGG(DISTINCT t.webserver), NULL) AS servers
+        FROM infrastructure i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
+        WHERE i.scan_id = $1 ${filterSql}
+        GROUP BY i.scan_id, i.ip
+        ORDER BY i.ip ASC LIMIT $5 OFFSET $6
+      `).all<Record<string, unknown>>(...params, query.pageSize, offset),
+    ]);
+
+    const totalItems = ipCount?.total ?? 0;
+    const toNullableBoolean = (value: unknown): boolean | null =>
+      value === null || value === undefined ? null : Number(value) === 1;
+    return {
+      scanId,
+      summary: summary ?? {},
+      countries: countryRows,
+      asns: asnRows.map((row) => ({ ...row, providers: row.providers ?? [] })),
+      servers: serverRows,
+      providers: providerRows,
+      ipInventory: {
+        items: ipRows.map((row) => ({
+          ...row,
+          hosting: toNullableBoolean(row.hosting),
+          isCloud: toNullableBoolean(row.isCloud),
+          isProxy: toNullableBoolean(row.isProxy),
+          isEnriched: Number(row.isEnriched) === 1,
+          servers: row.servers ?? [],
+        })),
+        pagination: {
+          page: query.page,
+          pageSize: query.pageSize,
+          totalItems,
+          totalPages: Math.ceil(totalItems / query.pageSize),
+          hasNext: query.page * query.pageSize < totalItems,
+          hasPrevious: query.page > 1,
+        },
+      },
+    };
+  }
+
 }

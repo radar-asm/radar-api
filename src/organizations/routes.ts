@@ -115,5 +115,20 @@ export function createOrganizationRouter(): Router {
     false,
   );
 
+
+  router.get(
+    "/api/org/infrastructure-map",
+    async (req: Request, context): Promise<Response> => {
+      const rl = rateLimit(req);
+      if (rl) return rl;
+      if (!context) return Response.json({ error: "No autorizado" }, { status: 401 });
+      const authorization = await inventoryReadRoleMiddleware(req, context);
+      if (authorization.errorResponse) return authorization.errorResponse;
+      return orgController.getInfrastructureMap(req, authorization.newContext);
+    },
+    true,
+    false,
+  );
+
   return router;
 }

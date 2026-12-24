@@ -3,6 +3,7 @@ import { normalizeOrgDomain } from "../../helpers/normalizeOrgDomain";
 import type { AuthContext, GrantedRole, OrganizationRow, OrgAuthContext } from "../types";
 import { z } from "zod";
 import { CveInventoryResponseSchema, type CveInventoryQuery } from "./cveInventory.types";
+import { InfrastructureMapQuerySchema } from "./infrastructureMap.types";
 import {
   ActionableFindingsResponseSchema,
   type ActionableFindingsPageQuery,
@@ -410,4 +411,34 @@ export class OrganizationController {
       return null;
     }
   }
+
+  async getInfrastructureMap(req: Request, context: OrgAuthContext | undefined): Promise<Response> {
+    if (!context) return createErrorResponse(Errors.Unauthenticated());
+    const url = new URL(req.url);
+    const parsed = InfrastructureMapQuerySchema.safeParse({
+      country: url.searchParams.get("country") ?? undefined,
+      asn: url.searchParams.get("asn") ?? undefined,
+      server: url.searchParams.get("server") ?? undefined,
+      page: url.searchParams.get("page") ?? undefined,
+      pageSize: url.searchParams.get("pageSize") ?? undefined,
+    });
+    if (!parsed.success) {
+      return Response.json(
+        { success: false, error: "Invalid infrastructure map query", details: parsed.error.flatten() },
+        { status: 400 },
+      );
+    }
+    try {
+      const result = await this.service.getInfrastructureMap({
+        ...parsed.data,
+        organizationId: context.orgId,
+        tenantId: context.tenantId,
+      });
+      return Response.json(result, { status: 200 });
+    } catch (error: unknown) {
+      console.error("[OrganizationController.getInfrastructureMap] Error:", error);
+      return createErrorResponse(Errors.InternalError());
+    }
+  }
+
 }

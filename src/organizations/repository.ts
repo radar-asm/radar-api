@@ -15,6 +15,7 @@ import type {
   InventoryAffectedTarget,
 } from "./cveInventory.types";
 import type { ActionableFindingsPageQuery } from "./actionableFindings.types";
+import type { InfrastructureMapRepositoryResult, InfrastructureMapResponse } from "./infrastructureMap.types";
 import { ACTIONABLE_EXPOSURE_PORTS } from "../scanner/domain/heuristics/calculateExposure";
 
 function parseUserOrganizationByDomain(row: QueryRow): UserOrganizationMembership {
@@ -1273,7 +1274,7 @@ export class PostgresOrganizationRepository {
     server?: string;
     page: number;
     pageSize: number;
-  }) {
+  }): Promise<InfrastructureMapRepositoryResult | null> {
     const latestScan = await this.db.prepare(`
       SELECT id
       FROM scans
@@ -1324,7 +1325,7 @@ export class PostgresOrganizationRepository {
           (SELECT COUNT(*)::int FROM scoped_ips WHERE isproxy = 1) AS "proxyIPs",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud = 0 AND isproxy = 0 AND hosting = 0) AS "directIPs",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud IS NULL OR isproxy IS NULL OR hosting IS NULL) AS "unknownClassificationIPs"
-      `).get<Record<string, number>>( ...params),
+      `).get<InfrastructureMapResponse["summary"]>( ...params),
       this.db.prepare(`
         WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
         SELECT i.country AS country,
@@ -1342,7 +1343,7 @@ export class PostgresOrganizationRepository {
         FROM scoped_ips i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
         WHERE i.country IS NOT NULL
         GROUP BY i.country ORDER BY "totalIPs" DESC, i.country ASC
-      `).all<Record<string, unknown>>(...params),
+      `).all<InfrastructureMapResponse["countries"][number]>(...params),
       this.db.prepare(`
         WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
         SELECT i.asn AS asn, MAX(i.asn_owner) AS "asnOwner", MAX(i.asname) AS asname,
@@ -1355,7 +1356,7 @@ export class PostgresOrganizationRepository {
         FROM scoped_ips i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
         WHERE i.asn IS NOT NULL GROUP BY i.asn
         ORDER BY "totalIPs" DESC, i.asn ASC LIMIT 100
-      `).all<Record<string, unknown>>(...params),
+      `).all<InfrastructureMapResponse["asns"][number]>(...params),
       this.db.prepare(`
         SELECT t.webserver AS fingerprint, COUNT(DISTINCT t.ip)::int AS "totalIPs",
           COUNT(DISTINCT t.host)::int AS "totalHosts", COUNT(DISTINCT i.country)::int AS countries,
@@ -1366,7 +1367,7 @@ export class PostgresOrganizationRepository {
           AND ($3::text IS NULL OR i.asn = $3)
           AND ($4::text IS NULL OR t.webserver = $4)
         GROUP BY t.webserver ORDER BY "totalIPs" DESC, t.webserver ASC LIMIT 100
-      `).all<Record<string, unknown>>(...params),
+      `).all<InfrastructureMapResponse["servers"][number]>(...params),
       this.db.prepare(`
         WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
         SELECT i.org AS provider, COUNT(DISTINCT i.ip)::int AS "totalIPs",
@@ -1375,7 +1376,7 @@ export class PostgresOrganizationRepository {
         FROM scoped_ips i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
         WHERE i.org IS NOT NULL GROUP BY i.org
         ORDER BY "totalIPs" DESC, i.org ASC LIMIT 100
-      `).all<Record<string, unknown>>(...params),
+      `).all<InfrastructureMapResponse["providers"][number]>(...params),
       this.db.prepare(`
         SELECT COUNT(DISTINCT i.ip)::int AS total
         FROM infrastructure i WHERE i.scan_id = $1 ${filterSql}

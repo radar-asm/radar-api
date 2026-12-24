@@ -8,6 +8,7 @@ import type {
   ActionableFindingsResponse,
 } from "./actionableFindings.types";
 import type { AuthorizationCache } from "../auth/authorizationCache";
+import type { InfrastructureMapQuery, InfrastructureMapResponse } from "./infrastructureMap.types";
 
 export class OrganizationService {
   constructor(
@@ -212,7 +213,7 @@ export class OrganizationService {
     return this.repo.createUnverifiedOrg(domain);
   }
 
-  async getInfrastructureMap(query: import("./infrastructureMap.types").InfrastructureMapQuery) {
+  async getInfrastructureMap(query: InfrastructureMapQuery): Promise<InfrastructureMapResponse> {
     const result = await this.repo.getInfrastructureMap(query);
     return {
       success: true as const,
@@ -238,5 +239,4 @@ export class OrganizationService {
       },
     };
   }
-
 }

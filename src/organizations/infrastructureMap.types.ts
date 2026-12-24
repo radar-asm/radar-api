@@ -101,3 +101,32 @@ export interface InfrastructureMapResponse {
     };
   };
 }
+
+export type InfrastructureMapRepositoryResult = {
+  scanId: number;
+  summary: InfrastructureMapResponse["summary"] | null;
+  countries: InfrastructureMapResponse["countries"];
+  asns: InfrastructureMapResponse["asns"];
+  servers: InfrastructureMapResponse["servers"];
+  providers: InfrastructureMapResponse["providers"];
+  ipInventory: {
+    items: Array<{
+      ip: string;
+      asn: string | null;
+      asnOwner: string | null;
+      asname: string | null;
+      org: string | null;
+      reverse: string | null;
+      country: string | null;
+      region: string | null;
+      hosting: number | null;
+      isCloud: number | null;
+      isProxy: number | null;
+      isEnriched: number | null;
+      enrichedAt: string | null;
+      hostsTotal: number;
+      servers: string[] | null;
+    }>;
+    pagination: InfrastructureMapResponse["ipInventory"]["pagination"];
+  };
+};

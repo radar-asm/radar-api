@@ -1323,7 +1323,7 @@ export class PostgresOrganizationRepository {
           (SELECT COUNT(*)::int FROM scoped_ips WHERE hosting = 1) AS "hostingIPs",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE isproxy = 1) AS "proxyIPs",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud = 0 AND isproxy = 0 AND hosting = 0) AS "directIPs",
-          (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud IS NULL AND isproxy IS NULL AND hosting IS NULL) AS "unknownClassificationIPs"
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud IS NULL OR isproxy IS NULL OR hosting IS NULL) AS "unknownClassificationIPs"
       `).get<Record<string, number>>( ...params),
       this.db.prepare(`
         WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
@@ -1337,7 +1337,7 @@ export class PostgresOrganizationRepository {
           COUNT(DISTINCT i.ip) FILTER (WHERE i.hosting = 1)::int AS "hostingIPs",
           COUNT(DISTINCT i.ip) FILTER (WHERE i.isproxy = 1)::int AS "proxyIPs",
           COUNT(DISTINCT i.ip) FILTER (WHERE i.iscloud = 0 AND i.hosting = 0 AND i.isproxy = 0)::int AS "directIPs",
-          COUNT(DISTINCT i.ip) FILTER (WHERE i.iscloud IS NULL AND i.hosting IS NULL AND i.isproxy IS NULL)::int AS "unknownClassificationIPs",
+          COUNT(DISTINCT i.ip) FILTER (WHERE i.iscloud IS NULL OR i.hosting IS NULL OR i.isproxy IS NULL)::int AS "unknownClassificationIPs",
           COUNT(DISTINCT t.host) FILTER (WHERE t.priority >= 2)::int AS "hostsWithFindings"
         FROM scoped_ips i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
         WHERE i.country IS NOT NULL
@@ -1384,7 +1384,7 @@ export class PostgresOrganizationRepository {
         SELECT i.ip AS ip, i.asn AS asn, i.asn_owner AS "asnOwner", i.asname AS asname,
           i.org AS org, i.reverse AS reverse, i.country AS country, i.region AS region,
           i.hosting AS hosting, i.iscloud AS "isCloud", i.isproxy AS "isProxy",
-          i.ip_api_enriched AS "isEnriched",
+          i.ip_api_enriched AS "isEnriched", i.ip_api_enriched_at AS "enrichedAt",
           COUNT(DISTINCT t.host)::int AS "hostsTotal",
           ARRAY_REMOVE(ARRAY_AGG(DISTINCT t.webserver), NULL) AS servers
         FROM infrastructure i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip

@@ -87,6 +87,7 @@ export interface InfrastructureMapResponse {
       isCloud: boolean | null;
       isProxy: boolean | null;
       isEnriched: boolean;
+      enrichedAt: string | null;
       hostsTotal: number;
       servers: string[];
     }>;

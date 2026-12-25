@@ -57,6 +57,13 @@ export function createScannerRouter(): Router {
   );
 
   router.get(
+    "/api/scan/flat-view",
+    async (req, context): Promise<Response> => scanController.getScanIpGroups(req, context!),
+    true,
+    false,
+  );
+
+  router.get(
     "/api/scan/ips",
     async (req, context): Promise<Response> => scanController.getScanIpGroups(req, context!),
     true,

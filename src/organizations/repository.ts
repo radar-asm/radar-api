@@ -718,13 +718,6 @@ export class PostgresOrganizationRepository {
       score: number | null;
       affectedSubdomains: number;
     }>;
-    ipDistribution: Array<{
-      ip: string;
-      subdomainsTotal: number;
-      subdomainsWithFindings: number;
-      delta: { added: number; removed: number };
-    }>;
-    ipDistributionTotal: number;
     changes: Array<{
       hostname: string;
       subdomainId: number | null;
@@ -763,8 +756,6 @@ export class PostgresOrganizationRepository {
         exposedPorts: [],
         exposedPortsTotal: 0,
         cves: [],
-        ipDistribution: [],
-        ipDistributionTotal: 0,
         changes: [],
         changesTotal: 0,
       };
@@ -789,7 +780,6 @@ export class PostgresOrganizationRepository {
     const previousScanId = previousScan?.id ?? null;
     const actionablePorts = [...ACTIONABLE_EXPOSURE_PORTS];
     const portsOffset = (query.portsPage - 1) * query.pageSize;
-    const ipsOffset = (query.ipsPage - 1) * query.pageSize;
     const changesOffset = (query.changesPage - 1) * query.pageSize;
 
     const [
@@ -797,8 +787,6 @@ export class PostgresOrganizationRepository {
       exposedPortsCountRow,
       exposedPortRows,
       cveRows,
-      ipDistributionCountRow,
-      ipDistributionRows,
       changesCountRow,
       changeRows,
     ] = await Promise.all([
@@ -974,116 +962,6 @@ export class PostgresOrganizationRepository {
       this.db
         .prepare(
           `
-            WITH current_targets AS (
-              SELECT t.id, t.host, t.ip
-              FROM targets t
-              INNER JOIN scans s ON s.id = t.scan_id
-              WHERE t.scan_id = $1
-                AND s.organization_id = $2
-                AND s.tenant_id = $3
-                AND s.status = 'completed'
-                AND t.ip IS NOT NULL
-                AND BTRIM(t.ip) <> ''
-            ),
-            previous_targets AS (
-              SELECT t.id, t.host, t.ip
-              FROM targets t
-              INNER JOIN scans s ON s.id = t.scan_id
-              WHERE t.scan_id = $4
-                AND s.organization_id = $2
-                AND s.tenant_id = $3
-                AND s.status = 'completed'
-                AND t.ip IS NOT NULL
-                AND BTRIM(t.ip) <> ''
-            ),
-            ip_set AS (
-              SELECT ip FROM current_targets
-              UNION
-              SELECT ip FROM previous_targets
-            )
-            SELECT COUNT(*)::int AS total FROM ip_set
-          `,
-        )
-        .get<{ total: number }>(scanId, organizationId, tenantId, previousScanId),
-      this.db
-        .prepare(
-          `
-            WITH current_targets AS (
-              SELECT t.id, t.host, t.ip, t.priority
-              FROM targets t
-              INNER JOIN scans s ON s.id = t.scan_id
-              WHERE t.scan_id = $1
-                AND s.organization_id = $2
-                AND s.tenant_id = $3
-                AND s.status = 'completed'
-                AND t.ip IS NOT NULL
-                AND BTRIM(t.ip) <> ''
-            ),
-            previous_targets AS (
-              SELECT t.id, t.host, t.ip, t.priority
-              FROM targets t
-              INNER JOIN scans s ON s.id = t.scan_id
-              WHERE t.scan_id = $4
-                AND s.organization_id = $2
-                AND s.tenant_id = $3
-                AND s.status = 'completed'
-                AND t.ip IS NOT NULL
-                AND BTRIM(t.ip) <> ''
-            ),
-            ip_set AS (
-              SELECT ip FROM current_targets
-              UNION
-              SELECT ip FROM previous_targets
-            ),
-            current_counts AS (
-              SELECT ip,
-                COUNT(DISTINCT host)::int AS "subdomainsTotal",
-                COUNT(DISTINCT host) FILTER (WHERE priority >= 2)::int AS "subdomainsWithFindings"
-              FROM current_targets
-              GROUP BY ip
-            ),
-            added_counts AS (
-              SELECT current_target.ip, COUNT(DISTINCT current_target.host)::int AS added
-              FROM current_targets current_target
-              LEFT JOIN previous_targets previous
-                ON LOWER(BTRIM(previous.host)) = LOWER(BTRIM(current_target.host))
-                AND previous.ip = current_target.ip
-              WHERE previous.id IS NULL
-              GROUP BY current_target.ip
-            ),
-            removed_counts AS (
-              SELECT previous.ip, COUNT(DISTINCT previous.host)::int AS removed
-              FROM previous_targets previous
-              LEFT JOIN current_targets current_target
-                ON LOWER(BTRIM(current_target.host)) = LOWER(BTRIM(previous.host))
-                AND current_target.ip = previous.ip
-              WHERE current_target.id IS NULL
-              GROUP BY previous.ip
-            )
-            SELECT
-              ip_set.ip,
-              COALESCE(current_counts."subdomainsTotal", 0)::int AS "subdomainsTotal",
-              COALESCE(current_counts."subdomainsWithFindings", 0)::int AS "subdomainsWithFindings",
-              COALESCE(added_counts.added, 0)::int AS added,
-              COALESCE(removed_counts.removed, 0)::int AS removed
-            FROM ip_set
-            LEFT JOIN current_counts ON current_counts.ip = ip_set.ip
-            LEFT JOIN added_counts ON added_counts.ip = ip_set.ip
-            LEFT JOIN removed_counts ON removed_counts.ip = ip_set.ip
-            ORDER BY "subdomainsWithFindings" DESC, "subdomainsTotal" DESC, ip_set.ip ASC
-            LIMIT $5 OFFSET $6
-          `,
-        )
-        .all<{
-          ip: string;
-          subdomainsTotal: number;
-          subdomainsWithFindings: number;
-          added: number;
-          removed: number;
-        }>(scanId, organizationId, tenantId, previousScanId, query.pageSize, ipsOffset),
-      this.db
-        .prepare(
-          `
             SELECT COUNT(*)::int AS total
             FROM scan_changes sc
             INNER JOIN scans s ON s.id = sc.scan_id
@@ -1229,7 +1107,6 @@ export class PostgresOrganizationRepository {
 
     const exposedSubdomainsTotal = summaryRow?.exposedSubdomainsTotal ?? 0;
     const exposedPortsTotal = exposedPortsCountRow?.total ?? 0;
-    const ipDistributionTotal = ipDistributionCountRow?.total ?? 0;
     const changesTotal = changesCountRow?.total ?? 0;
 
     return {
@@ -1244,13 +1121,6 @@ export class PostgresOrganizationRepository {
       exposedPorts: exposedPortRows,
       exposedPortsTotal,
       cves: cveRows,
-      ipDistribution: ipDistributionRows.map((row) => ({
-        ip: row.ip,
-        subdomainsTotal: row.subdomainsTotal,
-        subdomainsWithFindings: row.subdomainsWithFindings,
-        delta: { added: row.added, removed: row.removed },
-      })),
-      ipDistributionTotal,
       changes: changeRows.map((row) => ({
         ...row,
         changeType:
@@ -1272,8 +1142,6 @@ export class PostgresOrganizationRepository {
     country?: string;
     asn?: string;
     server?: string;
-    page: number;
-    pageSize: number;
   }): Promise<InfrastructureMapRepositoryResult | null> {
     const latestScan = await this.db.prepare(`
       SELECT id
@@ -1289,7 +1157,6 @@ export class PostgresOrganizationRepository {
     const country = query.country ?? null;
     const asn = query.asn ?? null;
     const server = query.server ?? null;
-    const offset = (query.page - 1) * query.pageSize;
     const filterSql = `
       AND ($2::text IS NULL OR i.country = $2)
       AND ($3::text IS NULL OR i.asn = $3)
@@ -1300,7 +1167,7 @@ export class PostgresOrganizationRepository {
     `;
     const params = [scanId, country, asn, server];
 
-    const [summary, countryRows, regionRows, asnRows, serverRows, providerRows, ipCount, ipRows] = await Promise.all([
+    const [summary, countryRows, regionRows, asnRows, serverRows, providerRows] = await Promise.all([
       this.db.prepare(`
         WITH scoped_ips AS (
           SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql}
@@ -1407,27 +1274,8 @@ export class PostgresOrganizationRepository {
         WHERE i.org IS NOT NULL GROUP BY i.org
         ORDER BY "totalIPs" DESC, i.org ASC LIMIT 100
       `).all<InfrastructureMapResponse["providers"][number]>(...params),
-      this.db.prepare(`
-        SELECT COUNT(DISTINCT i.ip)::int AS total
-        FROM infrastructure i WHERE i.scan_id = $1 ${filterSql}
-      `).get<{ total: number }>(...params),
-      this.db.prepare(`
-        SELECT i.ip AS ip, i.asn AS asn, i.asn_owner AS "asnOwner", i.asname AS asname,
-          i.org AS org, i.reverse AS reverse, i.country AS country, i.region AS region,
-          i.hosting AS hosting, i.iscloud AS "isCloud", i.isproxy AS "isProxy",
-          i.ip_api_enriched AS "isEnriched", i.ip_api_enriched_at AS "enrichedAt",
-          COUNT(DISTINCT t.host)::int AS "hostsTotal",
-          ARRAY_REMOVE(ARRAY_AGG(DISTINCT t.webserver), NULL) AS servers
-        FROM infrastructure i LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
-        WHERE i.scan_id = $1 ${filterSql}
-        GROUP BY i.scan_id, i.ip
-        ORDER BY i.ip ASC LIMIT $5 OFFSET $6
-      `).all<Record<string, unknown>>(...params, query.pageSize, offset),
     ]);
 
-    const totalItems = ipCount?.total ?? 0;
-    const toNullableBoolean = (value: unknown): boolean | null =>
-      value === null || value === undefined ? null : Number(value) === 1;
     return {
       scanId,
       summary: summary ?? {},
@@ -1436,24 +1284,6 @@ export class PostgresOrganizationRepository {
       asns: asnRows.map((row) => ({ ...row, providers: row.providers ?? [] })),
       servers: serverRows,
       providers: providerRows,
-      ipInventory: {
-        items: ipRows.map((row) => ({
-          ...row,
-          hosting: toNullableBoolean(row.hosting),
-          isCloud: toNullableBoolean(row.isCloud),
-          isProxy: toNullableBoolean(row.isProxy),
-          isEnriched: Number(row.isEnriched) === 1,
-          servers: row.servers ?? [],
-        })),
-        pagination: {
-          page: query.page,
-          pageSize: query.pageSize,
-          totalItems,
-          totalPages: Math.ceil(totalItems / query.pageSize),
-          hasNext: query.page * query.pageSize < totalItems,
-          hasPrevious: query.page > 1,
-        },
-      },
     };
   }
 

@@ -1169,7 +1169,7 @@ export class PostgresScanRepository {
          LEFT JOIN infrastructure i ON i.scan_id = t.scan_id AND i.ip = t.ip
          WHERE ${predicate.where} AND t.ip IS NOT NULL AND t.ip <> '' AND t.ip <> '0.0.0.0'
          GROUP BY t.ip
-         ORDER BY "subdomainCount" DESC, t.ip ASC
+         ORDER BY "subdomainCount" DESC, t.ip::inet ASC
          LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`,
       )
       .all<{ ip: string; subdomainCount: number; asn: string | null }>(...parameters);

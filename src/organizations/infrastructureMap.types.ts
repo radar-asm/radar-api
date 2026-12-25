@@ -27,6 +27,7 @@ export interface InfrastructureMapResponse {
     totalProviders: number;
     totalServers: number;
     enrichedIPs: number;
+    nonCloudIPs: number;
     cloudIPs: number;
     hostingIPs: number;
     proxyIPs: number;
@@ -46,6 +47,18 @@ export interface InfrastructureMapResponse {
     directIPs: number;
     unknownClassificationIPs: number;
     hostsWithFindings: number;
+  }>;
+  regions: Array<{
+    country: string;
+    region: string;
+    totalIPs: number;
+    totalHosts: number;
+    asns: Array<{
+      asn: string;
+      asnOwner: string | null;
+      asname: string | null;
+      totalIPs: number;
+    }>;
   }>;
   asns: Array<{
     asn: string;
@@ -106,6 +119,7 @@ export type InfrastructureMapRepositoryResult = {
   scanId: number;
   summary: InfrastructureMapResponse["summary"] | null;
   countries: InfrastructureMapResponse["countries"];
+  regions: InfrastructureMapResponse["regions"];
   asns: InfrastructureMapResponse["asns"];
   servers: InfrastructureMapResponse["servers"];
   providers: InfrastructureMapResponse["providers"];

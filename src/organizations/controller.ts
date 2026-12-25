@@ -86,14 +86,12 @@ export class OrganizationController {
     const parsedQuery = z
       .object({
         portsPage: pageSchema,
-        ipsPage: pageSchema,
         changesPage: pageSchema,
         pageSize: pageSizeSchema,
       })
       .strict()
       .safeParse({
         portsPage: url.searchParams.get("portsPage") ?? undefined,
-        ipsPage: url.searchParams.get("ipsPage") ?? undefined,
         changesPage: url.searchParams.get("changesPage") ?? undefined,
         pageSize: url.searchParams.get("pageSize") ?? undefined,
       });
@@ -419,8 +417,6 @@ export class OrganizationController {
       country: url.searchParams.get("country") ?? undefined,
       asn: url.searchParams.get("asn") ?? undefined,
       server: url.searchParams.get("server") ?? undefined,
-      page: url.searchParams.get("page") ?? undefined,
-      pageSize: url.searchParams.get("pageSize") ?? undefined,
     });
     if (!parsed.success) {
       return Response.json(

@@ -1300,7 +1300,7 @@ export class PostgresOrganizationRepository {
     `;
     const params = [scanId, country, asn, server];
 
-    const [summary, countryRows, asnRows, serverRows, providerRows, ipCount, ipRows] = await Promise.all([
+    const [summary, countryRows, regionRows, asnRows, serverRows, providerRows, ipCount, ipRows] = await Promise.all([
       this.db.prepare(`
         WITH scoped_ips AS (
           SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql}
@@ -1320,6 +1320,7 @@ export class PostgresOrganizationRepository {
           (SELECT COUNT(DISTINCT org)::int FROM scoped_ips WHERE org IS NOT NULL) AS "totalProviders",
           (SELECT COUNT(DISTINCT webserver)::int FROM scoped_targets WHERE webserver IS NOT NULL) AS "totalServers",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE ip_api_enriched = 1) AS "enrichedIPs",
+          (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud = 0) AS "nonCloudIPs",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE iscloud = 1) AS "cloudIPs",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE hosting = 1) AS "hostingIPs",
           (SELECT COUNT(*)::int FROM scoped_ips WHERE isproxy = 1) AS "proxyIPs",
@@ -1344,6 +1345,35 @@ export class PostgresOrganizationRepository {
         WHERE i.country IS NOT NULL
         GROUP BY i.country ORDER BY "totalIPs" DESC, i.country ASC
       `).all<InfrastructureMapResponse["countries"][number]>(...params),
+      this.db.prepare(`
+        WITH scoped_ips AS (
+          SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql}
+        ), region_asns AS (
+          SELECT country, region, asn, MAX(asn_owner) AS "asnOwner",
+            MAX(asname) AS asname, COUNT(DISTINCT ip)::int AS "totalIPs"
+          FROM scoped_ips
+          WHERE country IS NOT NULL AND region IS NOT NULL AND asn IS NOT NULL
+          GROUP BY country, region, asn
+        )
+        SELECT i.country AS country, i.region AS region,
+          COUNT(DISTINCT i.ip)::int AS "totalIPs",
+          COUNT(DISTINCT t.host)::int AS "totalHosts",
+          COALESCE(
+            JSONB_AGG(DISTINCT JSONB_BUILD_OBJECT(
+              'asn', ra.asn,
+              'asnOwner', ra."asnOwner",
+              'asname', ra.asname,
+              'totalIPs', ra."totalIPs"
+            )) FILTER (WHERE ra.asn IS NOT NULL),
+            '[]'::jsonb
+          ) AS asns
+        FROM scoped_ips i
+        LEFT JOIN targets t ON t.scan_id = i.scan_id AND t.ip = i.ip
+        LEFT JOIN region_asns ra ON ra.country = i.country AND ra.region = i.region
+        WHERE i.country IS NOT NULL AND i.region IS NOT NULL
+        GROUP BY i.country, i.region
+        ORDER BY i.country ASC, "totalIPs" DESC, i.region ASC
+      `).all<InfrastructureMapResponse["regions"][number]>(...params),
       this.db.prepare(`
         WITH scoped_ips AS (SELECT i.* FROM infrastructure i WHERE i.scan_id = $1 ${filterSql})
         SELECT i.asn AS asn, MAX(i.asn_owner) AS "asnOwner", MAX(i.asname) AS asname,
@@ -1402,6 +1432,7 @@ export class PostgresOrganizationRepository {
       scanId,
       summary: summary ?? {},
       countries: countryRows,
+      regions: regionRows.map((row) => ({ ...row, asns: row.asns ?? [] })),
       asns: asnRows.map((row) => ({ ...row, providers: row.providers ?? [] })),
       servers: serverRows,
       providers: providerRows,

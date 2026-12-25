@@ -223,10 +223,11 @@ export class OrganizationService {
       summary: result?.summary ?? {
         totalHosts: 0, totalIPs: 0, totalCountries: 0, totalRegions: 0,
         totalASNs: 0, totalProviders: 0, totalServers: 0, enrichedIPs: 0,
-        cloudIPs: 0, hostingIPs: 0, proxyIPs: 0, directIPs: 0,
+        nonCloudIPs: 0, cloudIPs: 0, hostingIPs: 0, proxyIPs: 0, directIPs: 0,
         unknownClassificationIPs: 0,
       },
       countries: result?.countries ?? [],
+      regions: result?.regions ?? [],
       asns: result?.asns ?? [],
       servers: result?.servers ?? [],
       providers: result?.providers ?? [],

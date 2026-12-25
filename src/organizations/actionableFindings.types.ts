@@ -21,16 +21,6 @@ export const ActionableCveSchema = z.object({
   affectedSubdomains: z.number().int().nonnegative(),
 });
 
-export const ActionableIpDistributionSchema = z.object({
-  ip: z.string().min(1),
-  subdomainsTotal: z.number().int().nonnegative(),
-  subdomainsWithFindings: z.number().int().nonnegative(),
-  delta: z.object({
-    added: z.number().int().nonnegative(),
-    removed: z.number().int().nonnegative(),
-  }),
-});
-
 export const ActionableChangeSchema = z.object({
   hostname: z.string().min(1),
   subdomainId: z.number().int().positive().nullable(),
@@ -63,8 +53,6 @@ export const ActionableFindingsResponseSchema = z.object({
   exposedPorts: z.array(ActionablePortGroupSchema).max(10),
   exposedPortsPagination: ActionableFindingsPaginationSchema,
   cves: z.array(ActionableCveSchema).max(3),
-  ipDistribution: z.array(ActionableIpDistributionSchema).max(10),
-  ipDistributionPagination: ActionableFindingsPaginationSchema,
   changes: z.array(ActionableChangeSchema).max(10),
   changesPagination: ActionableFindingsPaginationSchema,
 });
@@ -73,7 +61,6 @@ export type ActionableFindingsPageQuery = {
   organizationId: number;
   tenantId: number;
   portsPage: number;
-  ipsPage: number;
   changesPage: number;
   pageSize: number;
 };

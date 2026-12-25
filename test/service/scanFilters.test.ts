@@ -83,7 +83,7 @@ describe("scan host filters", (): void => {
     ]);
   });
 
-  test("orders IP groups by matching host count, then by IP", async (): Promise<void> => {
+  test("orders IP groups by matching host count, then by numeric IP address", async (): Promise<void> => {
     let capturedQuery = "";
     let capturedParameters: unknown[] = [];
     const database = {
@@ -103,7 +103,7 @@ describe("scan host filters", (): void => {
 
     await repository.findIpGroupsByScanId(9, 4, 1, 25, filters);
 
-    expect(capturedQuery).toContain('ORDER BY "subdomainCount" DESC, t.ip ASC');
+    expect(capturedQuery).toContain('ORDER BY "subdomainCount" DESC, t.ip::inet ASC');
     expect(capturedQuery).toContain("t.ip <> '0.0.0.0'");
     expect(capturedQuery).toContain("NOT EXISTS (SELECT 1 FROM ports fp");
     expect(capturedParameters).toEqual([9, 4, ["as64500"], [22], 25, 0]);

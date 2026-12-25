@@ -61,8 +61,6 @@ export class OrganizationService {
       exposedPorts: findings.exposedPorts,
       exposedPortsPagination: createPagination(query.portsPage, findings.exposedPortsTotal),
       cves: findings.cves,
-      ipDistribution: findings.ipDistribution,
-      ipDistributionPagination: createPagination(query.ipsPage, findings.ipDistributionTotal),
       changes: findings.changes,
       changesPagination: createPagination(query.changesPage, findings.changesTotal),
     };
@@ -231,13 +229,6 @@ export class OrganizationService {
       asns: result?.asns ?? [],
       servers: result?.servers ?? [],
       providers: result?.providers ?? [],
-      ipInventory: result?.ipInventory ?? {
-        items: [],
-        pagination: {
-          page: query.page, pageSize: query.pageSize, totalItems: 0,
-          totalPages: 0, hasNext: false, hasPrevious: query.page > 1,
-        },
-      },
     };
   }
 }

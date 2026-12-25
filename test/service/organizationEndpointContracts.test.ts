@@ -7,7 +7,7 @@ import type { UserService } from "../../src/users/service";
 describe("organization dashboard endpoint contracts", () => {
   test("actionable findings retains summary, exposed ports, CVEs and changes without IP distribution", async () => {
     const repository = {
-      getActionableFindings: async () => ({
+      getActionableFindings: () => ({
         scanId: 8,
         summary: {
           exposedSubdomainsTotal: 61,
@@ -89,7 +89,7 @@ describe("organization dashboard endpoint contracts", () => {
 
   test("infrastructure map retains aggregate data and omits the IP inventory", async () => {
     const repository = {
-      getInfrastructureMap: async () => ({
+      getInfrastructureMap: () => ({
         scanId: 8,
         summary: {
           totalHosts: 377,

@@ -7,9 +7,9 @@ describe("Flat View IP grouping", () => {
     const statements: string[] = [];
     const database = {
       prepare: (sql: string) => ({
-        all: async () => {
+        all: () => {
           statements.push(sql);
-          return [];
+          return Promise.resolve([]);
         },
       }),
     };
@@ -26,11 +26,12 @@ describe("Flat View IP grouping", () => {
 
   test("returns paginated IP root nodes for the hierarchical tree", async () => {
     const repository = {
-      findIpGroupsByScanId: async () => [
-        { ip: "192.0.2.10", subdomainCount: 12, asn: "AS64500" },
-        { ip: "192.0.2.2", subdomainCount: 4, asn: null },
-      ],
-      countIpGroupsByScanId: async () => 27,
+      findIpGroupsByScanId: () =>
+        Promise.resolve([
+          { ip: "192.0.2.10", subdomainCount: 12, asn: "AS64500" },
+          { ip: "192.0.2.2", subdomainCount: 4, asn: null },
+        ]),
+      countIpGroupsByScanId: () => Promise.resolve(27),
     };
     const service = new ScanService(
       repository as never,

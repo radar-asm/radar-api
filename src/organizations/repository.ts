@@ -81,6 +81,18 @@ function parseOrganizationMemberRole(row: QueryRow): OrganizationMemberRole {
   };
 }
 
+function jsonbArrayOrEmpty(column: "old_value" | "new_value"): string {
+  const value = `NULLIF(sc.${column}, '')`;
+  return `CASE
+    WHEN pg_input_is_valid(${value}, 'jsonb') THEN
+      CASE
+        WHEN jsonb_typeof(${value}::jsonb) = 'array' THEN ${value}::jsonb
+        ELSE '[]'::jsonb
+      END
+    ELSE '[]'::jsonb
+  END`;
+}
+
 function filterActionableDeltaValue(field: string | null, value: string | null): string | null {
   if (value === null || (field !== "ports" && field !== "vulnerabilities")) return value;
 
@@ -834,12 +846,12 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("old_value")}) AS old_port(value)
                           WHERE (old_port.value->>'port')::int = ANY($4::int[])
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("new_value")}) AS new_port(value)
                           WHERE (new_port.value->>'port')::int = ANY($4::int[])
                         )
                       )
@@ -849,12 +861,12 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("old_value")}) AS old_vulnerability(value)
                           WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("new_value")}) AS new_vulnerability(value)
                           WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                       )
@@ -987,12 +999,12 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("old_value")}) AS old_port(value)
                           WHERE (old_port.value->>'port')::int = ANY($5::int[])
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("new_value")}) AS new_port(value)
                           WHERE (new_port.value->>'port')::int = ANY($5::int[])
                         )
                       )
@@ -1002,12 +1014,12 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("old_value")}) AS old_vulnerability(value)
                           WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("new_value")}) AS new_vulnerability(value)
                           WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                       )
@@ -1054,12 +1066,12 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("old_value")}) AS old_port(value)
                           WHERE (old_port.value->>'port')::int = ANY($5::int[])
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("new_value")}) AS new_port(value)
                           WHERE (new_port.value->>'port')::int = ANY($5::int[])
                         )
                       )
@@ -1069,12 +1081,12 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("old_value")}) AS old_vulnerability(value)
                           WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          FROM jsonb_array_elements(${jsonbArrayOrEmpty("new_value")}) AS new_vulnerability(value)
                           WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                       )

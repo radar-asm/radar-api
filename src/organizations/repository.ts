@@ -834,12 +834,28 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.old_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.old_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.old_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS old_port(value)
                           WHERE (old_port.value->>'port')::int = ANY($4::int[])
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.new_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.new_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.new_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS new_port(value)
                           WHERE (new_port.value->>'port')::int = ANY($4::int[])
                         )
                       )
@@ -849,12 +865,28 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.old_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.old_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.old_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS old_vulnerability(value)
                           WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.new_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.new_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.new_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS new_vulnerability(value)
                           WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                       )
@@ -987,12 +1019,28 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.old_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.old_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.old_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS old_port(value)
                           WHERE (old_port.value->>'port')::int = ANY($5::int[])
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.new_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.new_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.new_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS new_port(value)
                           WHERE (new_port.value->>'port')::int = ANY($5::int[])
                         )
                       )
@@ -1002,12 +1050,28 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.old_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.old_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.old_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS old_vulnerability(value)
                           WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.new_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.new_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.new_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS new_vulnerability(value)
                           WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                       )
@@ -1054,12 +1118,28 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_port(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.old_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.old_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.old_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS old_port(value)
                           WHERE (old_port.value->>'port')::int = ANY($5::int[])
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_port(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.new_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.new_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.new_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS new_port(value)
                           WHERE (new_port.value->>'port')::int = ANY($5::int[])
                         )
                       )
@@ -1069,12 +1149,28 @@ export class PostgresOrganizationRepository {
                       AND (
                         EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.old_value, '')::jsonb, '[]'::jsonb)) AS old_vulnerability(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.old_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.old_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.old_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS old_vulnerability(value)
                           WHERE UPPER(old_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                         OR EXISTS (
                           SELECT 1
-                          FROM jsonb_array_elements(COALESCE(NULLIF(sc.new_value, '')::jsonb, '[]'::jsonb)) AS new_vulnerability(value)
+                          FROM jsonb_array_elements((CASE
+                            WHEN pg_input_is_valid(NULLIF(sc.new_value, ''), 'jsonb') THEN
+                              CASE
+                                WHEN jsonb_typeof(NULLIF(sc.new_value, '')::jsonb) = 'array'
+                                  THEN NULLIF(sc.new_value, '')::jsonb
+                                ELSE '[]'::jsonb
+                              END
+                            ELSE '[]'::jsonb
+                          END)) AS new_vulnerability(value)
                           WHERE UPPER(new_vulnerability.value->>'severity') IN ('CRITICAL', 'HIGH')
                         )
                       )

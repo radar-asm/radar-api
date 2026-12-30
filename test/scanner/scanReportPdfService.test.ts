@@ -80,7 +80,7 @@ async function generateExtractedText(data: ScanReportData): Promise<string> {
       throw new Error(new TextDecoder().decode(result.stderr));
     }
 
-    return new TextDecoder().decode(result.stdout).replace(/\\s+/g, " ");
+    return new TextDecoder().decode(result.stdout).replace(/\s+/g, " ");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -71,7 +71,7 @@ async function generateExtractedText(data: ScanReportData): Promise<string> {
 
   try {
     writeFileSync(pdfPath, pdf);
-    const result = Bun.spawnSync(["pdftotext", "-layout", pdfPath, "-"], {
+    const result = Bun.spawnSync(["pdftotext", "-raw", pdfPath, "-"], {
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -125,9 +125,8 @@ describe("ScanReportPdfService information integrity", () => {
   test("reports the scan's actual asset and exposed-service totals", async () => {
     const reportText = await generateExtractedText(cleanScanReport);
 
-    expect(reportText).toContain("DISCOVERED ASSETS");
-    expect(reportText).toContain("EXPOSED SERVICES");
-    expect(reportText).toContain("1");
-    expect(reportText).toContain("0");
+    expect(reportText).toContain("1 DISCOVERED ASSETS");
+    expect(reportText).toContain("0 EXPOSED SERVICES");
+    expect(reportText).toContain("0 CVE FINDINGS");
   });
 });
